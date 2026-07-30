@@ -1,6 +1,7 @@
-# [Tên Dự Án]
+# AI Agent Trợ lý Tài chính Cá nhân & Quản lý Chi tiêu Thông minh
 
-> Tóm tắt 1 câu: [Vấn đề] → [Giải pháp AI] cho [Target User]
+> Người dùng ví điện tử có hàng trăm giao dịch mỗi tháng nhưng không nắm được tiền đi đâu, không lập được ngân sách, ứng dụng chỉ liệt kê sao kê thô. Đặc biệt là các bạn sinh viên và người mới đi làm chưa có kĩ năng kiểm soát dòng tiền -> AI AGENT tích hợp các công cụ cho phép người dùng kiểm soát thu/chi của cá nhân, so sánh xu hướng tiêu dùng của người dùng với số đông và đưa ra nhận xét, nhắc nhở người dùng nếu lỡ chi tiêu quá hạn mức, mục tiêu đề ra.
+
 
 ## Vấn đề (Problem)
 
