@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.budgets import router as budgets_router
 from src.api.categories import router as categories_router
 from src.api.goals import router as goals_router
+from src.api.proposals import router as proposals_router
 from src.api.routes import router
 from src.api.transactions import router as transactions_router
 from src.config import get_settings
@@ -40,6 +41,7 @@ app.include_router(categories_router, prefix="/api/v1", tags=["categories"])
 app.include_router(transactions_router, prefix="/api/v1", tags=["transactions"])
 app.include_router(budgets_router, prefix="/api/v1", tags=["budgets"])
 app.include_router(goals_router, prefix="/api/v1", tags=["goals"])
+app.include_router(proposals_router, prefix="/api/v1", tags=["proposals"])
 
 
 @app.get("/health")

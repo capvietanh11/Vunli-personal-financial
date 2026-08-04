@@ -1,3 +1,4 @@
+import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,6 +29,16 @@ def _extract_text(content: str | list) -> str:
     return "".join(parts)
 
 
+def _extract_proposal_ids(tool_trace: list[str]) -> list[int]:
+    """propose_* tools embed 'đề xuất #<id>' in their return text — pull those ids out
+    so the frontend knows a new pending HITL proposal exists without a separate query."""
+    ids = []
+    for line in tool_trace:
+        for match in re.finditer(r"đề xuất #(\d+)", line):
+            ids.append(int(match.group(1)))
+    return ids
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)) -> ChatResponse:
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
@@ -45,6 +56,7 @@ async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)) -> Chat
             "",
         )
         tool_trace = [f"{m.name}: {_extract_text(m.content)}" for m in messages if isinstance(m, ToolMessage)]
+        proposal_ids = _extract_proposal_ids(tool_trace)
         tokens = sum(
             m.usage_metadata.get("total_tokens", 0)
             for m in messages
@@ -64,7 +76,7 @@ async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)) -> Chat
         )
         await db.commit()
 
-        return ChatResponse(response=response_text, analysis="; ".join(tool_trace))
+        return ChatResponse(response=response_text, analysis="; ".join(tool_trace), proposal_ids=proposal_ids)
     except Exception as e:
         db.add(
             AgentLog(

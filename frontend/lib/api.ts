@@ -28,10 +28,39 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 export interface ChatResponse {
   response: string;
   analysis: string;
+  proposal_ids: number[];
 }
 
 export async function sendChatMessage(message: string): Promise<ChatResponse> {
   return request('/api/v1/chat', { method: 'POST', body: JSON.stringify({ message }) });
+}
+
+// ---- HITL Proposals ----
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface Proposal {
+  id: number;
+  user_id: number | null;
+  action: string;
+  old_value: string | null;
+  new_value: string | null;
+  category_name: string | null;
+  approval: ApprovalStatus;
+  result: string;
+  created_at: string;
+}
+
+export async function getProposal(id: number): Promise<Proposal> {
+  return request(`/api/v1/proposals/${id}`);
+}
+
+export async function approveProposal(id: number): Promise<Proposal> {
+  return request(`/api/v1/proposals/${id}/approve`, { method: 'POST' });
+}
+
+export async function rejectProposal(id: number): Promise<Proposal> {
+  return request(`/api/v1/proposals/${id}/reject`, { method: 'POST' });
 }
 
 // ---- Categories ----

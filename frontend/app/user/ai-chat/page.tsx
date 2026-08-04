@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from 'react';
-import { sendChatMessage } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { type Proposal, approveProposal, getProposal, rejectProposal, sendChatMessage } from '@/lib/api';
 
 interface Message {
   id: number;
   role: 'user' | 'ai';
   text: string;
-  hasAction?: boolean;
+  proposalId?: number;
 }
 
 const suggestions = [
@@ -18,27 +18,77 @@ const suggestions = [
 ];
 
 interface HITLModalProps {
+  proposalId: number;
   onClose: () => void;
 }
 
-function HITLModal({ onClose }: HITLModalProps) {
-  const [state, setState] = useState<'pending' | 'approved' | 'rejected'>('pending');
+function HITLModal({ proposalId, onClose }: HITLModalProps) {
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [deciding, setDeciding] = useState(false);
 
-  if (state !== 'pending') {
+  useEffect(() => {
+    setLoading(true);
+    setProposal(null);
+    setError('');
+    getProposal(proposalId)
+      .then(setProposal)
+      .catch(() => setError('Không thể tải đề xuất. Vui lòng thử lại.'))
+      .finally(() => setLoading(false));
+  }, [proposalId]);
+
+  const decide = async (approve: boolean) => {
+    setDeciding(true);
+    try {
+      const updated = approve ? await approveProposal(proposalId) : await rejectProposal(proposalId);
+      setProposal(updated);
+    } catch {
+      setError('Không thể xử lý đề xuất. Vui lòng thử lại.');
+    } finally {
+      setDeciding(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div className="bg-graphite rounded-cards w-full max-w-md border border-white/10 p-8 text-center text-ash text-sm">
+          Đang tải đề xuất...
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !proposal) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
         <div className="bg-graphite rounded-cards w-full max-w-md border border-white/10 p-8 text-center">
-          <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 ${state === 'approved' ? 'bg-success/15' : 'bg-danger/15'}`}>
-            {state === 'approved'
+          <p className="text-danger text-sm mb-4">{error}</p>
+          <button onClick={onClose} className="px-6 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">Đóng</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!proposal) return null;
+
+  if (proposal.approval !== 'pending') {
+    const approved = proposal.approval === 'approved';
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div className="bg-graphite rounded-cards w-full max-w-md border border-white/10 p-8 text-center">
+          <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 ${approved ? 'bg-success/15' : 'bg-danger/15'}`}>
+            {approved
               ? <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="#6ee7b7" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
               : <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6l12 12" stroke="#f87171" strokeWidth="2.5" strokeLinecap="round"/></svg>
             }
           </div>
           <h3 className="font-display text-xl text-cloud mb-2">
-            {state === 'approved' ? 'Đã phê duyệt!' : 'Đã từ chối!'}
+            {approved ? 'Đã phê duyệt!' : 'Đã từ chối!'}
           </h3>
           <p className="text-sm text-ash mb-6">
-            {state === 'approved'
+            {approved
               ? 'Đề xuất đã được áp dụng và lưu vào nhật ký.'
               : 'Đề xuất đã bị từ chối. Dữ liệu không thay đổi.'}
           </p>
@@ -61,36 +111,21 @@ function HITLModal({ onClose }: HITLModalProps) {
         <div className="p-6 space-y-4">
           <div className="p-4 rounded-navitems bg-obsidian border border-white/10">
             <p className="text-xs font-mono text-fog uppercase tracking-wide mb-2">Hành động đề xuất</p>
-            <p className="text-sm font-semibold text-cloud">🎯 Tạo hạn mức chi tiêu: Ăn uống</p>
+            <p className="text-sm font-semibold text-cloud">🎯 {proposal.action}{proposal.category_name ? `: ${proposal.category_name}` : ''}</p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3 rounded-navitems bg-danger/10 border border-danger/20 text-center">
               <p className="text-xs text-fog mb-1">Giá trị hiện tại</p>
-              <p className="font-semibold text-danger">Không giới hạn</p>
+              <p className="font-semibold text-danger">{proposal.old_value ?? '—'}</p>
             </div>
             <div className="p-3 rounded-navitems bg-success/10 border border-success/20 text-center">
               <p className="text-xs text-fog mb-1">Giá trị đề xuất</p>
-              <p className="font-semibold text-success">300.000đ/ngày</p>
+              <p className="font-semibold text-success">{proposal.new_value ?? '—'}</p>
             </div>
           </div>
 
-          <div className="space-y-2">
-            <div className="flex gap-2 p-3 rounded-navitems bg-iris-gleam/10 border border-iris-gleam/20">
-              <span className="text-iris-gleam text-sm flex-shrink-0">💡</span>
-              <div>
-                <p className="text-xs font-semibold text-periwinkle">Lý do đề xuất</p>
-                <p className="text-xs text-ash mt-0.5">Chi tiêu hiện tại vượt mục tiêu 100.000đ. Hạn mức 300.000đ/ngày giúp đạt mục tiêu tiết kiệm 2.000.000đ.</p>
-              </div>
-            </div>
-            <div className="flex gap-2 p-3 rounded-navitems bg-success/10 border border-success/20">
-              <span className="text-success text-sm flex-shrink-0">📈</span>
-              <div>
-                <p className="text-xs font-semibold text-success">Tác động dự kiến</p>
-                <p className="text-xs text-ash mt-0.5">Tăng tiết kiệm thêm 100.000đ, đạt mục tiêu 2.000.000đ vào cuối tháng.</p>
-              </div>
-            </div>
-          </div>
+          {error && <p className="text-danger text-xs">{error}</p>}
 
           <div className="flex items-start gap-2 p-3 rounded-navitems bg-warning/10 border border-warning/20">
             <span className="text-warning flex-shrink-0">⚠️</span>
@@ -99,8 +134,8 @@ function HITLModal({ onClose }: HITLModalProps) {
         </div>
 
         <div className="flex gap-3 px-6 pb-5">
-          <button onClick={() => setState('rejected')} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Từ chối</button>
-          <button onClick={() => setState('approved')} className="flex-1 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">✓ Phê duyệt</button>
+          <button onClick={() => decide(false)} disabled={deciding} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast disabled:opacity-60">Từ chối</button>
+          <button onClick={() => decide(true)} disabled={deciding} className="flex-1 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast disabled:opacity-60">✓ Phê duyệt</button>
         </div>
       </div>
     </div>
@@ -125,8 +160,7 @@ export default function AiChat() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showHITL, setShowHITL] = useState(false);
-  const [msgWithAction, setMsgWithAction] = useState<number | null>(null);
+  const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || loading) return;
@@ -135,11 +169,14 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { response } = await sendChatMessage(text);
-      const hasAction = text.toLowerCase().includes('tiết kiệm') || text.toLowerCase().includes('hạn mức');
-      const aiMsg: Message = { id: Date.now() + 1, role: 'ai', text: response, hasAction };
+      const { response, proposal_ids } = await sendChatMessage(text);
+      const aiMsg: Message = {
+        id: Date.now() + 1,
+        role: 'ai',
+        text: response,
+        proposalId: proposal_ids.length > 0 ? proposal_ids[0] : undefined,
+      };
       setMessages(m => [...m, aiMsg]);
-      if (hasAction) setMsgWithAction(aiMsg.id);
     } catch {
       const errMsg: Message = {
         id: Date.now() + 1,
@@ -182,8 +219,8 @@ export default function AiChat() {
                   ⚠️ Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
                 </p>
               )}
-              {msg.hasAction && msg.id === msgWithAction && (
-                <button onClick={() => setShowHITL(true)}
+              {msg.proposalId !== undefined && (
+                <button onClick={() => setActiveProposalId(msg.proposalId!)}
                   className="mt-2 flex items-center gap-2 px-4 py-2 rounded-buttons bg-pure text-void text-xs font-semibold hover:opacity-90 transition-fast">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
                   Xem đề xuất
@@ -235,7 +272,7 @@ export default function AiChat() {
         </div>
       </div>
 
-      {showHITL && <HITLModal onClose={() => setShowHITL(false)} />}
+      {activeProposalId !== null && <HITLModal proposalId={activeProposalId} onClose={() => setActiveProposalId(null)} />}
     </div>
   );
 }

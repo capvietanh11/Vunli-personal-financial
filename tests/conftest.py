@@ -51,6 +51,34 @@ async def client():
     await test_engine.dispose()
 
 
+@pytest_asyncio.fixture
+async def client_with_db():
+    """Like `client`, but also yields the session factory directly — for tests that need
+    to seed rows (e.g. a pending HITL proposal) the HTTP API has no create-endpoint for."""
+    test_engine, test_session_local = make_test_session_factory()
+
+    async with test_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(name="Ăn uống", icon="🍜", color="#f59e0b", type=TxType.chi, is_default=True))
+        await session.commit()
+
+    async def override_get_db():
+        async with test_session_local() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac, test_session_local
+
+    app.dependency_overrides.clear()
+    await test_engine.dispose()
+
+
 @pytest.fixture
 def mock_llm():
     """Mock LLM to avoid calling OpenAI during tests.

@@ -43,7 +43,9 @@
       "Bash(sed -i 's/localhost:3000/localhost:3001/g' e2e_check.js)",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://localhost:8000/health --max-time 5)",
       "Bash(rm -f e2e_check.js)",
-      "Bash(rm -rf node_modules/playwright node_modules/.bin/playwright)"
+      "Bash(rm -rf node_modules/playwright node_modules/.bin/playwright)",
+      "Bash(.venv/Scripts/python -m alembic revision --autogenerate -m \"add action_payload to audit_logs\")",
+      "Bash(.venv/Scripts/python -m ruff check --fix src tests)"
     ]
   },
   "hooks": {

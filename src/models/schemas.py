@@ -13,6 +13,9 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
+    proposal_ids: list[int] = Field(
+        default_factory=list, description="Các đề xuất HITL (audit_logs, approval=pending) được tạo trong lượt này"
+    )
 
 
 class CategoryOut(BaseModel):
@@ -113,6 +116,18 @@ class AuditLogOut(BaseModel):
     old_value: str | None
     new_value: str | None
     source: str
+    approval: ApprovalStatus
+    result: str
+    created_at: datetime
+
+
+class ProposalOut(BaseModel):
+    id: int
+    user_id: int | None
+    action: str
+    old_value: str | None
+    new_value: str | None
+    category_name: str | None
     approval: ApprovalStatus
     result: str
     created_at: datetime

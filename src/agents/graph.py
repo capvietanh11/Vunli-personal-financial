@@ -2,6 +2,7 @@ from functools import lru_cache
 
 from langgraph.prebuilt import create_react_agent
 
+from src.agents.tools.action_tools import build_action_tools
 from src.agents.tools.db_tools import build_finance_db_tools
 from src.agents.tools.finance_tools import calculate, search_knowledge
 from src.services.llm import get_llm
@@ -14,6 +15,10 @@ SYSTEM_PROMPT = (
     "QUY TẮC BẮT BUỘC: không được tự tính toán số học trong đầu — với MỌI phép cộng, trừ, nhân, "
     "chia, phần trăm hay tổng hợp số liệu (kể cả khi tổng hợp từ kết quả các công cụ trên), phải "
     "gọi công cụ `calculate` để lấy kết quả chính xác, rồi mới trình bày kết quả đó cho người dùng.\n"
+    "QUY TẮC HITL BẮT BUỘC: bạn KHÔNG BAO GIỜ được tự thay đổi ngân sách hay bất kỳ dữ liệu nào của "
+    "người dùng. Khi người dùng muốn tạo/sửa hạn mức ngân sách, PHẢI gọi công cụ "
+    "`propose_budget_update` để tạo một đề xuất chờ phê duyệt — sau đó nói rõ với người dùng rằng "
+    "đây là đề xuất đang chờ họ bấm phê duyệt trong khung chat, tuyệt đối không nói là đã áp dụng.\n"
     "FinMate AI chỉ hỗ trợ quản lý chi tiêu cá nhân, không đưa ra tư vấn đầu tư."
 )
 
@@ -24,5 +29,5 @@ def get_agent(user_id: int):
     without an API key configured. Cached per user_id — cheap to build, and the
     underlying DB tools always query fresh data on every call regardless of caching."""
     llm = get_llm()
-    tools = [calculate, search_knowledge, *build_finance_db_tools(user_id)]
+    tools = [calculate, search_knowledge, *build_finance_db_tools(user_id), *build_action_tools(user_id)]
     return create_react_agent(llm, tools, prompt=SYSTEM_PROMPT)

@@ -1,0 +1,66 @@
+Mã Task,Tiêu đề,Epic/Nhóm,Mô tả & Các bước thực hiện,Tiêu chí hoàn thành (Acceptance Criteria),Người phụ trách,Độ ưu tiên,Story Points,Trạng thái
+FM-101,Cài đặt hashing mật khẩu,Backend / Xác thực,"Cài passlib[bcrypt]; viết hàm hash_password() và verify_password() trong src/services/auth.py. Không lưu mật khẩu dạng plaintext ở bất kỳ đâu.","Hàm hash_password() sinh ra chuỗi hash khác nhau mỗi lần gọi (có salt)
+verify_password() trả về đúng/sai chính xác với mật khẩu đúng/sai
+Có unit test cho cả 2 hàm",Thành viên 1,Cao,2,Việc tồn đọng
+FM-102,Endpoint đăng ký tài khoản,Backend / Xác thực,"Tạo POST /api/v1/auth/register: nhận full_name/email/password, kiểm tra email đã tồn tại chưa, hash mật khẩu, tạo User mới với role=user","Đăng ký thành công trả về 201 kèm thông tin user (không kèm password_hash)
+Email trùng trả về lỗi 409 rõ ràng
+Mật khẩu quá ngắn (<6 ký tự) bị từ chối với 422",Thành viên 1,Cao,3,Việc tồn đọng
+FM-103,Endpoint đăng nhập (JWT),Backend / Xác thực,"Tạo POST /api/v1/auth/login: verify email/password, nếu đúng thì sinh JWT access token (dùng python-jose hoặc pyjwt) chứa user_id + role, thời hạn hợp lý (vd 24h)","Đăng nhập đúng trả về access_token dùng được
+Sai email/mật khẩu trả về 401, không tiết lộ email nào đúng/sai
+Token chứa đủ thông tin để xác định user_id và role",Thành viên 1,Cao,3,Việc tồn đọng
+FM-104,Dependency get_current_user,Backend / Xác thực,"Viết FastAPI dependency đọc header Authorization: Bearer <token>, giải mã JWT, trả về User thật. Thay thế dần resolve_user_id (demo fallback) trong các route.","Gọi API không có token -> 401
+Token hết hạn hoặc sai chữ ký -> 401
+Token hợp lệ -> lấy đúng user tương ứng, dùng được trong route handler",Thành viên 1,Cao,3,Việc tồn đọng
+FM-105,Áp dụng get_current_user vào các endpoint hiện có,Backend / Xác thực,"Cập nhật transactions.py, budgets.py, goals.py, routes.py (chat) để dùng get_current_user thay vì tham số user_id query string tùy chọn. Giữ resolve_user_id làm fallback cho demo/test nếu cần.","Tất cả endpoint ghi dữ liệu (POST/PUT/PATCH/DELETE) yêu cầu token hợp lệ
+Không còn cách nào thao tác dữ liệu của user khác qua query param
+Toàn bộ test hiện có (23 test) vẫn pass sau khi cập nhật",Thành viên 1,Cao,5,Việc tồn đọng
+FM-106,AuthProvider dùng JWT thật,Frontend / Xác thực,"Sửa frontend/lib/auth-context.tsx: gọi API /auth/login và /auth/register thật thay vì chỉ lưu role vào localStorage; lưu access_token (localStorage hoặc cookie).","Đăng nhập với tài khoản demo vẫn hoạt động như cũ (qua API thật)
+Đăng ký tài khoản mới hoạt động end-to-end
+Token được lưu lại và còn tồn tại sau khi refresh trang",Thành viên 2,Cao,5,Việc tồn đọng
+FM-107,Gắn Authorization header vào lib/api.ts,Frontend / Xác thực,"Sửa hàm request() trong lib/api.ts để tự động gắn header Authorization: Bearer <token> từ AuthProvider vào mọi request.","Mọi lời gọi API từ frontend đều gửi kèm token khi đã đăng nhập
+Không có endpoint nào bị quên gắn header (kiểm tra qua Network tab)",Thành viên 2,Cao,2,Việc tồn đọng
+FM-108,Route guard cho /user/* và /admin/*,Frontend / Xác thực,"Thêm kiểm tra trong layout.tsx của /user và /admin: nếu chưa đăng nhập (hoặc sai role) thì redirect về /login.","Vào thẳng URL /user/dashboard khi chưa đăng nhập -> bị đẩy về /login
+User thường không vào được /admin/*
+Sau khi đăng nhập đúng vai trò, vào lại được bình thường",Thành viên 2,Cao,3,Việc tồn đọng
+FM-109,Nối thẻ thống kê (stat cards) dashboard,Frontend Integration,"Thay dữ liệu mock trong app/user/dashboard/page.tsx (thu nhập/chi tiêu/số dư/tiết kiệm) bằng dữ liệu thật từ listTransactions/listBudgets/listGoals.","4 thẻ thống kê hiển thị đúng số liệu thật của user đang đăng nhập
+Có trạng thái loading khi đang tải dữ liệu
+Có trạng thái lỗi rõ ràng nếu API lỗi",Thành viên 2,Cao,3,Việc tồn đọng
+FM-110,Nối biểu đồ dashboard với dữ liệu thật,Frontend Integration,"Thay dữ liệu mock của biểu đồ thu-chi theo thời gian (area chart) và biểu đồ donut chi tiêu theo danh mục bằng dữ liệu thật, có thể cần thêm logic tổng hợp theo tháng ở frontend hoặc một endpoint tổng hợp riêng.","Area chart hiển thị đúng xu hướng thu/chi theo tuần/tháng thật
+Donut chart phản ánh đúng tỉ lệ chi tiêu theo danh mục thật
+Không còn animation/màu sắc bị lệch do dữ liệu rỗng",Thành viên 2,Cao,5,Việc tồn đọng
+FM-111,Nối bảng giao dịch gần đây + budget progress trên dashboard,Frontend Integration,"Thay bảng 'giao dịch gần đây' và các thanh tiến độ ngân sách trên dashboard bằng dữ liệu thật (5-6 giao dịch mới nhất, top budget sắp vượt).","Bảng hiển thị đúng các giao dịch mới nhất của user
+Thanh tiến độ ngân sách khớp với số liệu ở trang /user/budget
+Cảnh báo 'sắp vượt ngân sách' chỉ hiện khi thật sự >=90%",Thành viên 2,Trung bình,3,Việc tồn đọng
+FM-112,Endpoint tổng hợp báo cáo,Backend API,"Tạo GET /api/v1/reports/summary?period=YYYY-MM: trả về tổng thu/chi theo tháng, so sánh với tháng trước (%), và tổng hợp chi tiêu theo danh mục cho biểu đồ.","Trả về đúng tổng thu/chi/tiết kiệm của tháng được chọn
+Có phần trăm thay đổi so với tháng trước, tính bằng code (không phải AI đoán)
+Có breakdown chi tiêu theo từng danh mục kèm màu sắc",Thành viên 1,Cao,5,Việc tồn đọng
+FM-113,Nối trang reports với endpoint tổng hợp,Frontend Integration,"Thay dữ liệu mock (monthlyData, catData) trong app/user/reports/page.tsx bằng dữ liệu thật từ GET /reports/summary.","Bar chart thu nhập vs chi tiêu dùng dữ liệu thật theo kỳ đã chọn
+Bộ lọc Tuần/Tháng/Tùy chỉnh thực sự thay đổi dữ liệu hiển thị
+Thẻ 'Nhận xét từ FinMate AI' hiển thị đúng % thay đổi thật",Thành viên 2,Cao,3,Việc tồn đọng
+FM-114,Endpoint quản lý tài khoản (admin),Backend API,"Tạo GET /api/v1/admin/accounts (danh sách user, tìm kiếm, lọc trạng thái) và PATCH /api/v1/admin/accounts/{id} (khóa/mở khóa). Yêu cầu role=admin.","User thường gọi endpoint này bị từ chối 403
+Khóa/mở khóa tài khoản cập nhật đúng cột status trong DB
+Danh sách hỗ trợ tìm theo tên/email và lọc theo trạng thái",Thành viên 1,Trung bình,5,Việc tồn đọng
+FM-115,Nối trang admin/accounts với API thật,Frontend Integration,"Thay mảng ALL_ACCOUNTS mock trong app/admin/accounts/page.tsx bằng dữ liệu thật từ FM-114.","Danh sách tài khoản hiển thị đúng user thật trong DB
+Nút khóa/mở khóa gọi API thật và cập nhật lại danh sách
+Tìm kiếm/lọc hoạt động đúng như trước (chỉ đổi nguồn dữ liệu)",Thành viên 2,Trung bình,3,Việc tồn đọng
+FM-116,Endpoint audit log & agent log,Backend API,"Tạo GET /api/v1/audit_logs và GET /api/v1/agent_logs (hỗ trợ lọc theo approval/status, phân trang). Yêu cầu role=admin.","Trả về đúng dữ liệu thật từ 2 bảng audit_logs và agent_logs
+Lọc theo approval (approved/rejected/pending) và status (success/error) hoạt động đúng
+Có phân trang, không bị lỗi khi dữ liệu >50 dòng",Thành viên 3,Trung bình,5,Việc tồn đọng
+FM-117,Nối trang admin/audit với API thật,Frontend Integration,"Thay 2 mảng mock auditLogs/agentLogs trong app/admin/audit/page.tsx bằng dữ liệu thật từ FM-116.","Tab 'Audit Log' và 'Agent Logs' hiển thị đúng dữ liệu thật
+Bộ lọc trạng thái hoạt động với API thật
+Log HITL (đề xuất/phê duyệt) từ tính năng chat AI cũng xuất hiện ở đây",Thành viên 3,Trung bình,3,Việc tồn đọng
+FM-118,Endpoint CRUD danh mục,Backend API,"Tạo POST/PUT/DELETE /api/v1/categories cho admin. Khi xoá danh mục đang được dùng, set category_id=NULL cho các transaction liên quan (đã có sẵn ON DELETE SET NULL ở DB).","Admin tạo/sửa/xoá được danh mục
+User thường không gọi được các endpoint này (403)
+Xoá danh mục đang dùng không làm lỗi transaction liên quan, chỉ mất liên kết danh mục",Thành viên 1,Trung bình,3,Việc tồn đọng
+FM-119,Nối trang admin/categories với CRUD thật,Frontend Integration,"Thay dữ liệu mock trong app/admin/categories/page.tsx bằng dữ liệu thật, thêm form tạo/sửa danh mục gọi API từ FM-118.","Danh sách danh mục là dữ liệu thật
+Thêm/sửa/xoá danh mục qua UI phản ánh đúng trong DB
+Danh mục dùng để tạo giao dịch (trang transactions) cập nhật theo thời gian thực",Thành viên 2,Trung bình,2,Việc tồn đọng
+FM-120,Viết test cho toàn bộ luồng xác thực,Testing,"Viết pytest cho register/login/get_current_user: sai mật khẩu, email trùng, token hết hạn, token giả mạo, token hợp lệ.","Bao phủ đầy đủ các nhánh lỗi (401/409/422)
+Test dùng DB in-memory riêng, không đụng vào data/app.db thật
+Toàn bộ test pass trong CI",Thành viên 3,Cao,5,Việc tồn đọng
+FM-121,Viết test cho các endpoint mới,Testing,"Viết pytest cho admin/accounts, audit_logs, agent_logs, categories CRUD, reports/summary — cả trường hợp thành công và trường hợp bị từ chối quyền.","Mỗi endpoint mới có ít nhất 1 test happy-path và 1 test lỗi/permission
+Tổng coverage các route mới >=90%
+Không có test nào phụ thuộc thứ tự chạy (test độc lập)",Thành viên 3,Cao,5,Việc tồn đọng
+FM-122,Thiết lập CI pipeline,DevOps,"Tạo GitHub Actions workflow: chạy ruff check, pytest (backend) và npm run build (frontend) trên mỗi push/PR vào nhánh chính.","PR không thể merge nếu CI đỏ
+Cả backend và frontend đều được build/test trong pipeline
+Badge trạng thái CI được thêm vào README",Thành viên 3,Trung bình,3,Việc tồn đọng

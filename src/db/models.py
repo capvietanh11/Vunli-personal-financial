@@ -183,4 +183,8 @@ class AuditLog(Base):
     source: Mapped[ActionSource] = mapped_column(SqlEnum(ActionSource), default=ActionSource.user)
     approval: Mapped[ApprovalStatus] = mapped_column(SqlEnum(ApprovalStatus), default=ApprovalStatus.approved)
     result: Mapped[str] = mapped_column(String(50), default="success")
+    # JSON string describing the concrete write to apply on approval, e.g.
+    # {"type": "update_budget", "category_id": 1, "period": "2025-08", "new_limit_amount": 300000}
+    # Only set for pending AI-proposed actions (source=ai_agent, approval=pending).
+    action_payload: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
