@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import enum
+from datetime import date, datetime
+
+from sqlalchemy import Enum as SqlEnum
+from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import func
+
+from src.db.base import Base
+
+
+class Role(enum.StrEnum):
+    user = "user"
+    admin = "admin"
+
+
+class AccountStatus(enum.StrEnum):
+    active = "active"
+    locked = "locked"
+
+
+class TxType(enum.StrEnum):
+    chi = "chi"
+    thu = "thu"
+
+
+class TxStatus(enum.StrEnum):
+    hoan_thanh = "hoan_thanh"
+    cho_xu_ly = "cho_xu_ly"
+
+
+class TxSource(enum.StrEnum):
+    manual = "manual"
+    csv_import = "csv_import"
+    ocr = "ocr"
+
+
+class ChatRole(enum.StrEnum):
+    user = "user"
+    ai = "ai"
+
+
+class ApprovalStatus(enum.StrEnum):
+    approved = "approved"
+    rejected = "rejected"
+    pending = "pending"
+
+
+class ActionSource(enum.StrEnum):
+    user = "user"
+    admin = "admin"
+    ai_agent = "ai_agent"
+
+
+class AgentStatus(enum.StrEnum):
+    success = "success"
+    error = "error"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    full_name: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[Role] = mapped_column(SqlEnum(Role), default=Role.user)
+    status: Mapped[AccountStatus] = mapped_column(SqlEnum(AccountStatus), default=AccountStatus.active)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    transactions: Mapped[list[Transaction]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    budgets: Mapped[list[Budget]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    goals: Mapped[list[Goal]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    chat_messages: Mapped[list[ChatMessage]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("name", "type", name="uq_category_name_type"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    icon: Mapped[str] = mapped_column(String(16), default="")
+    color: Mapped[str] = mapped_column(String(16), default="#94a3b8")
+    type: Mapped[TxType] = mapped_column(SqlEnum(TxType))
+    is_default: Mapped[bool] = mapped_column(default=True)
+
+    transactions: Mapped[list[Transaction]] = relationship(back_populates="category")
+    budgets: Mapped[list[Budget]] = relationship(back_populates="category")
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
+    tx_date: Mapped[date] = mapped_column(index=True)
+    description: Mapped[str] = mapped_column(String(500))
+    type: Mapped[TxType] = mapped_column(SqlEnum(TxType))
+    amount: Mapped[int] = mapped_column()  # whole VND (đồng); negative = expense, positive = income
+    payment_method: Mapped[str | None] = mapped_column(String(50), default=None)
+    note: Mapped[str | None] = mapped_column(Text, default=None)
+    status: Mapped[TxStatus] = mapped_column(SqlEnum(TxStatus), default=TxStatus.hoan_thanh)
+    source: Mapped[TxSource] = mapped_column(SqlEnum(TxSource), default=TxSource.manual)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    user: Mapped[User] = relationship(back_populates="transactions")
+    category: Mapped[Category | None] = relationship(back_populates="transactions")
+
+
+class Budget(Base):
+    __tablename__ = "budgets"
+    __table_args__ = (UniqueConstraint("user_id", "category_id", "period", name="uq_budget_user_cat_period"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    period: Mapped[str] = mapped_column(String(7))  # "YYYY-MM"
+    limit_amount: Mapped[int] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    user: Mapped[User] = relationship(back_populates="budgets")
+    category: Mapped[Category] = relationship(back_populates="budgets")
+
+
+class Goal(Base):
+    __tablename__ = "goals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    icon: Mapped[str] = mapped_column(String(16), default="🎯")
+    target_amount: Mapped[int] = mapped_column()
+    saved_amount: Mapped[int] = mapped_column(default=0)
+    deadline: Mapped[date | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    user: Mapped[User] = relationship(back_populates="goals")
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[ChatRole] = mapped_column(SqlEnum(ChatRole))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    user: Mapped[User] = relationship(back_populates="chat_messages")
+
+
+class AgentLog(Base):
+    """Per-invocation trace of the LangGraph agent — powers the admin 'Agent Logs' view."""
+
+    __tablename__ = "agent_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    request_type: Mapped[str] = mapped_column(String(100))
+    model: Mapped[str] = mapped_column(String(100))
+    tool_calls: Mapped[str | None] = mapped_column(Text, default=None)
+    tokens: Mapped[int | None] = mapped_column(default=None)
+    latency_ms: Mapped[int | None] = mapped_column(default=None)
+    status: Mapped[AgentStatus] = mapped_column(SqlEnum(AgentStatus), default=AgentStatus.success)
+    error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+
+class AuditLog(Base):
+    """Record of any state-changing action (user, admin, or AI-proposed-then-approved)."""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    action: Mapped[str] = mapped_column(String(255))
+    old_value: Mapped[str | None] = mapped_column(Text, default=None)
+    new_value: Mapped[str | None] = mapped_column(Text, default=None)
+    source: Mapped[ActionSource] = mapped_column(SqlEnum(ActionSource), default=ActionSource.user)
+    approval: Mapped[ApprovalStatus] = mapped_column(SqlEnum(ApprovalStatus), default=ApprovalStatus.approved)
+    result: Mapped[str] = mapped_column(String(50), default="success")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)

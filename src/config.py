@@ -21,12 +21,15 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     # LLM
+    llm_provider: Literal["google", "openai"] = "google"
     openai_api_key: str = ""
-    model_name: str = "gpt-4o-mini"
+    google_api_key: str = ""
+    model_name: str = "gemini-3.1-flash-lite"
     llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
 
-    # Database
-    database_url: str = "sqlite:///./data/app.db"
+    # Database — async drivers throughout so dev (SQLite) and prod (PostgreSQL)
+    # only differ by this URL: sqlite+aiosqlite:///... in dev, postgresql+asyncpg://... in prod
+    database_url: str = "sqlite+aiosqlite:///./data/app.db"
 
     # Vector Store
     chroma_persist_dir: str = "./data/chroma"

@@ -1,25 +1,95 @@
-from fastapi import APIRouter, HTTPException
+import time
 
-from src.agents.graph import agent
+from fastapi import APIRouter, Depends, HTTPException
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.agents.graph import get_agent
+from src.config import get_settings
+from src.db.base import get_db
+from src.db.models import AgentLog, AgentStatus
 from src.models.schemas import ChatRequest, ChatResponse
+from src.services.current_user import resolve_user_id
 
 router = APIRouter()
 
 
+def _extract_text(content: str | list) -> str:
+    """Gemini (and other multimodal-capable models) may return content as a list of
+    typed parts (e.g. [{"type": "text", "text": "..."}]) instead of a plain string."""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for part in content:
+        if isinstance(part, str):
+            parts.append(part)
+        elif isinstance(part, dict) and part.get("type") == "text":
+            parts.append(part.get("text", ""))
+    return "".join(parts)
+
+
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
-    """Chat với AI agent."""
+async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)) -> ChatResponse:
+    """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
+    settings = get_settings()
+    uid = await resolve_user_id(db, request.user_id)
+    started = time.perf_counter()
+
     try:
-        result = await agent.ainvoke({"query": request.message})
-        return ChatResponse(
-            response=result.get("response", ""),
-            analysis=result.get("analysis", ""),
+        agent = get_agent(uid)
+        result = await agent.ainvoke({"messages": [HumanMessage(content=request.message)]})
+        messages = result["messages"]
+
+        response_text = next(
+            (_extract_text(m.content) for m in reversed(messages) if isinstance(m, AIMessage) and m.content),
+            "",
         )
+        tool_trace = [f"{m.name}: {_extract_text(m.content)}" for m in messages if isinstance(m, ToolMessage)]
+        tokens = sum(
+            m.usage_metadata.get("total_tokens", 0)
+            for m in messages
+            if isinstance(m, AIMessage) and m.usage_metadata
+        )
+
+        db.add(
+            AgentLog(
+                user_id=uid,
+                request_type="chat",
+                model=settings.model_name,
+                tool_calls="; ".join(tool_trace) or None,
+                tokens=tokens or None,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                status=AgentStatus.success,
+            )
+        )
+        await db.commit()
+
+        return ChatResponse(response=response_text, analysis="; ".join(tool_trace))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        db.add(
+            AgentLog(
+                user_id=uid,
+                request_type="chat",
+                model=settings.model_name,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                status=AgentStatus.error,
+                error_message=str(e),
+            )
+        )
+        await db.commit()
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status")
 async def agent_status():
     """Kiểm tra trạng thái agent."""
-    return {"status": "ready", "agent": "LangGraph Agent v1.0"}
+    settings = get_settings()
+    key_configured = bool(
+        settings.google_api_key if settings.llm_provider == "google" else settings.openai_api_key
+    )
+    return {
+        "status": "ready" if key_configured else "missing_api_key",
+        "agent": "LangGraph ReAct Agent",
+        "provider": settings.llm_provider,
+        "model": settings.model_name,
+    }

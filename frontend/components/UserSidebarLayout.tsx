@@ -1,0 +1,131 @@
+"use client";
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import type { ReactNode } from 'react';
+
+interface Props {
+  logout: () => void;
+  children: ReactNode;
+}
+
+const navItems = [
+  { href: '/user/dashboard', label: 'Tổng quan', icon: <HomeIcon /> },
+  { href: '/user/transactions', label: 'Giao dịch', icon: <TxIcon /> },
+  { href: '/user/budget', label: 'Ngân sách', icon: <BudgetIcon /> },
+  { href: '/user/reports', label: 'Báo cáo', icon: <ChartIcon /> },
+  { href: '/user/goals', label: 'Mục tiêu', icon: <GoalIcon /> },
+  { href: '/user/ai-chat', label: 'FinMate AI', icon: <AiIcon />, badge: 'AI' },
+  { href: '/user/settings', label: 'Cài đặt', icon: <SettingsIcon /> },
+] as const;
+
+const secondaryItems = [
+  { href: '/user/import-csv', label: 'Import CSV', icon: <ImportIcon />, badge: null, color: '' },
+  { href: '/user/ocr', label: 'OCR Hóa đơn', icon: <OcrIcon />, badge: 'Nâng cao', color: 'violet' },
+  { href: '/user/system-states', label: 'System States', icon: <LayersIcon />, badge: 'Dev', color: 'slate' },
+] as const;
+
+export default function UserSidebarLayout({ logout, children }: Props) {
+  const pathname = usePathname();
+
+  return (
+    <div className="flex h-screen bg-slate-50 overflow-hidden">
+      {/* Sidebar */}
+      <aside className="w-60 flex flex-col bg-white border-r border-slate-100 flex-shrink-0">
+        <div className="p-5 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </div>
+            <div>
+              <span className="font-bold text-base text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
+              <div className="text-xs text-slate-400">Tài khoản cá nhân</div>
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto sidebar-scroll">
+          {navItems.map(item => {
+            const active = pathname === item.href;
+            return (
+              <Link key={item.href} href={item.href}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>
+                <span className={active ? 'text-emerald-600' : 'text-slate-400'}>{item.icon}</span>
+                <span className="flex-1 text-left">{item.label}</span>
+                {'badge' in item && item.badge && (
+                  <span className="text-xs px-1.5 py-0.5 rounded-md font-semibold text-emerald-700 bg-emerald-100">{item.badge}</span>
+                )}
+                {active && <div className="w-1 h-4 rounded-full bg-emerald-500 -mr-0.5" />}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-100 space-y-0.5">
+          {secondaryItems.map(item => {
+            const active = pathname === item.href;
+            return (
+              <Link key={item.href} href={item.href}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'text-violet-700 bg-violet-50' : 'text-slate-600 hover:bg-slate-50'}`}>
+                <span className="text-slate-400">{item.icon}</span>
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.badge && (
+                  <span className={`text-xs px-1.5 py-0.5 rounded-md font-semibold ${item.color === 'violet' ? 'text-violet-700 bg-violet-100' : 'text-slate-500 bg-slate-100'}`}>{item.badge}</span>
+                )}
+              </Link>
+            );
+          })}
+          <button onClick={logout}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-red-500 hover:bg-red-50 transition-all mt-1">
+            <LogoutIcon />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <main className="flex-1 flex flex-col overflow-hidden">
+        {/* Top bar */}
+        <header className="bg-white border-b border-slate-100 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
+          <div>
+            <h2 className="font-semibold text-slate-900 text-base" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+              Xin chào, <span style={{ color: '#059669' }}>Nguyễn Minh Anh</span> 👋
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">Tháng 8, 2025</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <button className="relative w-9 h-9 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center justify-center transition-colors">
+              <BellIcon />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />
+            </button>
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
+              <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>N</div>
+              <div className="hidden sm:block">
+                <div className="text-xs font-semibold text-slate-900">Nguyễn Minh Anh</div>
+                <div className="text-xs text-slate-400">Người dùng</div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Page content */}
+        <div className="flex-1 overflow-y-auto">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function HomeIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9,22 9,12 15,12 15,22"/></svg>; }
+function TxIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>; }
+function BudgetIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>; }
+function ChartIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>; }
+function GoalIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>; }
+function AiIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>; }
+function SettingsIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>; }
+function OcrIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7.5L14.5 2z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10,9 9,9 8,9"/></svg>; }
+function ImportIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>; }
+function LayersIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12,2 2,7 12,12 22,7"/><polyline points="2,17 12,22 22,17"/><polyline points="2,12 12,17 22,12"/></svg>; }
+function LogoutIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>; }
+function BellIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>; }
