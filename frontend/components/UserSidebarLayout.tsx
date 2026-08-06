@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useAuth } from '@/lib/auth-context';
+import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
 
 interface Props {
   logout: () => void;
@@ -25,8 +27,106 @@ const secondaryItems = [
   { href: '/user/system-states', label: 'System States', icon: <LayersIcon />, badge: 'Dev', color: 'slate' },
 ] as const;
 
+const POLL_MS = 30_000;
+
+const timeAgo = (iso: string) => {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return 'vừa xong';
+  if (mins < 60) return `${mins} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  return `${Math.floor(hours / 24)} ngày trước`;
+};
+
+const NOTIF_REF_HREF: Record<string, string> = {
+  budget: '/user/budget',
+  goal: '/user/goals',
+};
+
+function NotificationBell() {
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const load = () => { listNotifications().then(setNotifications).catch(() => {}); };
+
+  useEffect(() => {
+    load();
+    const interval = setInterval(load, POLL_MS);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, [open]);
+
+  const unreadCount = notifications.filter(n => !n.read_at).length;
+
+  const handleMarkRead = async (n: Notification) => {
+    if (n.read_at) return;
+    setNotifications(list => list.map(x => x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x));
+    try { await markNotificationRead(n.id); } catch { load(); }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications(list => list.map(x => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
+    try { await markAllNotificationsRead(); } catch { load(); }
+  };
+
+  return (
+    <div className="relative" ref={panelRef}>
+      <button onClick={() => setOpen(v => !v)}
+        className="relative w-9 h-9 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center justify-center transition-colors">
+        <BellIcon />
+        {unreadCount > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-2 w-80 max-h-96 overflow-y-auto bg-white rounded-xl border border-slate-100 shadow-lg z-30">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+            <span className="text-sm font-semibold text-slate-900">Thông báo</span>
+            {unreadCount > 0 && (
+              <button onClick={handleMarkAllRead} className="text-xs text-emerald-600 font-medium hover:underline">
+                Đánh dấu tất cả đã đọc
+              </button>
+            )}
+          </div>
+          {notifications.length === 0 ? (
+            <p className="px-4 py-8 text-center text-sm text-slate-400">Không có thông báo nào.</p>
+          ) : (
+            <div className="divide-y divide-slate-50">
+              {notifications.map(n => (
+                <Link key={n.id} href={NOTIF_REF_HREF[n.ref_type] ?? '#'} onClick={() => { handleMarkRead(n); setOpen(false); }}
+                  className={`block px-4 py-3 hover:bg-slate-50 transition-colors ${!n.read_at ? 'bg-emerald-50/40' : ''}`}>
+                  <div className="flex items-start gap-2.5">
+                    <span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                      n.severity === 'danger' ? 'bg-red-500' : n.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
+                    }`} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-900">{n.title}</p>
+                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{n.body}</p>
+                      <p className="text-[11px] text-slate-400 mt-1">{timeAgo(n.created_at)}</p>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function UserSidebarLayout({ logout, children }: Props) {
   const pathname = usePathname();
+  const { fullName } = useAuth();
 
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden">
@@ -89,19 +189,18 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         <header className="bg-white border-b border-slate-100 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
           <div>
             <h2 className="font-semibold text-slate-900 text-base" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-              Xin chào, <span style={{ color: '#059669' }}>Nguyễn Minh Anh</span> 👋
+              Xin chào, <span style={{ color: '#059669' }}>{fullName ?? '...'}</span> 👋
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">Tháng 8, 2025</p>
           </div>
           <div className="flex items-center gap-3">
-            <button className="relative w-9 h-9 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center justify-center transition-colors">
-              <BellIcon />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />
-            </button>
+            <NotificationBell />
             <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>N</div>
+              <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
+                {fullName ? fullName[0] : '?'}
+              </div>
               <div className="hidden sm:block">
-                <div className="text-xs font-semibold text-slate-900">Nguyễn Minh Anh</div>
+                <div className="text-xs font-semibold text-slate-900">{fullName ?? 'Đang tải...'}</div>
                 <div className="text-xs text-slate-400">Người dùng</div>
               </div>
             </div>

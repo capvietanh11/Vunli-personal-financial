@@ -1,0 +1,63 @@
+from datetime import UTC, datetime, timedelta
+
+import bcrypt
+import jwt
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.config import get_settings
+from src.db.base import get_db
+from src.db.models import AccountStatus, Role, User
+
+JWT_ALGORITHM = "HS256"
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    try:
+        return bcrypt.checkpw(password.encode(), password_hash.encode())
+    except ValueError:
+        # password_hash isn't a valid bcrypt hash (e.g. a legacy/placeholder hash)
+        return False
+
+
+def create_access_token(user_id: int, role: str) -> str:
+    settings = get_settings()
+    expires_at = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
+    payload = {"sub": str(user_id), "role": role, "exp": expires_at}
+    return jwt.encode(payload, settings.secret_key, algorithm=JWT_ALGORITHM)
+
+
+def decode_access_token(token: str) -> dict | None:
+    settings = get_settings()
+    try:
+        return jwt.decode(token, settings.secret_key, algorithms=[JWT_ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+
+
+async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)) -> User:
+    settings = get_settings()
+    token = request.cookies.get(settings.auth_cookie_name)
+    if token is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    payload = decode_access_token(token)
+    if payload is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+
+    user = await db.get(User, int(payload["sub"]))
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    if user.status == AccountStatus.locked:
+        raise HTTPException(status_code=403, detail="Account is locked")
+    return user
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role != Role.admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user

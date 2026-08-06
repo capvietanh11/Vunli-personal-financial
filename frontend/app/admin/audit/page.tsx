@@ -1,30 +1,44 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { type AdminAuditLog, type AgentLog, adminListAgentLogs, adminListAuditLogs } from '@/lib/api';
 
-const auditLogs = [
-  { time: '01/08/2025 10:34', userId: 'usr_****3a8b', action: 'Cập nhật ngân sách', oldVal: 'Không giới hạn', newVal: '300.000đ/ngày', approval: 'approved', result: 'success' },
-  { time: '01/08/2025 09:51', userId: 'usr_****7c2d', action: 'Thêm giao dịch', oldVal: '—', newVal: '95.000đ (Ăn uống)', approval: 'approved', result: 'success' },
-  { time: '31/07/2025 22:44', userId: 'usr_****1e9f', action: 'Xóa giao dịch', oldVal: '500.000đ (Momo)', newVal: '—', approval: 'rejected', result: 'cancelled' },
-  { time: '31/07/2025 18:20', userId: 'usr_****4b5a', action: 'Import CSV', oldVal: '—', newVal: '23 giao dịch', approval: 'approved', result: 'success' },
-  { time: '30/07/2025 11:05', userId: 'usr_****3a8b', action: 'Cập nhật hồ sơ', oldVal: 'user@email.com', newVal: 'user@finmate.vn', approval: 'approved', result: 'success' },
-];
-
-const agentLogs = [
-  { time: '01/08/2025 10:34', type: 'Phân tích chi tiêu', model: 'claude-sonnet-5', tool: 'get_transactions', latency: '1.2s', tokens: 2840, status: 'success', error: '—' },
-  { time: '01/08/2025 09:51', type: 'Đề xuất ngân sách', model: 'claude-sonnet-5', tool: 'update_budget', latency: '2.1s', tokens: 3210, status: 'success', error: '—' },
-  { time: '01/08/2025 08:12', type: 'Phân loại giao dịch', model: 'claude-haiku-4-5', tool: 'classify_tx', latency: '0.6s', tokens: 890, status: 'success', error: '—' },
-  { time: '31/07/2025 22:44', type: 'Báo cáo tháng', model: 'claude-sonnet-5', tool: 'generate_report', latency: '3.4s', tokens: 5120, status: 'error', error: 'Context limit exceeded' },
-  { time: '31/07/2025 20:15', type: 'Dự báo chi tiêu', model: 'claude-sonnet-5', tool: 'forecast', latency: '1.8s', tokens: 2100, status: 'success', error: '—' },
-  { time: '30/07/2025 14:30', type: 'OCR hóa đơn', model: 'claude-haiku-4-5', tool: 'ocr_receipt', latency: '0.9s', tokens: 450, status: 'success', error: '—' },
-];
+const formatTime = (iso: string) => {
+  const d = new Date(iso);
+  return d.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+const maskEmail = (email: string | null) => {
+  if (!email) return '—';
+  const [user, domain] = email.split('@');
+  return `${user.slice(0, 3)}***@${domain}`;
+};
+const formatLatency = (ms: number | null) => ms === null ? '—' : ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 
 export default function AuditLog() {
   const [tab, setTab] = useState<'audit' | 'agent'>('audit');
   const [statusFilter, setStatusFilter] = useState('');
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [agentLogs, setAgentLogs] = useState<AgentLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filteredAudit = auditLogs.filter(l => !statusFilter || l.approval === statusFilter);
-  const filteredAgent = agentLogs.filter(l => !statusFilter || l.status === statusFilter);
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      if (tab === 'audit') {
+        setAuditLogs(await adminListAuditLogs(statusFilter as 'pending' | 'approved' | 'rejected' | undefined));
+      } else {
+        setAgentLogs(await adminListAgentLogs(statusFilter as 'success' | 'error' | undefined));
+      }
+    } catch {
+      setError('Không thể tải log. Vui lòng kiểm tra kết nối tới máy chủ.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadData(); }, [tab, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="p-6 space-y-4">
@@ -32,6 +46,10 @@ export default function AuditLog() {
         <h2 className="text-xl font-display text-cloud">Audit Log & Agent Logs</h2>
         <p className="text-sm text-ash mt-0.5">Lịch sử hoạt động hệ thống và AI Agent</p>
       </div>
+
+      {error && (
+        <div className="px-4 py-3 rounded-cards bg-danger/10 border border-danger/20 text-danger text-sm">{error}</div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 p-1 bg-graphite rounded-inputs w-fit border border-white/10">
@@ -48,40 +66,43 @@ export default function AuditLog() {
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
           className="px-3 py-2 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam/50">
           {tab === 'audit'
-            ? <><option value="">Tất cả</option><option value="approved">Đã phê duyệt</option><option value="rejected">Đã từ chối</option></>
+            ? <><option value="">Tất cả</option><option value="pending">Đang chờ</option><option value="approved">Đã phê duyệt</option><option value="rejected">Đã từ chối</option></>
             : <><option value="">Tất cả</option><option value="success">Thành công</option><option value="error">Lỗi</option></>
           }
         </select>
-        <input type="date" className="px-3 py-2 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam/50" />
       </div>
 
-      {tab === 'audit' && (
+      {loading ? (
+        <div className="py-16 text-center text-fog text-sm">Đang tải log...</div>
+      ) : tab === 'audit' ? (
         <div className="bg-graphite rounded-cards border border-white/10 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/10 bg-abyss/50">
-                  {['Thời gian', 'User ID', 'Hành động', 'Giá trị cũ', 'Giá trị mới', 'Phê duyệt', 'Kết quả'].map(h => (
+                  {['Thời gian', 'Người dùng', 'Hành động', 'Giá trị cũ', 'Giá trị mới', 'Phê duyệt', 'Kết quả'].map(h => (
                     <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-fog whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {filteredAudit.map((log, i) => (
-                  <tr key={i} className="border-b border-white/5 hover:bg-white/5 transition-fast">
-                    <td className="py-3 px-4 text-xs text-fog font-mono whitespace-nowrap">{log.time}</td>
-                    <td className="py-3 px-4 text-xs font-mono text-ash whitespace-nowrap">{log.userId}</td>
+                {auditLogs.length === 0 ? (
+                  <tr><td colSpan={7} className="py-10 text-center text-fog text-sm">Chưa có audit log nào.</td></tr>
+                ) : auditLogs.map(log => (
+                  <tr key={log.id} className="border-b border-white/5 hover:bg-white/5 transition-fast">
+                    <td className="py-3 px-4 text-xs text-fog font-mono whitespace-nowrap">{formatTime(log.created_at)}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-ash whitespace-nowrap">{maskEmail(log.user_email)}</td>
                     <td className="py-3 px-4 text-sm font-medium text-cloud whitespace-nowrap">{log.action}</td>
-                    <td className="py-3 px-4 text-xs text-ash font-mono">{log.oldVal}</td>
-                    <td className="py-3 px-4 text-xs text-cloud font-mono">{log.newVal}</td>
+                    <td className="py-3 px-4 text-xs text-ash font-mono">{log.old_value ?? '—'}</td>
+                    <td className="py-3 px-4 text-xs text-cloud font-mono">{log.new_value ?? '—'}</td>
                     <td className="py-3 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${log.approval === 'approved' ? 'bg-success/15 text-success' : 'bg-orchid-bloom/15 text-orchid-bloom'}`}>
-                        {log.approval === 'approved' ? '✓ Phê duyệt' : '✗ Từ chối'}
+                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${log.approval === 'approved' ? 'bg-success/15 text-success' : log.approval === 'rejected' ? 'bg-orchid-bloom/15 text-orchid-bloom' : 'bg-warning/15 text-warning'}`}>
+                        {log.approval === 'approved' ? '✓ Phê duyệt' : log.approval === 'rejected' ? '✗ Từ chối' : '⏳ Đang chờ'}
                       </span>
                     </td>
                     <td className="py-3 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${log.result === 'success' ? 'bg-success/15 text-success' : 'bg-white/10 text-fog'}`}>
-                        {log.result === 'success' ? 'Thành công' : 'Đã hủy'}
+                        {log.result === 'success' ? 'Thành công' : log.result === 'cancelled' ? 'Đã hủy' : 'Đang chờ'}
                       </span>
                     </td>
                   </tr>
@@ -90,9 +111,7 @@ export default function AuditLog() {
             </table>
           </div>
         </div>
-      )}
-
-      {tab === 'agent' && (
+      ) : (
         <div className="bg-graphite rounded-cards border border-white/10 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -104,22 +123,24 @@ export default function AuditLog() {
                 </tr>
               </thead>
               <tbody>
-                {filteredAgent.map((log, i) => (
-                  <tr key={i} className={`border-b border-white/5 hover:bg-white/5 transition-fast ${log.status === 'error' ? 'bg-orchid-bloom/5' : ''}`}>
-                    <td className="py-3 px-4 text-xs text-fog font-mono whitespace-nowrap">{log.time}</td>
-                    <td className="py-3 px-4 text-sm font-medium text-cloud whitespace-nowrap">{log.type}</td>
+                {agentLogs.length === 0 ? (
+                  <tr><td colSpan={8} className="py-10 text-center text-fog text-sm">Chưa có agent log nào.</td></tr>
+                ) : agentLogs.map(log => (
+                  <tr key={log.id} className={`border-b border-white/5 hover:bg-white/5 transition-fast ${log.status === 'error' ? 'bg-orchid-bloom/5' : ''}`}>
+                    <td className="py-3 px-4 text-xs text-fog font-mono whitespace-nowrap">{formatTime(log.created_at)}</td>
+                    <td className="py-3 px-4 text-sm font-medium text-cloud whitespace-nowrap">{log.request_type}</td>
                     <td className="py-3 px-4">
                       <span className="text-xs px-2 py-0.5 rounded-pillbuttons bg-iris-gleam/15 text-iris-gleam font-mono uppercase tracking-wide">{log.model}</span>
                     </td>
-                    <td className="py-3 px-4 text-xs font-mono text-ash">{log.tool}</td>
-                    <td className="py-3 px-4 text-xs font-mono text-ash">{log.latency}</td>
-                    <td className="py-3 px-4 text-xs font-mono text-ash">{log.tokens.toLocaleString()}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-ash max-w-[220px] truncate" title={log.tool_calls ?? ''}>{log.tool_calls ?? '—'}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-ash">{formatLatency(log.latency_ms)}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-ash">{(log.tokens ?? 0).toLocaleString('vi-VN')}</td>
                     <td className="py-3 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${log.status === 'success' ? 'bg-success/15 text-success' : 'bg-orchid-bloom/15 text-orchid-bloom'}`}>
                         {log.status === 'success' ? '✓ OK' : '✗ Lỗi'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-xs text-orchid-bloom font-mono">{log.error}</td>
+                    <td className="py-3 px-4 text-xs text-orchid-bloom font-mono">{log.error_message ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

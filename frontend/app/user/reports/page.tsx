@@ -1,44 +1,83 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { type Category, type Transaction, listCategories, listTransactions } from '@/lib/api';
+import { groupByMonth, groupExpensesByCategory, monthShortLabel, pctChange } from '@/lib/analytics';
 
-const monthlyData = [
-  { month: 'T3', income: 14000000, expense: 9200000 },
-  { month: 'T4', income: 15000000, expense: 10500000 },
-  { month: 'T5', income: 13500000, expense: 8900000 },
-  { month: 'T6', income: 16000000, expense: 11200000 },
-  { month: 'T7', income: 15000000, expense: 9800000 },
-  { month: 'T8', income: 15000000, expense: 10200000 },
-];
-
-const catData = [
-  { name: 'Ăn uống', value: 3800000, prev: 3100000, color: '#f59e0b' },
-  { name: 'Di chuyển', value: 1200000, prev: 1100000, color: '#3b82f6' },
-  { name: 'Mua sắm', value: 2100000, prev: 1400000, color: '#8b5cf6' },
-  { name: 'Hóa đơn', value: 1500000, prev: 1500000, color: '#06b6d4' },
-  { name: 'Giải trí', value: 900000, prev: 800000, color: '#f43f5e' },
-  { name: 'Khác', value: 700000, prev: 600000, color: '#94a3b8' },
-];
-
-const topTx = [
-  { desc: 'Shopee mua sắm', cat: 'Mua sắm', amount: 1200000 },
-  { desc: 'Tiền thuê nhà', cat: 'Hóa đơn', amount: 800000 },
-  { desc: 'Grab Food', cat: 'Ăn uống', amount: 650000 },
-  { desc: 'Gym tháng 8', cat: 'Sức khỏe', amount: 500000 },
-  { desc: 'Netflix', cat: 'Giải trí', amount: 179000 },
-];
+const CURRENT_PERIOD = '2025-08';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 
 export default function Reports() {
   const router = useRouter();
   const [period, setPeriod] = useState<'week' | 'month' | 'custom'>('month');
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const thisMonth = monthlyData[5];
-  const prevMonth = monthlyData[4];
-  const expenseChange = Math.round(((thisMonth.expense - prevMonth.expense) / prevMonth.expense) * 100);
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const [tx, cats] = await Promise.all([
+          listTransactions({ per_page: 500 }),
+          listCategories(),
+        ]);
+        setTransactions(tx);
+        setCategories(cats);
+      } catch {
+        setError('Không thể tải báo cáo. Vui lòng kiểm tra kết nối tới máy chủ.');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const categoriesById = Object.fromEntries(categories.map(c => [c.id, c]));
+  const monthBuckets = groupByMonth(transactions);
+  const currentIdx = monthBuckets.findIndex(b => b.month === CURRENT_PERIOD);
+  const prevBucket = currentIdx > 0 ? monthBuckets[currentIdx - 1] : null;
+
+  const currentMonthTx = transactions.filter(tx => tx.tx_date.startsWith(CURRENT_PERIOD));
+  const totalIncome = currentMonthTx.filter(tx => tx.amount > 0).reduce((s, tx) => s + tx.amount, 0);
+  const totalExpense = currentMonthTx.filter(tx => tx.amount < 0).reduce((s, tx) => s + Math.abs(tx.amount), 0);
+  const balance = totalIncome - totalExpense;
+  const savingsRate = totalIncome ? Math.round((balance / totalIncome) * 100) : 0;
+
+  const prevIncome = prevBucket?.income ?? 0;
+  const prevExpense = prevBucket?.expense ?? 0;
+  const prevBalance = prevIncome - prevExpense;
+  const prevSavingsRate = prevIncome ? Math.round((prevBalance / prevIncome) * 100) : 0;
+  const expenseChange = pctChange(totalExpense, prevExpense);
+
+  const summaryCards = [
+    { label: `Thu nhập T${CURRENT_PERIOD.split('-')[1]}`, value: totalIncome, prevValue: prevIncome, color: '#10b981', icon: '💰' },
+    { label: `Chi tiêu T${CURRENT_PERIOD.split('-')[1]}`, value: totalExpense, prevValue: prevExpense, color: '#ef4444', icon: '💸' },
+    { label: `Tiết kiệm T${CURRENT_PERIOD.split('-')[1]}`, value: balance, prevValue: prevBalance, color: '#3b82f6', icon: '🏦' },
+    { label: 'Tỉ lệ tiết kiệm', value: savingsRate, prevValue: prevSavingsRate, color: '#8b5cf6', icon: '📊', pct: true },
+  ];
+
+  const chartData = monthBuckets.slice(-6).map(b => ({ month: monthShortLabel(b.month), income: b.income, expense: b.expense }));
+
+  const currentCatTotals = groupExpensesByCategory(transactions, categories, CURRENT_PERIOD);
+  const prevCatTotals = prevBucket ? groupExpensesByCategory(transactions, categories, prevBucket.month) : [];
+  const prevByName = Object.fromEntries(prevCatTotals.map(c => [c.name, c.value]));
+  const catData = currentCatTotals.map(c => ({ ...c, prev: prevByName[c.name] ?? 0 }));
+
+  const topTx = [...currentMonthTx]
+    .filter(tx => tx.amount < 0)
+    .sort((a, b) => a.amount - b.amount)
+    .slice(0, 5);
+
+  const topIncrease = [...catData].sort((a, b) => (b.value - b.prev) - (a.value - a.prev))[0];
+
+  if (loading) {
+    return <div className="p-6 text-center text-slate-400 text-sm">Đang tải báo cáo...</div>;
+  }
 
   return (
     <div className="p-6 space-y-5">
@@ -63,15 +102,14 @@ export default function Reports() {
         </div>
       </div>
 
+      {error && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>
+      )}
+
       {/* Summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Thu nhập T8', value: 15000000, prev: 15000000, color: '#10b981', icon: '💰' },
-          { label: 'Chi tiêu T8', value: 10200000, prev: 9800000, color: '#ef4444', icon: '💸' },
-          { label: 'Tiết kiệm T8', value: 4800000, prev: 5200000, color: '#3b82f6', icon: '🏦' },
-          { label: 'Tỉ lệ tiết kiệm', value: 32, prev: 35, color: '#8b5cf6', icon: '📊', pct: true },
-        ].map(c => {
-          const chg = Math.round(((c.value - c.prev) / c.prev) * 100);
+        {summaryCards.map(c => {
+          const chg = pctChange(c.value, c.prevValue);
           return (
             <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
               <div className="flex items-center justify-between mb-2">
@@ -96,8 +134,11 @@ export default function Reports() {
           <div className="flex-1">
             <p className="text-sm font-bold text-violet-900 mb-1">Nhận xét từ FinMate AI</p>
             <p className="text-sm text-violet-800 leading-relaxed">
-              Chi tiêu tháng này tăng <strong>{expenseChange}%</strong> so với tháng trước, chủ yếu do <strong>Mua sắm tăng 700.000đ</strong>.
-              Nếu duy trì tốc độ chi tiêu hiện tại, bạn dự kiến tiết kiệm được <strong>4.800.000đ</strong> cuối tháng.
+              Chi tiêu tháng này {expenseChange >= 0 ? 'tăng' : 'giảm'} <strong>{Math.abs(expenseChange)}%</strong> so với tháng trước
+              {topIncrease && topIncrease.value - topIncrease.prev !== 0 ? (
+                <> , chủ yếu do <strong>{topIncrease.name} {topIncrease.value - topIncrease.prev > 0 ? 'tăng' : 'giảm'} {fmt(Math.abs(topIncrease.value - topIncrease.prev))}</strong></>
+              ) : null}.
+              {' '}Nếu duy trì tốc độ chi tiêu hiện tại, bạn dự kiến tiết kiệm được <strong>{fmt(balance)}</strong> cuối tháng.
             </p>
             <button onClick={() => router.push('/user/ai-chat')} className="mt-3 text-xs font-semibold text-violet-700 border border-violet-300 bg-white rounded-lg px-3 py-1.5 hover:bg-violet-50 transition-colors">
               💬 Hỏi FinMate AI để biết thêm
@@ -110,36 +151,46 @@ export default function Reports() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
           <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Thu nhập vs Chi tiêu</h3>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={monthlyData} barCategoryGap="30%">
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={v => `${v / 1e6}tr`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <Tooltip formatter={(v) => fmt(Number(v))} />
-              <Bar dataKey="income" name="Thu nhập" fill="#10b981" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="expense" name="Chi tiêu" fill="#f87171" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          {chartData.length === 0 ? (
+            <p className="text-sm text-slate-400 py-10 text-center">Chưa có dữ liệu giao dịch.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={chartData} barCategoryGap="30%">
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={v => `${v / 1e6}tr`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                <Tooltip formatter={(v) => fmt(Number(v))} />
+                <Bar dataKey="income" name="Thu nhập" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="expense" name="Chi tiêu" fill="#f87171" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
           <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Chi tiêu theo danh mục</h3>
-          <ResponsiveContainer width="100%" height={160}>
-            <PieChart>
-              <Pie data={catData} cx="50%" cy="50%" outerRadius={65} dataKey="value" paddingAngle={3}>
-                {catData.map((c, i) => <Cell key={i} fill={c.color} />)}
-              </Pie>
-              <Tooltip formatter={(v) => fmt(Number(v))} />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="grid grid-cols-2 gap-1 mt-2">
-            {catData.map(c => (
-              <div key={c.name} className="flex items-center justify-between text-xs p-1.5 rounded-lg hover:bg-slate-50">
-                <span className="flex items-center gap-1.5 text-slate-600"><span className="w-2 h-2 rounded-full" style={{ background: c.color }} />{c.name}</span>
-                <span className="font-mono font-semibold text-slate-700">{(c.value / 1e6).toFixed(1)}tr</span>
+          {catData.length === 0 ? (
+            <p className="text-sm text-slate-400 py-10 text-center">Chưa có chi tiêu tháng này.</p>
+          ) : (
+            <>
+              <ResponsiveContainer width="100%" height={160}>
+                <PieChart>
+                  <Pie data={catData} cx="50%" cy="50%" outerRadius={65} dataKey="value" paddingAngle={3}>
+                    {catData.map((c, i) => <Cell key={i} fill={c.color} />)}
+                  </Pie>
+                  <Tooltip formatter={(v) => fmt(Number(v))} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="grid grid-cols-2 gap-1 mt-2">
+                {catData.map(c => (
+                  <div key={c.name} className="flex items-center justify-between text-xs p-1.5 rounded-lg hover:bg-slate-50">
+                    <span className="flex items-center gap-1.5 text-slate-600"><span className="w-2 h-2 rounded-full" style={{ background: c.color }} />{c.name}</span>
+                    <span className="font-mono font-semibold text-slate-700">{(c.value / 1e6).toFixed(1)}tr</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -147,38 +198,48 @@ export default function Reports() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
           <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Giao dịch lớn nhất</h3>
-          <div className="space-y-3">
-            {topTx.map((t, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-500 text-xs flex items-center justify-center font-bold flex-shrink-0">{i + 1}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-900 truncate">{t.desc}</p>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{t.cat}</span>
+          {topTx.length === 0 ? (
+            <p className="text-sm text-slate-400">Chưa có giao dịch chi tiêu tháng này.</p>
+          ) : (
+            <div className="space-y-3">
+              {topTx.map((t, i) => (
+                <div key={t.id} className="flex items-center gap-3">
+                  <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-500 text-xs flex items-center justify-center font-bold flex-shrink-0">{i + 1}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-slate-900 truncate">{t.description}</p>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                      {t.category_id ? categoriesById[t.category_id]?.name ?? 'Khác' : 'Khác'}
+                    </span>
+                  </div>
+                  <span className="text-sm font-bold text-red-500 font-mono flex-shrink-0">{fmt(Math.abs(t.amount))}</span>
                 </div>
-                <span className="text-sm font-bold text-red-500 font-mono flex-shrink-0">{fmt(t.amount)}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
           <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>So sánh với tháng trước</h3>
-          <div className="space-y-3">
-            {catData.map(c => {
-              const delta = c.value - c.prev;
-              const deltaPct = Math.round((delta / c.prev) * 100);
-              return (
-                <div key={c.name} className="flex items-center gap-3">
-                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: c.color }} />
-                  <span className="text-sm text-slate-700 flex-1">{c.name}</span>
-                  <span className="text-xs font-mono text-slate-500">{fmt(c.prev)} → {fmt(c.value)}</span>
-                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${delta > 0 ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {delta > 0 ? '+' : ''}{deltaPct}%
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          {catData.length === 0 ? (
+            <p className="text-sm text-slate-400">Chưa có dữ liệu để so sánh.</p>
+          ) : (
+            <div className="space-y-3">
+              {catData.map(c => {
+                const delta = c.value - c.prev;
+                const deltaPct = pctChange(c.value, c.prev);
+                return (
+                  <div key={c.name} className="flex items-center gap-3">
+                    <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: c.color }} />
+                    <span className="text-sm text-slate-700 flex-1">{c.name}</span>
+                    <span className="text-xs font-mono text-slate-500">{fmt(c.prev)} → {fmt(c.value)}</span>
+                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${delta > 0 ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700'}`}>
+                      {delta > 0 ? '+' : ''}{deltaPct}%
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

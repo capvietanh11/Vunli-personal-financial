@@ -1,16 +1,37 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
+async function parseErrorDetail(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed?.detail === 'string') return parsed.detail;
+  } catch {
+    // not JSON — fall back to raw text
+  }
+  return text || `Request failed (${res.status})`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include', // send/receive the httpOnly session cookie
     ...init,
   });
 
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(detail || `Request failed (${res.status})`);
-  }
+  if (!res.ok) throw new Error(await parseErrorDetail(res));
   if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+// No Content-Type header here — the browser sets the multipart boundary automatically for FormData.
+async function uploadFile<T>(path: string, formData: FormData): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    body: formData,
+  });
+
+  if (!res.ok) throw new Error(await parseErrorDetail(res));
   return res.json();
 }
 
@@ -21,6 +42,48 @@ function toQueryString(params: Record<string, string | number | undefined>): str
   }
   const qs = search.toString();
   return qs ? `?${qs}` : '';
+}
+
+// ---- Auth ----
+
+export type AuthRole = 'user' | 'admin';
+
+export interface AuthUser {
+  id: number;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: AuthRole;
+}
+
+export async function apiRegister(fullName: string, email: string, password: string): Promise<AuthUser> {
+  return request('/api/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ full_name: fullName, email, password }),
+  });
+}
+
+export async function apiLogin(email: string, password: string): Promise<AuthUser> {
+  return request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+}
+
+export async function apiLogout(): Promise<void> {
+  return request('/api/v1/auth/logout', { method: 'POST' });
+}
+
+export async function apiUpdateProfile(payload: { full_name?: string; email?: string; phone?: string }): Promise<AuthUser> {
+  return request('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(payload) });
+}
+
+export async function apiChangePassword(currentPassword: string, newPassword: string): Promise<void> {
+  return request('/api/v1/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+}
+
+export async function apiGetMe(): Promise<AuthUser> {
+  return request('/api/v1/auth/me');
 }
 
 // ---- Chat ----
@@ -175,4 +238,217 @@ export async function createGoal(payload: {
 
 export async function contributeToGoal(id: number, amount: number): Promise<Goal> {
   return request(`/api/v1/goals/${id}/contribute`, { method: 'PATCH', body: JSON.stringify({ amount }) });
+}
+
+// ---- Admin: Users ----
+
+export type Role = 'user' | 'admin';
+export type AccountStatus = 'active' | 'locked';
+
+export interface AdminUser {
+  id: number;
+  full_name: string;
+  email: string;
+  role: Role;
+  status: AccountStatus;
+  created_at: string;
+}
+
+export async function adminListUsers(): Promise<AdminUser[]> {
+  return request('/api/v1/admin/users');
+}
+
+export async function adminUpdateUserStatus(id: number, status: AccountStatus): Promise<AdminUser> {
+  return request(`/api/v1/admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+}
+
+// ---- Admin: Categories ----
+
+export interface AdminCategory extends Category {
+  tx_count: number;
+}
+
+export async function adminListCategories(): Promise<AdminCategory[]> {
+  return request('/api/v1/admin/categories');
+}
+
+export async function adminCreateCategory(payload: { name: string; icon?: string; color?: string; type: TxType }): Promise<AdminCategory> {
+  return request('/api/v1/admin/categories', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function adminUpdateCategory(id: number, payload: { name?: string; icon?: string; color?: string }): Promise<AdminCategory> {
+  return request(`/api/v1/admin/categories/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export async function adminDeleteCategory(id: number): Promise<void> {
+  return request(`/api/v1/admin/categories/${id}`, { method: 'DELETE' });
+}
+
+// ---- Admin: Stats ----
+
+export interface AgentCallsByDay {
+  day: string;
+  calls: number;
+  errors: number;
+}
+
+export interface AdminStats {
+  total_users: number;
+  total_transactions: number;
+  total_agent_calls: number;
+  agent_calls_today: number;
+  tool_success_rate: number;
+  avg_latency_ms: number | null;
+  error_rate: number;
+  calls_by_day: AgentCallsByDay[];
+  api_status: string;
+  ai_model_status: string;
+  ai_model_name: string;
+  database_status: string;
+}
+
+export async function adminGetStats(): Promise<AdminStats> {
+  return request('/api/v1/admin/stats');
+}
+
+// ---- Admin: Logs ----
+
+export interface AdminAuditLog {
+  id: number;
+  user_id: number | null;
+  user_email: string | null;
+  action: string;
+  old_value: string | null;
+  new_value: string | null;
+  source: string;
+  approval: ApprovalStatus;
+  result: string;
+  created_at: string;
+}
+
+export async function adminListAuditLogs(approval?: ApprovalStatus): Promise<AdminAuditLog[]> {
+  return request(`/api/v1/admin/audit-logs${toQueryString({ approval })}`);
+}
+
+export type AgentLogStatus = 'success' | 'error';
+
+export interface AgentLog {
+  id: number;
+  user_id: number | null;
+  request_type: string;
+  model: string;
+  tool_calls: string | null;
+  tokens: number | null;
+  latency_ms: number | null;
+  status: AgentLogStatus;
+  error_message: string | null;
+  created_at: string;
+}
+
+export async function adminListAgentLogs(status?: AgentLogStatus): Promise<AgentLog[]> {
+  return request(`/api/v1/admin/agent-logs${toQueryString({ status })}`);
+}
+
+// ---- Admin: Demo data ----
+
+export interface DemoDataStatus {
+  seeded: boolean;
+  users: number;
+  transactions: number;
+  budgets: number;
+  goals: number;
+}
+
+export interface DemoDataResult {
+  users: number;
+  categories: number;
+  transactions: number;
+  budgets: number;
+  goals: number;
+  already_seeded: boolean;
+}
+
+export async function adminGetDemoDataStatus(): Promise<DemoDataStatus> {
+  return request('/api/v1/admin/demo-data/status');
+}
+
+export async function adminSeedDemoData(): Promise<DemoDataResult> {
+  return request('/api/v1/admin/demo-data/seed', { method: 'POST' });
+}
+
+export async function adminResetDemoData(): Promise<{ deleted: Record<string, number> }> {
+  return request('/api/v1/admin/demo-data/reset', { method: 'POST' });
+}
+
+// ---- Notifications ----
+
+export type NotificationType = 'budget_warning' | 'budget_exceeded' | 'goal_milestone' | 'goal_completed';
+export type NotificationSeverity = 'info' | 'warning' | 'danger';
+
+export interface Notification {
+  id: number;
+  type: NotificationType;
+  title: string;
+  body: string;
+  severity: NotificationSeverity;
+  ref_type: string;
+  ref_id: number | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export async function listNotifications(unreadOnly?: boolean): Promise<Notification[]> {
+  return request(`/api/v1/notifications${toQueryString({ unread_only: unreadOnly ? 'true' : undefined })}`);
+}
+
+export async function markNotificationRead(id: number): Promise<Notification> {
+  return request(`/api/v1/notifications/${id}/read`, { method: 'PATCH' });
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+  return request('/api/v1/notifications/read-all', { method: 'PATCH' });
+}
+
+// ---- CSV Import ----
+
+export interface CsvImportRow {
+  row_number: number;
+  tx_date: string | null;
+  description: string | null;
+  type: TxType | null;
+  amount: number | null;
+  category_name: string | null;
+  matched_category_id: number | null;
+  suggested_category_id: number | null;
+  suggestion_confidence: number | null;
+  note: string | null;
+  valid: boolean;
+  error: string | null;
+}
+
+export interface CsvImportPreview {
+  total: number;
+  valid_count: number;
+  invalid_count: number;
+  rows: CsvImportRow[];
+}
+
+export async function previewCsvImport(file: File): Promise<CsvImportPreview> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('auto_categorize', 'true');
+  return uploadFile('/api/v1/transactions/import-csv/preview', formData);
+}
+
+export interface CsvImportConfirmRow {
+  tx_date: string;
+  description: string;
+  type: TxType;
+  amount: number;
+  category_id?: number | null;
+  note?: string | null;
+}
+
+export async function confirmCsvImport(rows: CsvImportConfirmRow[]): Promise<{ imported: number }> {
+  return request('/api/v1/transactions/import-csv/confirm', { method: 'POST', body: JSON.stringify({ rows }) });
 }

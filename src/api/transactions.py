@@ -3,11 +3,17 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import Transaction, TxType
+from src.db.models import Transaction, TxType, User
 from src.models.schemas import TransactionCreate, TransactionOut, TransactionUpdate
-from src.services.current_user import resolve_user_id
+from src.services.auth import get_current_user
+from src.services.notifications import evaluate_budget_notification
 
 router = APIRouter()
+
+
+async def _check_budget_notification(db: AsyncSession, tx: Transaction) -> None:
+    if tx.type == TxType.chi and tx.category_id is not None:
+        await evaluate_budget_notification(db, tx.user_id, tx.category_id, tx.tx_date.strftime("%Y-%m"))
 
 
 async def _get_owned_transaction(db: AsyncSession, tx_id: int, user_id: int) -> Transaction:
@@ -19,16 +25,15 @@ async def _get_owned_transaction(db: AsyncSession, tx_id: int, user_id: int) -> 
 
 @router.get("/transactions", response_model=list[TransactionOut])
 async def list_transactions(
-    user_id: int | None = None,
     type: TxType | None = None,
     category_id: int | None = None,
     search: str | None = None,
     page: int = 1,
     per_page: int = 20,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    uid = await resolve_user_id(db, user_id)
-    stmt = select(Transaction).where(Transaction.user_id == uid)
+    stmt = select(Transaction).where(Transaction.user_id == user.id)
     if type is not None:
         stmt = stmt.where(Transaction.type == type)
     if category_id is not None:
@@ -45,32 +50,33 @@ async def list_transactions(
 
 @router.post("/transactions", response_model=TransactionOut, status_code=201)
 async def create_transaction(
-    payload: TransactionCreate, user_id: int | None = None, db: AsyncSession = Depends(get_db)
+    payload: TransactionCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    uid = await resolve_user_id(db, user_id)
-    tx = Transaction(user_id=uid, **payload.model_dump())
+    tx = Transaction(user_id=user.id, **payload.model_dump())
     db.add(tx)
     await db.commit()
     await db.refresh(tx)
+    await _check_budget_notification(db, tx)
     return tx
 
 
 @router.put("/transactions/{tx_id}", response_model=TransactionOut)
 async def update_transaction(
-    tx_id: int, payload: TransactionUpdate, user_id: int | None = None, db: AsyncSession = Depends(get_db)
+    tx_id: int, payload: TransactionUpdate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    uid = await resolve_user_id(db, user_id)
-    tx = await _get_owned_transaction(db, tx_id, uid)
+    tx = await _get_owned_transaction(db, tx_id, user.id)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(tx, field, value)
     await db.commit()
     await db.refresh(tx)
+    await _check_budget_notification(db, tx)
     return tx
 
 
 @router.delete("/transactions/{tx_id}", status_code=204)
-async def delete_transaction(tx_id: int, user_id: int | None = None, db: AsyncSession = Depends(get_db)):
-    uid = await resolve_user_id(db, user_id)
-    tx = await _get_owned_transaction(db, tx_id, uid)
+async def delete_transaction(
+    tx_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    tx = await _get_owned_transaction(db, tx_id, user.id)
     await db.delete(tx)
     await db.commit()

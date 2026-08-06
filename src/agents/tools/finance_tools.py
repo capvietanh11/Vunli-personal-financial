@@ -3,6 +3,8 @@ import operator
 
 from langchain_core.tools import tool
 
+from src.services.knowledge_base import search_knowledge_base
+
 # Safe operator mapping for calculator
 _SAFE_OPERATORS = {
     ast.Add: operator.add,
@@ -18,17 +20,23 @@ _SAFE_OPERATORS = {
 
 
 @tool
-def search_knowledge(query: str) -> str:
-    """Tìm kiếm thông tin trong knowledge base.
+async def search_knowledge(query: str) -> str:
+    """Tra cứu tài liệu kiến thức tài chính cá nhân thật (RAG) để trả lời các câu hỏi tư vấn
+    chung về lập ngân sách, tiết kiệm, trả nợ (KHÔNG phải để tra dữ liệu giao dịch/ngân sách
+    riêng của người dùng — dùng get_transactions/get_budget_status/get_goals cho việc đó).
+
+    LUÔN gọi công cụ này trước khi đưa ra lời khuyên tài chính chung, thay vì tự bịa lời
+    khuyên. Kết quả trả về ghi rõ [Nguồn: <tên tài liệu>] cho từng đoạn — khi trả lời, PHẢI
+    trích dẫn tên tài liệu đó để người dùng có thể kiểm chứng, và nếu không tìm thấy tài liệu
+    phù hợp thì nói rõ là không có tài liệu, không tự suy diễn.
 
     Args:
-        query: Câu hỏi cần tìm kiếm
-
-    Returns:
-        Kết quả tìm kiếm
+        query: Câu hỏi hoặc chủ đề cần tra cứu (ví dụ: "quỹ dự phòng khẩn cấp nên để bao nhiêu")
     """
-    # TODO: Implement actual search logic (e.g., RAG with vector store)
-    return f"Kết quả tìm kiếm cho: {query}"
+    results = await search_knowledge_base(query, k=3)
+    if not results:
+        return "Không tìm thấy tài liệu nào phù hợp trong cơ sở kiến thức cho câu hỏi này."
+    return "\n\n".join(f"[Nguồn: {title}]\n{content}" for title, content in results)
 
 
 @tool

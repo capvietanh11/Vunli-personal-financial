@@ -2,57 +2,135 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  type Category, type CsvImportPreview, type CsvImportRow,
+  confirmCsvImport, listCategories, previewCsvImport,
+} from '@/lib/api';
 
 type Stage = 'upload' | 'preview' | 'confirming' | 'done';
 
-const SAMPLE_ROWS = [
-  { id: 1, date: '01/08/2025', desc: 'Lương tháng 8', type: 'thu', amount: 15000000, cat: 'Lương', aiCat: 'Lương', confidence: 98, valid: true, error: '' },
-  { id: 2, date: '31/07/2025', desc: 'Bún bò Huế', type: 'chi', amount: 65000, cat: '', aiCat: 'Ăn uống', confidence: 94, valid: true, error: '' },
-  { id: 3, date: '30/07/2025', desc: 'Shopee', type: 'chi', amount: 450000, cat: '', aiCat: 'Mua sắm', confidence: 89, valid: true, error: '' },
-  { id: 4, date: '29/07/2025', desc: 'Netflix', type: 'chi', amount: 179000, cat: '', aiCat: 'Giải trí', confidence: 97, valid: true, error: '' },
-  { id: 5, date: '', desc: 'Chuyển tiền', type: 'chi', amount: 0, cat: '', aiCat: 'Khác', confidence: 55, valid: false, error: 'Thiếu ngày giao dịch' },
-  { id: 6, date: '28/07/2025', desc: '', type: 'chi', amount: 300000, cat: '', aiCat: 'Khác', confidence: 42, valid: false, error: 'Thiếu nội dung giao dịch' },
-  { id: 7, date: '27/07/2025', desc: 'Grab đi làm', type: 'chi', amount: 85000, cat: '', aiCat: 'Di chuyển', confidence: 96, valid: true, error: '' },
-  { id: 8, date: '26/07/2025', desc: 'Tiền điện', type: 'chi', amount: 320000, cat: '', aiCat: 'Hóa đơn', confidence: 91, valid: true, error: '' },
-];
-
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
+const formatDate = (iso: string) => {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
 
-function ProgressBar({ pct }: { pct: number }) {
-  return (
-    <div className="w-full bg-white/10 rounded-full h-2 overflow-hidden">
-      <div className="h-2 rounded-full bg-iris-gleam transition-all duration-500" style={{ width: `${pct}%` }} />
-    </div>
-  );
+const SAMPLE_CSV = 'date,description,type,amount,category,note\n'
+  + '01/08/2025,Lương tháng 8,thu,15000000,Lương,\n'
+  + '31/07/2025,Bún bò Huế,chi,65000,Ăn uống,\n'
+  + '30/07/2025,Shopee,chi,450000,Mua sắm,\n';
+
+function downloadSampleCsv() {
+  const blob = new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'mau_giao_dich.csv';
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function ImportCSV() {
   const router = useRouter();
   const [stage, setStage] = useState<Stage>('upload');
   const [dragging, setDragging] = useState(false);
-  const [uploadPct, setUploadPct] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [showInvalid, setShowInvalid] = useState(false);
-  const [rows] = useState(SAMPLE_ROWS.map(r => ({ ...r })));
+  const [fileName, setFileName] = useState('');
+  const [preview, setPreview] = useState<CsvImportPreview | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryChoice, setCategoryChoice] = useState<Record<number, number | null>>({});
+  const [error, setError] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [importedCount, setImportedCount] = useState(0);
 
-  const startUpload = () => {
+  const categoriesById: Record<number, Category> = Object.fromEntries(categories.map(c => [c.id, c]));
+
+  const handleFile = async (file: File) => {
+    setError('');
+    setFileName(file.name);
     setUploading(true);
-    let p = 0;
-    const interval = setInterval(() => {
-      p += Math.random() * 20 + 5;
-      if (p >= 100) { p = 100; clearInterval(interval); setTimeout(() => { setUploading(false); setStage('preview'); }, 400); }
-      setUploadPct(Math.min(p, 100));
-    }, 180);
+    try {
+      const [previewResult, cats] = await Promise.all([previewCsvImport(file), listCategories()]);
+      setPreview(previewResult);
+      setCategories(cats);
+      setCategoryChoice(
+        Object.fromEntries(
+          previewResult.rows.map(r => [r.row_number, r.matched_category_id ?? r.suggested_category_id ?? null])
+        )
+      );
+      setStage('preview');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xử lý file CSV.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const setRowCategory = (rowNumber: number, categoryId: number | null) => {
+    setCategoryChoice(prev => ({ ...prev, [rowNumber]: categoryId }));
+  };
+
+  const categorySource = (row: CsvImportRow): 'matched' | 'ai' | 'manual' | 'none' => {
+    const current = categoryChoice[row.row_number] ?? null;
+    if (current === null) return 'none';
+    if (row.matched_category_id !== null && current === row.matched_category_id) return 'matched';
+    if (row.suggested_category_id !== null && current === row.suggested_category_id) return 'ai';
+    return 'manual';
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    startUpload();
+    const file = e.dataTransfer.files?.[0];
+    if (file) handleFile(file);
   };
 
-  const validCount = rows.filter(r => r.valid).length;
-  const invalidCount = rows.filter(r => !r.valid).length;
+  const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) handleFile(file);
+    e.target.value = '';
+  };
+
+  const validRows = preview?.rows.filter(r => r.valid) ?? [];
+  const invalidRows = preview?.rows.filter(r => !r.valid) ?? [];
+
+  const handleConfirmImport = async () => {
+    if (!preview) return;
+    setConfirming(true);
+    setError('');
+    try {
+      const rows = validRows.map(r => ({
+        tx_date: r.tx_date!,
+        description: r.description!,
+        type: r.type!,
+        amount: r.amount!,
+        category_id: categoryChoice[r.row_number] ?? null,
+        note: r.note,
+      }));
+      const result = await confirmCsvImport(rows);
+      setImportedCount(result.imported);
+      setStage('done');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể import giao dịch.');
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const categoryLabel = (row: CsvImportRow) => {
+    if (row.matched_category_id) return categoriesById[row.matched_category_id]?.name ?? row.category_name;
+    if (row.category_name) return `"${row.category_name}" (chưa khớp)`;
+    return '—';
+  };
+
+  const reset = () => {
+    setStage('upload');
+    setPreview(null);
+    setCategoryChoice({});
+    setFileName('');
+    setError('');
+  };
 
   return (
     <div className="p-6 space-y-5">
@@ -84,6 +162,10 @@ export default function ImportCSV() {
         })}
       </div>
 
+      {error && (
+        <div className="px-4 py-3 rounded-cards bg-danger/10 border border-danger/20 text-danger text-sm">{error}</div>
+      )}
+
       {/* STAGE: UPLOAD */}
       {stage === 'upload' && (
         <div className="space-y-4">
@@ -106,7 +188,7 @@ export default function ImportCSV() {
                 </div>
               ))}
             </div>
-            <button className="mt-4 flex items-center gap-2 text-xs font-semibold text-ash border border-white/15 bg-transparent rounded-buttons px-3 py-2 hover:bg-steel transition-fast">
+            <button onClick={downloadSampleCsv} className="mt-4 flex items-center gap-2 text-xs font-semibold text-ash border border-white/15 bg-transparent rounded-buttons px-3 py-2 hover:bg-steel transition-fast">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Tải file CSV mẫu
             </button>
@@ -114,26 +196,27 @@ export default function ImportCSV() {
 
           {/* Drop zone */}
           {!uploading ? (
-            <div
+            <label
               onDragOver={e => { e.preventDefault(); setDragging(true); }}
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
-              onClick={startUpload}
-              className={`border-2 border-dashed rounded-cards p-14 text-center cursor-pointer transition-fast ${dragging ? 'border-iris-gleam bg-iris-gleam/10 scale-[1.01]' : 'border-white/15 bg-obsidian hover:border-iris-gleam/50 hover:bg-graphite/40'}`}>
+              className={`block border-2 border-dashed rounded-cards p-14 text-center cursor-pointer transition-fast ${dragging ? 'border-iris-gleam bg-iris-gleam/10 scale-[1.01]' : 'border-white/15 bg-obsidian hover:border-iris-gleam/50 hover:bg-graphite/40'}`}>
+              <input type="file" accept=".csv" onChange={handleFileInput} className="hidden" />
               <div className="text-5xl mb-4 opacity-80">📂</div>
               <p className="font-semibold text-cloud mb-1">Kéo & thả file CSV vào đây</p>
               <p className="text-sm text-ash mb-4">hoặc nhấn để chọn file (tối đa 10MB)</p>
               <span className="px-5 py-2 rounded-buttons text-sm font-semibold bg-pure text-void inline-block">
                 Chọn file CSV
               </span>
-            </div>
+            </label>
           ) : (
             <div className="bg-graphite border border-white/10 rounded-cards p-8 text-center">
-              <p className="font-semibold text-cloud mb-1">📄 giao_dich_thang8.csv</p>
-              <p className="text-xs text-ash mb-4">Đang phân tích và nhận dạng danh mục...</p>
-              <div className="max-w-sm mx-auto space-y-2">
-                <ProgressBar pct={uploadPct} />
-                <p className="text-xs text-ash">{Math.round(uploadPct)}% — Đang xử lý AI category suggestion...</p>
+              <p className="font-semibold text-cloud mb-1">📄 {fileName}</p>
+              <p className="text-xs text-ash mb-4">Đang phân tích và kiểm tra dữ liệu...</p>
+              <div className="max-w-sm mx-auto">
+                <div className="w-full bg-white/10 rounded-full h-2 overflow-hidden">
+                  <div className="h-2 rounded-full bg-iris-gleam animate-pulse" style={{ width: '100%' }} />
+                </div>
               </div>
             </div>
           )}
@@ -141,34 +224,44 @@ export default function ImportCSV() {
       )}
 
       {/* STAGE: PREVIEW */}
-      {stage === 'preview' && (
+      {stage === 'preview' && preview && (
         <div className="space-y-4">
           {/* Summary */}
           <div className="grid grid-cols-3 gap-3">
             <div className="bg-graphite rounded-statblocks p-4 border border-white/10 text-center">
-              <p className="text-2xl font-display text-cloud">{rows.length}</p>
+              <p className="text-2xl font-display text-cloud">{preview.total}</p>
               <p className="text-xs text-ash mt-0.5">Tổng dòng</p>
             </div>
             <div className="bg-graphite rounded-statblocks p-4 border border-success/30 text-center">
-              <p className="text-2xl font-display text-success">{validCount}</p>
+              <p className="text-2xl font-display text-success">{preview.valid_count}</p>
               <p className="text-xs text-success mt-0.5">✓ Hợp lệ</p>
             </div>
             <div className="bg-graphite rounded-statblocks p-4 border border-danger/30 text-center">
-              <p className="text-2xl font-display text-danger">{invalidCount}</p>
+              <p className="text-2xl font-display text-danger">{preview.invalid_count}</p>
               <p className="text-xs text-danger mt-0.5">✗ Không hợp lệ</p>
             </div>
           </div>
 
-          {invalidCount > 0 && (
+          {preview.invalid_count > 0 && (
             <div className="bg-danger/10 border border-danger/30 rounded-cards p-4 flex items-start gap-3">
               <span className="text-danger text-lg flex-shrink-0">⚠️</span>
               <div className="flex-1">
-                <p className="text-sm font-semibold text-cloud">{invalidCount} giao dịch không hợp lệ sẽ không được import</p>
-                <p className="text-xs text-ash mt-0.5">Các dòng được tô đỏ bên dưới. Sửa file CSV và import lại nếu cần.</p>
+                <p className="text-sm font-semibold text-cloud">{preview.invalid_count} giao dịch không hợp lệ sẽ không được import</p>
+                <p className="text-xs text-ash mt-0.5">Các dòng được tô đỏ bên dưới. Sửa file CSV và tải lại nếu cần.</p>
               </div>
               <button onClick={() => setShowInvalid(v => !v)} className="text-xs text-ash border border-white/15 bg-transparent rounded-buttons px-2.5 py-1.5 hover:bg-steel transition-fast flex-shrink-0">
                 {showInvalid ? 'Ẩn' : 'Xem lỗi'}
               </button>
+            </div>
+          )}
+
+          {validRows.some(r => r.suggested_category_id !== null) && (
+            <div className="bg-iris-gleam/10 border border-iris-gleam/30 rounded-cards p-4 flex items-start gap-3">
+              <span className="text-iris-gleam text-lg flex-shrink-0">✨</span>
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-cloud">Danh mục được AI gợi ý cho các giao dịch không có danh mục khớp sẵn</p>
+                <p className="text-xs text-ash mt-0.5">Kiểm tra và chỉnh lại ở cột "Danh mục" bên dưới nếu AI đoán sai — không có gì được lưu cho tới khi bạn xác nhận import.</p>
+              </div>
             </div>
           )}
 
@@ -185,38 +278,50 @@ export default function ImportCSV() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10 bg-white/[0.03]">
-                    {['#', 'Ngày', 'Nội dung', 'Loại', 'Số tiền', 'Danh mục AI', 'Độ tin cậy', 'Trạng thái'].map(h => (
+                    {['#', 'Ngày', 'Nội dung', 'Loại', 'Số tiền', 'Danh mục', 'Trạng thái'].map(h => (
                       <th key={h} className="text-left py-2.5 px-3 text-xs font-mono uppercase tracking-wide text-fog whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.filter(r => showInvalid ? true : r.valid).map(row => (
-                    <tr key={row.id} className={`border-b border-white/5 ${!row.valid ? 'bg-danger/10' : 'hover:bg-steel/40'} transition-fast`}>
-                      <td className="py-2.5 px-3 text-xs text-fog">{row.id}</td>
-                      <td className={`py-2.5 px-3 text-xs font-mono ${!row.date ? 'text-danger font-semibold' : 'text-ash'}`}>{row.date || '—'}</td>
-                      <td className={`py-2.5 px-3 text-sm font-medium ${!row.desc ? 'text-danger' : 'text-cloud'}`}>{row.desc || <em className="not-italic text-danger/70">Trống</em>}</td>
+                  {(showInvalid ? preview.rows : validRows).map(row => (
+                    <tr key={row.row_number} className={`border-b border-white/5 ${!row.valid ? 'bg-danger/10' : 'hover:bg-steel/40'} transition-fast`}>
+                      <td className="py-2.5 px-3 text-xs text-fog">{row.row_number}</td>
+                      <td className={`py-2.5 px-3 text-xs font-mono ${!row.tx_date ? 'text-danger font-semibold' : 'text-ash'}`}>{row.tx_date ? formatDate(row.tx_date) : '—'}</td>
+                      <td className={`py-2.5 px-3 text-sm font-medium ${!row.description ? 'text-danger' : 'text-cloud'}`}>{row.description || <em className="not-italic text-danger/70">Trống</em>}</td>
                       <td className="py-2.5 px-3">
-                        <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-medium ${row.type === 'thu' ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'}`}>
-                          {row.type === 'thu' ? 'Thu' : 'Chi'}
-                        </span>
+                        {row.type ? (
+                          <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-medium ${row.type === 'thu' ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'}`}>
+                            {row.type === 'thu' ? 'Thu' : 'Chi'}
+                          </span>
+                        ) : <span className="text-danger/70 text-xs">—</span>}
                       </td>
                       <td className={`py-2.5 px-3 text-sm font-mono font-semibold ${row.type === 'thu' ? 'text-success' : 'text-danger'}`}>
-                        {row.amount ? fmt(row.amount) : <span className="text-danger/70">0đ</span>}
+                        {row.amount ? fmt(row.amount) : <span className="text-danger/70">—</span>}
                       </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-iris-gleam text-xs">🤖</span>
-                          <span className="text-xs text-ash">{row.aiCat}</span>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-12 bg-white/10 rounded-full h-1.5 overflow-hidden">
-                            <div className="h-1.5 rounded-full" style={{ width: `${row.confidence}%`, background: row.confidence >= 90 ? 'var(--color-success)' : row.confidence >= 70 ? 'var(--color-warning)' : 'var(--color-danger)' }} />
+                      <td className="py-2.5 px-3 text-xs text-ash">
+                        {row.valid ? (
+                          <div className="flex flex-col gap-1 min-w-[160px]">
+                            <select
+                              value={categoryChoice[row.row_number] ?? ''}
+                              onChange={e => setRowCategory(row.row_number, e.target.value ? Number(e.target.value) : null)}
+                              className="text-xs bg-steel border border-white/10 rounded-inputs px-1.5 py-1 text-cloud focus:outline-none focus:border-iris-gleam/50"
+                            >
+                              <option value="">— Chưa phân loại —</option>
+                              {categories.filter(c => c.type === row.type).map(c => (
+                                <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+                              ))}
+                            </select>
+                            {categorySource(row) === 'matched' && (
+                              <span className="text-[10px] text-success">✓ Khớp chính xác</span>
+                            )}
+                            {categorySource(row) === 'ai' && (
+                              <span className="text-[10px] text-iris-gleam">
+                                ✨ AI gợi ý ({Math.round((row.suggestion_confidence ?? 0) * 100)}%)
+                              </span>
+                            )}
                           </div>
-                          <span className="text-xs text-ash">{row.confidence}%</span>
-                        </div>
+                        ) : categoryLabel(row)}
                       </td>
                       <td className="py-2.5 px-3">
                         {row.valid
@@ -235,29 +340,29 @@ export default function ImportCSV() {
           </div>
 
           <div className="flex gap-3">
-            <button onClick={() => setStage('upload')} className="px-5 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Hủy</button>
-            <button onClick={() => setStage('confirming')}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">
-              Xác nhận import <strong>{validCount}</strong> giao dịch hợp lệ →
+            <button onClick={reset} className="px-5 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Hủy</button>
+            <button onClick={() => setStage('confirming')} disabled={preview.valid_count === 0}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast disabled:opacity-50">
+              Xác nhận import <strong>{preview.valid_count}</strong> giao dịch hợp lệ →
             </button>
           </div>
         </div>
       )}
 
       {/* STAGE: CONFIRMING */}
-      {stage === 'confirming' && (
+      {stage === 'confirming' && preview && (
         <div className="bg-graphite rounded-cards border border-white/10 p-8 max-w-lg mx-auto text-center">
           <div className="w-16 h-16 rounded-full bg-iris-gleam/15 flex items-center justify-center mx-auto mb-4 text-3xl">📋</div>
           <h3 className="font-display text-xl text-cloud mb-2">Xác nhận import?</h3>
           <p className="text-sm text-ash mb-1">
-            Sẽ thêm <strong className="text-success">{validCount} giao dịch hợp lệ</strong> vào tài khoản.
+            Sẽ thêm <strong className="text-success">{preview.valid_count} giao dịch hợp lệ</strong> vào tài khoản.
           </p>
-          <p className="text-xs text-fog mb-6">{invalidCount} giao dịch không hợp lệ sẽ bị bỏ qua.</p>
+          <p className="text-xs text-fog mb-6">{preview.invalid_count} giao dịch không hợp lệ sẽ bị bỏ qua.</p>
           <div className="flex gap-3">
-            <button onClick={() => setStage('preview')} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Quay lại</button>
-            <button onClick={() => setStage('done')}
-              className="flex-1 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">
-              Xác nhận import
+            <button onClick={() => setStage('preview')} disabled={confirming} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast disabled:opacity-50">Quay lại</button>
+            <button onClick={handleConfirmImport} disabled={confirming}
+              className="flex-1 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast disabled:opacity-60">
+              {confirming ? 'Đang import...' : 'Xác nhận import'}
             </button>
           </div>
         </div>
@@ -270,10 +375,10 @@ export default function ImportCSV() {
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="var(--color-success)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </div>
           <h3 className="font-display text-2xl text-cloud mb-2">Import thành công!</h3>
-          <p className="text-ash mb-1">Đã thêm <strong className="text-success">{validCount} giao dịch</strong> vào tài khoản.</p>
-          <p className="text-xs text-fog mb-6">{invalidCount} dòng không hợp lệ đã bị bỏ qua.</p>
+          <p className="text-ash mb-1">Đã thêm <strong className="text-success">{importedCount} giao dịch</strong> vào tài khoản.</p>
+          {preview && preview.invalid_count > 0 && <p className="text-xs text-fog mb-6">{preview.invalid_count} dòng không hợp lệ đã bị bỏ qua.</p>}
           <div className="flex gap-3 justify-center">
-            <button onClick={() => setStage('upload')} className="px-5 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Import thêm</button>
+            <button onClick={reset} className="px-5 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Import thêm</button>
             <button onClick={() => router.push('/user/transactions')}
               className="px-5 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">
               Xem giao dịch

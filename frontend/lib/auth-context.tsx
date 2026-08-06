@@ -1,40 +1,66 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { apiGetMe, apiLogin, apiLogout, apiRegister } from './api';
 import type { Role } from './types';
-
-const STORAGE_KEY = 'finmate-role';
 
 interface AuthContextValue {
   role: Role | null;
+  fullName: string | null;
   ready: boolean;
-  login: (role: Role) => void;
+  login: (email: string, password: string) => Promise<Role>;
+  register: (fullName: string, email: string, password: string) => Promise<Role>;
   logout: () => void;
+  refreshMe: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
+  const [fullName, setFullName] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
+  const refreshMe = async () => {
+    try {
+      const me = await apiGetMe();
+      setRole(me.role);
+      setFullName(me.full_name);
+    } catch {
+      setRole(null);
+      setFullName(null);
+    }
+  };
+
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored === 'user' || stored === 'admin') setRole(stored);
-    setReady(true);
+    refreshMe().finally(() => setReady(true));
   }, []);
 
-  const login = (r: Role) => {
-    setRole(r);
-    window.localStorage.setItem(STORAGE_KEY, r);
+  const login = async (email: string, password: string) => {
+    const user = await apiLogin(email, password);
+    setRole(user.role);
+    setFullName(user.full_name);
+    return user.role;
+  };
+
+  const register = async (fullNameInput: string, email: string, password: string) => {
+    const user = await apiRegister(fullNameInput, email, password);
+    setRole(user.role);
+    setFullName(user.full_name);
+    return user.role;
   };
 
   const logout = () => {
     setRole(null);
-    window.localStorage.removeItem(STORAGE_KEY);
+    setFullName(null);
+    apiLogout().catch(() => {});
   };
 
-  return <AuthContext.Provider value={{ role, ready, login, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ role, fullName, ready, login, register, logout, refreshMe }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

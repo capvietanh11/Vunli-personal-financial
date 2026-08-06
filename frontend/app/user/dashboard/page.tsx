@@ -1,236 +1,473 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-
-const incomeExpenseData = [
-  { month: 'T3', income: 14000000, expense: 9200000 },
-  { month: 'T4', income: 15000000, expense: 10500000 },
-  { month: 'T5', income: 13500000, expense: 8900000 },
-  { month: 'T6', income: 16000000, expense: 11200000 },
-  { month: 'T7', income: 15000000, expense: 10200000 },
-  { month: 'T8', income: 15000000, expense: 10200000 },
-];
-
-const categoryData = [
-  { name: 'Ăn uống', value: 3800000, color: '#f59e0b' },
-  { name: 'Di chuyển', value: 1200000, color: '#3b82f6' },
-  { name: 'Mua sắm', value: 2100000, color: '#8b5cf6' },
-  { name: 'Hóa đơn', value: 1500000, color: '#06b6d4' },
-  { name: 'Giải trí', value: 900000, color: '#f43f5e' },
-  { name: 'Khác', value: 700000, color: '#94a3b8' },
-];
-
-const recentTx = [
-  { date: '01/08', desc: 'Grab đi làm', cat: 'Di chuyển', type: 'chi', amount: -85000, status: 'hoàn thành' },
-  { date: '01/08', desc: 'Lương tháng 8', cat: 'Thu nhập', type: 'thu', amount: 15000000, status: 'hoàn thành' },
-  { date: '31/07', desc: 'Bún bò Huế', cat: 'Ăn uống', type: 'chi', amount: -65000, status: 'hoàn thành' },
-  { date: '31/07', desc: 'Shopee mua sắm', cat: 'Mua sắm', type: 'chi', amount: -450000, status: 'hoàn thành' },
-  { date: '30/07', desc: 'Tiền điện tháng 7', cat: 'Hóa đơn', type: 'chi', amount: -320000, status: 'hoàn thành' },
-];
-
-const budgetCards = [
-  { cat: 'Ăn uống', spent: 1900000, budget: 2000000, pct: 95, color: '#f59e0b', status: 'warning' },
-  { cat: 'Di chuyển', spent: 600000, budget: 1000000, pct: 60, color: '#10b981', status: 'ok' },
-  { cat: 'Giải trí', spent: 550000, budget: 500000, pct: 110, color: '#ef4444', status: 'over' },
-];
+import { type Budget, type Category, type Goal, type Transaction, listBudgets, listCategories, listGoals, listTransactions } from '@/lib/api';
+import { groupByMonth, groupExpensesByCategory, pctChange } from '@/lib/analytics';
 
 const fmt = (n: number) => (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('vi-VN') + 'đ';
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-white border border-slate-100 rounded-xl shadow-lg p-3 text-xs">
-      <p className="font-semibold text-slate-700 mb-2">{label}</p>
-      {payload.map((p: any) => (
-        <div key={p.name} className="flex items-center gap-2 mb-1">
-          <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
-          <span className="text-slate-600">{p.name === 'income' ? 'Thu nhập' : 'Chi tiêu'}:</span>
-          <span className="font-semibold text-slate-900">{(p.value / 1e6).toFixed(1)}tr</span>
-        </div>
-      ))}
-    </div>
-  );
+const fmtCompact = (n: number) => {
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2)}tr`;
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}${abs}đ`;
 };
+const monthLabel = (ym: string) => {
+  const [y, m] = ym.split('-');
+  return `Tháng ${Number(m)}/${y}`;
+};
+
+// ---- deterministic city-skyline silhouette (no external image, seeded so SSR/CSR match) ----
+function seededRand(seed: number) {
+  let s = seed;
+  return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+}
+interface Bldg { x: number; y: number; w: number; h: number; windows: { x: number; y: number; warm: boolean; op: number }[] }
+function buildSkyline(baseY: number, minH: number, maxH: number, minW: number, maxW: number, seed: number, gap: number): Bldg[] {
+  const rnd = seededRand(seed);
+  const out: Bldg[] = [];
+  let x = -20;
+  while (x < 1230) {
+    const w = minW + rnd() * (maxW - minW);
+    const h = minH + rnd() * (maxH - minH);
+    const windows: Bldg['windows'] = [];
+    const count = Math.floor(rnd() * 10) + 4;
+    for (let i = 0; i < count; i++) {
+      if (rnd() > 0.42) continue;
+      windows.push({ x: x + 6 + rnd() * (w - 12), y: baseY - h + 10 + rnd() * (h - 20), warm: rnd() > 0.5, op: 0.35 + rnd() * 0.5 });
+    }
+    out.push({ x, y: baseY - h, w, h: h + 40, windows });
+    x += w + gap * (0.6 + rnd() * 0.8);
+  }
+  return out;
+}
+const SKY_BACK = buildSkyline(300, 70, 190, 40, 90, 7, 14);
+const SKY_FRONT = buildSkyline(320, 40, 130, 30, 70, 42, 10);
+
+function Skyline() {
+  return (
+    <svg className="absolute inset-0 w-full h-full" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="dashSky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1a2436" />
+          <stop offset="45%" stopColor="#141c2b" />
+          <stop offset="100%" stopColor="#0b0f14" />
+        </linearGradient>
+        <linearGradient id="dashGlowBlue" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#5876c2" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#5876c2" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="dashGlowGreen" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1cae7c" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#1cae7c" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="420" fill="url(#dashSky)" />
+      <ellipse cx="260" cy="120" rx="420" ry="180" fill="url(#dashGlowGreen)" />
+      <ellipse cx="900" cy="150" rx="380" ry="170" fill="url(#dashGlowBlue)" />
+      <g fill="#1b2431" opacity="0.8">
+        {SKY_BACK.map((b, i) => (
+          <g key={i}>
+            <rect x={b.x} y={b.y} width={b.w} height={b.h} />
+            {b.windows.map((w, j) => <rect key={j} x={w.x} y={w.y} width={3.5} height={5} fill={w.warm ? '#e8c96b' : '#8fb8d8'} opacity={w.op} />)}
+          </g>
+        ))}
+      </g>
+      <g fill="#101722">
+        {SKY_FRONT.map((b, i) => (
+          <g key={i}>
+            <rect x={b.x} y={b.y} width={b.w} height={b.h} />
+            {b.windows.map((w, j) => <rect key={j} x={w.x} y={w.y} width={3.5} height={5} fill={w.warm ? '#e8c96b' : '#8fb8d8'} opacity={w.op} />)}
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+// ---- icons ----
+const ic = { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+function WalletIcon() { return <svg {...ic}><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18" /><path d="M16 14.2h2.2" /></svg>; }
+function TrendUpIcon() { return <svg {...ic}><path d="M12 19V5M5 12l7-7 7 7" /></svg>; }
+function PieIcon() { return <svg {...ic}><path d="M21 12A9 9 0 1 1 12 3" /><path d="M21 12 12 12 12 3a9 9 0 0 1 9 9Z" /></svg>; }
+function TargetIcon() { return <svg {...ic}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg>; }
+function ChartIcon() { return <svg {...ic}><path d="M4 19V9M11 19V4M18 19v-6" /></svg>; }
+function CheckCircleIcon() { return <svg {...ic}><circle cx="12" cy="12" r="8" /><path d="m9 12 2 2 4-4" /></svg>; }
+function ImportIcon() { return <svg {...ic}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7,10 12,15 17,10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>; }
+function ChevronDownIcon() { return <svg {...ic} strokeWidth={2}><path d="m6 9 6 6 6-6" /></svg>; }
+function ArrowUpIcon() { return <svg {...ic} strokeWidth={2.4}><path d="M12 19V5M5 12l7-7 7 7" /></svg>; }
+function ArrowDownIcon() { return <svg {...ic} strokeWidth={2.4}><path d="M12 5v14M5 12l7 7 7-7" /></svg>; }
+function ChatIcon() { return <svg {...ic}><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>; }
 
 export default function Dashboard() {
   const router = useRouter();
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [period, setPeriod] = useState('2025-08');
+  const [showPeriodMenu, setShowPeriodMenu] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const [tx, cats, goalList] = await Promise.all([
+          listTransactions({ per_page: 500 }),
+          listCategories(),
+          listGoals(),
+        ]);
+        setTransactions(tx);
+        setCategories(cats);
+        setGoals(goalList);
+      } catch {
+        setError('Không thể tải dữ liệu tổng quan. Vui lòng kiểm tra kết nối tới máy chủ.');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    listBudgets(period).then(setBudgets).catch(() => setBudgets([]));
+  }, [period]);
+
+  const monthBuckets = groupByMonth(transactions);
+  const availablePeriods = monthBuckets.map(b => b.month).reverse();
+
+  const currentMonthTx = transactions.filter(tx => tx.tx_date.startsWith(period));
+  const totalIncome = currentMonthTx.filter(tx => tx.amount > 0).reduce((s, tx) => s + tx.amount, 0);
+  const totalExpense = currentMonthTx.filter(tx => tx.amount < 0).reduce((s, tx) => s + Math.abs(tx.amount), 0);
+  const balance = totalIncome - totalExpense;
+  const savingsRate = totalIncome ? Math.round((balance / totalIncome) * 100) : 0;
+  const ringPct = Math.max(0, Math.min(100, savingsRate));
+
+  const currentIdx = monthBuckets.findIndex(b => b.month === period);
+  const prevBucket = currentIdx > 0 ? monthBuckets[currentIdx - 1] : null;
+  const incomeDelta = prevBucket ? pctChange(totalIncome, prevBucket.income) : null;
+
+  const categoryData = groupExpensesByCategory(transactions, categories, period);
+  const topValue = categoryData[0]?.value ?? 0;
+  const spendingRows = categoryData.slice(0, 3);
+
+  const top3 = categoryData.slice(0, 3);
+  const top3Sum = top3.reduce((s, c) => s + c.value, 0);
+  const otherShare = Math.max(totalExpense - top3Sum, 0);
+  const segments = [
+    ...top3.map(c => ({ name: c.name, value: c.value, color: c.color })),
+    ...(otherShare > 0 ? [{ name: 'Khác', value: otherShare, color: '#3a4452' }] : []),
+  ];
+
+  const incomeSeries = monthBuckets.slice(-3);
+
+  const budgetHealth = budgets.map(b => ({ ...b, pct: b.limit_amount ? Math.round((b.spent / b.limit_amount) * 100) : 0 }));
+  const onTrackCount = budgetHealth.filter(b => b.pct <= 100).length;
+  const healthScore = budgetHealth.length ? Math.round((onTrackCount / budgetHealth.length) * 100) : null;
+  const avgUsedPct = budgetHealth.length ? Math.round(budgetHealth.reduce((s, b) => s + b.pct, 0) / budgetHealth.length) : 0;
+  const healthTier = healthScore === null ? null : healthScore >= 80 ? 'Tốt' : healthScore >= 60 ? 'Ổn' : 'Cần chú ý';
+
+  const avgIncome = monthBuckets.length ? Math.round(monthBuckets.reduce((s, b) => s + b.income, 0) / monthBuckets.length) : 0;
+  const avgExpense = monthBuckets.length ? Math.round(monthBuckets.reduce((s, b) => s + b.expense, 0) / monthBuckets.length) : 0;
+  const maxFlow = Math.max(totalIncome, totalExpense, 1);
+
+  if (loading) {
+    return <div className="p-6 text-center text-[#97a2af] text-sm">Đang tải dữ liệu tổng quan...</div>;
+  }
 
   return (
-    <div className="p-6 space-y-6 relative">
-      {/* Warning banner */}
-      <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200">
-        <span className="text-amber-600 text-lg">⚠️</span>
-        <p className="text-sm text-amber-800 font-medium">Bạn đã sử dụng <strong>95% ngân sách Ăn uống</strong> tháng này. Còn lại: 100.000đ.</p>
-        <button onClick={() => router.push('/user/budget')} className="ml-auto text-xs font-semibold text-amber-700 border border-amber-300 rounded-lg px-3 py-1 hover:bg-amber-100 transition-colors flex-shrink-0">Xem ngân sách</button>
-      </div>
+    <div className="p-6 space-y-5">
+      {error && (
+        <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">{error}</div>
+      )}
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Tổng thu nhập', value: 15000000, icon: '💰', color: '#10b981', bg: '#f0fdf4', border: '#bbf7d0', delta: '+5%' },
-          { label: 'Tổng chi tiêu', value: 10200000, icon: '💸', color: '#ef4444', bg: '#fef2f2', border: '#fecaca', delta: '+8%' },
-          { label: 'Số dư', value: 4800000, icon: '🏦', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe', delta: '' },
-          { label: 'Tiết kiệm mục tiêu', value: 2000000, icon: '🎯', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe', delta: '40%' },
-        ].map(c => (
-          <div key={c.label} className="bg-white rounded-2xl border p-5 shadow-sm hover:shadow-md transition-shadow" style={{ borderColor: c.border }}>
-            <div className="flex items-start justify-between mb-3">
-              <span className="text-2xl">{c.icon}</span>
-              {c.delta && <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ color: c.color, background: c.bg }}>{c.delta}</span>}
+      {/* HERO */}
+      <section className="relative rounded-[20px] overflow-hidden border border-white/[0.07] min-h-[220px] flex flex-col">
+        <Skyline />
+        <div className="absolute inset-0" style={{ background: 'radial-gradient(120% 90% at 50% -10%, rgba(11,15,20,0.15) 0%, rgba(11,15,20,0.55) 55%, rgba(11,15,20,0.86) 100%), linear-gradient(180deg, rgba(11,15,20,0.35) 0%, rgba(11,15,20,0.1) 30%, rgba(11,15,20,0.78) 100%)' }} />
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-6 py-10 gap-2">
+          <p className="text-white text-2xl sm:text-[26px] font-semibold tracking-tight text-balance">Chào bạn, cần giúp gì không? 👋</p>
+          <p className="text-white/70 text-[15px]">Hỏi FinMate AI bất cứ điều gì về tài chính của bạn</p>
+          <button onClick={() => router.push('/user/ai-chat')}
+            className="mt-3 flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-white/80 text-[12.5px] hover:bg-white/[0.16] hover:text-white transition-colors">
+            <ChatIcon />
+            VD: "Tháng này tôi chi tiêu nhiều nhất vào đâu?"
+          </button>
+        </div>
+      </section>
+
+      {/* TOOLBAR */}
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="relative">
+          <button onClick={() => setShowPeriodMenu(v => !v)}
+            className="flex items-center gap-2 h-[38px] px-3.5 rounded-[10px] border border-white/[0.07] bg-[#151b23] text-[#97a2af] text-[12.5px] font-medium hover:text-white hover:border-white/15 transition-colors">
+            {monthLabel(period)}
+            <ChevronDownIcon />
+          </button>
+          {showPeriodMenu && (
+            <div className="absolute left-0 top-full mt-1.5 z-20 min-w-[160px] rounded-xl border border-white/10 bg-[#151b23] shadow-xl py-1.5">
+              {(availablePeriods.length ? availablePeriods : [period]).map(p => (
+                <button key={p} onClick={() => { setPeriod(p); setShowPeriodMenu(false); }}
+                  className={`w-full text-left px-3.5 py-2 text-[12.5px] transition-colors ${p === period ? 'text-[#3ddc8a]' : 'text-[#97a2af] hover:text-white'}`}>
+                  {monthLabel(p)}
+                </button>
+              ))}
             </div>
-            <p className="text-xs text-slate-500 mb-1">{c.label}</p>
-            <p className="text-xl font-bold" style={{ color: c.color, fontFamily: 'DM Sans, sans-serif' }}>{fmt(c.value)}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Area chart */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>Thu nhập và chi tiêu theo thời gian</h3>
-            <div className="flex gap-3 text-xs">
-              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />Thu nhập</span>
-              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-400" />Chi tiêu</span>
-            </div>
-          </div>
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={incomeExpenseData}>
-              <defs>
-                <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity={0.2} />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="expenseGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ef4444" stopOpacity={0.15} />
-                  <stop offset="100%" stopColor="#ef4444" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={v => `${v / 1e6}tr`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <Tooltip content={<CustomTooltip />} />
-              <Area type="monotone" dataKey="income" stroke="#10b981" strokeWidth={2} fill="url(#incomeGrad)" dot={false} />
-              <Area type="monotone" dataKey="expense" stroke="#ef4444" strokeWidth={2} fill="url(#expenseGrad)" dot={false} />
-            </AreaChart>
-          </ResponsiveContainer>
+          )}
         </div>
-
-        {/* Donut chart */}
-        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Chi tiêu theo danh mục</h3>
-          <ResponsiveContainer width="100%" height={180}>
-            <PieChart>
-              <Pie data={categoryData} cx="50%" cy="50%" innerRadius={50} outerRadius={75} paddingAngle={3} dataKey="value">
-                {categoryData.map((c, i) => <Cell key={i} fill={c.color} />)}
-              </Pie>
-              <Tooltip formatter={(v) => fmt(Number(v))} />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="grid grid-cols-2 gap-1 mt-2">
-            {categoryData.map(c => (
-              <div key={c.name} className="flex items-center gap-1.5 text-xs text-slate-600">
-                <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: c.color }} />
-                <span className="truncate">{c.name}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Budget progress + Recent tx */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Budget */}
-        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>Ngân sách tháng 8</h3>
-            <button onClick={() => router.push('/user/budget')} className="text-xs text-emerald-600 font-medium hover:underline">Xem tất cả</button>
-          </div>
-          <div className="space-y-4">
-            {budgetCards.map(b => (
-              <div key={b.cat}>
-                <div className="flex justify-between text-xs mb-1.5">
-                  <span className="font-medium text-slate-700">{b.cat}</span>
-                  <span className={`font-semibold ${b.status === 'over' ? 'text-red-500' : b.status === 'warning' ? 'text-amber-600' : 'text-slate-500'}`}>{b.pct}%</span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <div className="h-2 rounded-full transition-all" style={{ width: `${Math.min(b.pct, 100)}%`, background: b.status === 'over' ? '#ef4444' : b.status === 'warning' ? '#f59e0b' : '#10b981' }} />
-                </div>
-                <div className="flex justify-between text-xs mt-1 text-slate-400">
-                  <span>{(b.spent / 1e6).toFixed(1)}tr</span>
-                  <span>{(b.budget / 1e6).toFixed(1)}tr</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Recent transactions */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>Giao dịch gần đây</h3>
-            <button onClick={() => router.push('/user/transactions')} className="text-xs text-emerald-600 font-medium hover:underline">Xem tất cả</button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-100">
-                  {['Ngày', 'Nội dung', 'Danh mục', 'Số tiền', 'Trạng thái'].map(h => (
-                    <th key={h} className="text-left py-2 px-3 text-xs font-semibold text-slate-400 first:pl-0 last:pr-0">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {recentTx.map((tx, i) => (
-                  <tr key={i} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                    <td className="py-2.5 px-3 pl-0 text-xs text-slate-400 whitespace-nowrap">{tx.date}</td>
-                    <td className="py-2.5 px-3 text-sm font-medium text-slate-900">{tx.desc}</td>
-                    <td className="py-2.5 px-3">
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{tx.cat}</span>
-                    </td>
-                    <td className={`py-2.5 px-3 text-sm font-semibold font-mono whitespace-nowrap ${tx.amount > 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                      {tx.amount > 0 ? '+' : ''}{fmt(tx.amount)}
-                    </td>
-                    <td className="py-2.5 px-3 pr-0">
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">{tx.status}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Action buttons */}
-      <div className="flex gap-3 flex-wrap">
+        <div className="flex-1" />
         <button onClick={() => router.push('/user/transactions')}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-semibold shadow-sm hover:shadow-md transition-all hover:opacity-90"
-          style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Thêm giao dịch
+          className="h-[38px] px-4 rounded-[10px] bg-[#151b23] border border-white/[0.07] text-white text-[12.5px] font-semibold flex items-center gap-2 hover:border-white/20 transition-colors">
+          <ArrowUpIcon /> Thêm giao dịch
         </button>
         <button onClick={() => router.push('/user/import-csv')}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-slate-700 text-sm font-semibold bg-white border border-slate-200 shadow-sm hover:shadow-md transition-all hover:border-slate-300">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Import CSV
+          className="h-[38px] px-4 rounded-[10px] bg-[#151b23] border border-white/[0.07] text-white text-[12.5px] font-semibold flex items-center gap-2 hover:border-white/20 transition-colors">
+          <ImportIcon /> Import CSV
         </button>
         <button onClick={() => router.push('/user/reports')}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-slate-700 text-sm font-semibold bg-white border border-slate-200 shadow-sm hover:shadow-md transition-all hover:border-slate-300">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
-          Xem báo cáo
+          className="h-[38px] px-4 rounded-[10px] bg-[#3ddc8a] text-[#06170f] text-[12.5px] font-semibold flex items-center gap-2 hover:brightness-105 transition-all">
+          <ChartIcon /> Xem báo cáo
         </button>
       </div>
 
-      {/* Floating AI chat button */}
-      <button onClick={() => router.push('/user/ai-chat')}
-        className="fixed bottom-6 right-6 flex items-center gap-2.5 px-4 py-3 rounded-2xl text-white text-sm font-semibold shadow-xl hover:shadow-2xl transition-all hover:scale-105 z-50"
-        style={{ background: 'linear-gradient(135deg, #8b5cf6, #7c3aed)' }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-        Chat với FinMate AI
-      </button>
+      {/* TOP CARD ROW */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1.12fr_1fr_1.12fr_0.86fr] gap-[18px] items-stretch">
+
+        {/* Spending */}
+        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#3ddc8a]/[0.14] text-[#3ddc8a] flex items-center justify-center flex-shrink-0"><WalletIcon /></div>
+            <span className="text-[13.5px] font-semibold text-white">Chi tiêu</span>
+          </div>
+          {spendingRows.length === 0 ? (
+            <p className="text-[#5c6672] text-[12.5px] mb-4">Chưa có chi tiêu trong {monthLabel(period).toLowerCase()}.</p>
+          ) : (
+            <div className="flex flex-col gap-[11px] mb-4">
+              {spendingRows.map(c => {
+                const pct = topValue ? Math.round((c.value / topValue) * 100) : 0;
+                return (
+                  <div key={c.name}>
+                    <div className="flex justify-between text-[12px] text-[#97a2af] mb-[5px]">
+                      <span>{c.name}</span><b className="text-white font-medium">{fmtCompact(c.value)}</b>
+                    </div>
+                    <div className="h-[6px] rounded-full bg-[#232b36] overflow-hidden">
+                      <div className="h-full rounded-full bg-[#3ddc8a]" style={{ width: `${pct}%` }} title={`${c.name} — ${fmt(c.value)}`} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="text-[26px] font-bold text-white tracking-tight">{fmt(totalExpense)}</div>
+          <div className="mt-auto pt-3.5">
+            <button onClick={() => router.push('/user/transactions')} className="text-[11.5px] font-semibold text-[#97a2af] hover:text-white transition-colors">
+              Xem tất cả giao dịch →
+            </button>
+          </div>
+        </div>
+
+        {/* Income */}
+        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#1cae7c]/[0.16] text-[#1cae7c] flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
+            <span className="text-[13.5px] font-semibold text-white">Thu nhập</span>
+            <span className="ml-auto text-[10.5px] font-semibold uppercase tracking-wide text-[#5c6672] bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-full whitespace-nowrap">{incomeSeries.length} tháng</span>
+          </div>
+          {incomeSeries.length === 0 ? (
+            <p className="text-[#5c6672] text-[12.5px] mb-4">Chưa có dữ liệu thu nhập.</p>
+          ) : (
+            <div className="flex items-end gap-2.5 h-[78px] mb-3.5 px-0.5">
+              {incomeSeries.map((b, i) => {
+                const maxIncome = Math.max(...incomeSeries.map(x => x.income), 1);
+                const h = Math.max(6, Math.round((b.income / maxIncome) * 100));
+                const emph = i === incomeSeries.length - 1;
+                return (
+                  <div key={b.month} className="flex flex-col items-center gap-1.5 flex-1 h-full justify-end">
+                    <span className={`text-[10.5px] font-semibold ${emph ? 'text-[#3ddc8a]' : 'text-[#5c6672]'}`}>{fmtCompact(b.income)}</span>
+                    <div className={`w-full max-w-[26px] rounded-t-[4px] rounded-b-[2px] ${emph ? 'bg-[#3ddc8a]' : 'bg-[#232b36]'}`} style={{ height: `${h}%` }} title={`${monthLabel(b.month)} — ${fmt(b.income)}`} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex items-center gap-2.5">
+            <span className="text-[26px] font-bold text-white tracking-tight">{fmtCompact(totalIncome)}</span>
+            {incomeDelta !== null && (
+              <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-[3px] rounded-full ${incomeDelta >= 0 ? 'text-[#3ddc8a] bg-[#3ddc8a]/[0.14]' : 'text-[#e2b23a] bg-[#e2b23a]/[0.13]'}`}>
+                {incomeDelta >= 0 ? <ArrowUpIcon /> : <ArrowDownIcon />}{Math.abs(incomeDelta)}%
+              </span>
+            )}
+          </div>
+          <div className="mt-auto pt-2 text-[11.5px] text-[#5c6672]">so với tháng trước</div>
+        </div>
+
+        {/* Budget split (was Portfolio) */}
+        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#5876c2]/[0.16] text-[#5876c2] flex items-center justify-center flex-shrink-0"><PieIcon /></div>
+            <span className="text-[13.5px] font-semibold text-white">Phân bổ chi tiêu</span>
+            <span className="ml-auto text-[10.5px] font-semibold uppercase tracking-wide text-[#5c6672] bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-full whitespace-nowrap">{monthLabel(period).split(' ')[1]}</span>
+          </div>
+          {segments.length === 0 ? (
+            <p className="text-[#5c6672] text-[12.5px] mb-4">Chưa có chi tiêu để phân bổ.</p>
+          ) : (
+            <>
+              <div className="flex h-[10px] rounded-full overflow-hidden gap-[2px] bg-[#0b0f14] mb-3.5" role="img" aria-label="Phân bổ chi tiêu theo danh mục">
+                {segments.map(s => (
+                  <span key={s.name} style={{ width: `${totalExpense ? (s.value / totalExpense) * 100 : 0}%`, background: s.color }} title={`${s.name} — ${totalExpense ? Math.round((s.value / totalExpense) * 100) : 0}%`} />
+                ))}
+              </div>
+              <div className="flex flex-col gap-[7px] mb-4">
+                {segments.map(s => (
+                  <div key={s.name} className="flex items-center gap-2 text-[12px] text-[#97a2af]">
+                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: s.color }} />
+                    {s.name}
+                    <b className="ml-auto text-white font-semibold">{totalExpense ? Math.round((s.value / totalExpense) * 100) : 0}%</b>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="text-[22px] font-bold text-white tracking-tight">
+            {top3[0] ? top3[0].name : '—'} <span className="text-[#5876c2]">{top3[0] && totalExpense ? Math.round((top3[0].value / totalExpense) * 100) : 0}%</span>
+          </div>
+          <div className="mt-auto pt-2 text-[11.5px] text-[#5c6672]">danh mục chi tiêu nhiều nhất</div>
+        </div>
+
+        {/* Savings rate ring (was Growth) */}
+        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col items-center text-center min-w-0">
+          <div className="flex items-center gap-2.5 mb-4 w-full">
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#3ddc8a]/[0.14] text-[#3ddc8a] flex items-center justify-center flex-shrink-0"><TargetIcon /></div>
+            <span className="text-[13.5px] font-semibold text-white">Tỷ lệ tiết kiệm</span>
+          </div>
+          <div className="relative w-[128px] h-[128px] my-1 mb-3.5">
+            <svg viewBox="0 0 148 148" className="w-full h-full -rotate-90">
+              <defs>
+                <linearGradient id="savingsRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#3ddc8a" />
+                  <stop offset="100%" stopColor="#b98404" />
+                </linearGradient>
+              </defs>
+              <circle cx="74" cy="74" r="62" fill="none" stroke="#232b36" strokeWidth="12" />
+              <circle cx="74" cy="74" r="62" fill="none" stroke="url(#savingsRingGrad)" strokeWidth="12" strokeLinecap="round"
+                strokeDasharray="389.6" strokeDashoffset={389.6 - (389.6 * ringPct) / 100} />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-[26px] font-extrabold tracking-tight text-white">{savingsRate}%</span>
+              <span className="text-[9.5px] text-[#5c6672] uppercase tracking-wide mt-0.5">Tiết kiệm</span>
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-4 mb-3">
+            <span className="flex items-center gap-1.5 text-[12px] text-[#97a2af]"><span className="w-2 h-2 rounded-full bg-[#3ddc8a]" />Đã tiết kiệm</span>
+            <span className="flex items-center gap-1.5 text-[12px] text-[#97a2af]"><span className="w-2 h-2 rounded-full bg-[#b98404]" />Đã chi tiêu</span>
+          </div>
+          <p className="text-[12.5px] font-semibold text-white">
+            {savingsRate >= 20 ? 'Tiết kiệm tốt' : savingsRate >= 0 ? 'Thu chi cân bằng' : 'Đang bội chi'}
+          </p>
+          <p className="text-[11px] text-[#5c6672] mt-0.5">Chỉ số sức khỏe tài chính tổng thể</p>
+        </div>
+      </div>
+
+      {/* BOTTOM CARD ROW */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-[18px]">
+
+        {/* Budget health score (was Wealth Score) */}
+        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+          <div className="flex items-start justify-between mb-1">
+            <div>
+              <span className="text-[13.5px] font-semibold text-white block mb-2">Điểm sức khỏe ngân sách</span>
+              <div className="flex items-baseline gap-2">
+                <span className="text-[30px] font-extrabold tracking-tight text-white">{healthScore ?? '—'}</span>
+                {healthTier && (
+                  <span className={`text-[11px] font-bold px-2.5 py-[3px] rounded-full ${healthTier === 'Tốt' ? 'text-[#3ddc8a] bg-[#3ddc8a]/[0.14]' : healthTier === 'Ổn' ? 'text-[#e2b23a] bg-[#e2b23a]/[0.13]' : 'text-red-400 bg-red-500/10'}`}>
+                    {healthTier}
+                  </span>
+                )}
+              </div>
+            </div>
+            <span className="text-[11.5px] text-[#5c6672] mt-1">{onTrackCount}/{budgetHealth.length} trong hạn mức</span>
+          </div>
+
+          {budgetHealth.length === 0 ? (
+            <p className="text-[#5c6672] text-[12.5px] my-6">Chưa có ngân sách nào cho {monthLabel(period).toLowerCase()}.</p>
+          ) : (
+            <div className="flex items-end gap-1.5 h-[54px] my-[18px]" role="img" aria-label="Mức sử dụng ngân sách theo danh mục">
+              {budgetHealth.map(b => {
+                const healthy = b.pct < 90;
+                const barH = Math.max(8, 100 - Math.min(b.pct, 100));
+                return (
+                  <div key={b.id} className={`flex-1 rounded-t-[4px] rounded-b-[2px] ${healthy ? 'bg-[#3ddc8a]' : 'bg-[#232b36]'}`}
+                    style={{ height: `${barH}%` }} title={`${b.category_name} — đã dùng ${b.pct}%`} />
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex gap-6 pt-3.5 border-t border-white/[0.07]">
+            <div className="flex items-center gap-2">
+              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><ChartIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{avgUsedPct}%</span><span className="text-[10.5px] text-[#5c6672]">Trung bình đã dùng</span></div>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><CheckCircleIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{onTrackCount}/{budgetHealth.length || 0}</span><span className="text-[10.5px] text-[#5c6672]">Ngân sách trong hạn mức</span></div>
+            </div>
+          </div>
+        </div>
+
+        {/* Cash flow */}
+        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+          <div className="flex items-start justify-between mb-1">
+            <div>
+              <span className="text-[13.5px] font-semibold text-white block mb-2">Dòng tiền</span>
+              <div className="flex items-baseline gap-2">
+                <span className={`text-[30px] font-extrabold tracking-tight ${balance >= 0 ? 'text-white' : 'text-red-400'}`}>{fmt(balance)}</span>
+                <span className={`text-[11px] font-bold px-2.5 py-[3px] rounded-full ${balance >= 0 ? 'text-[#3ddc8a] bg-[#3ddc8a]/[0.14]' : 'text-red-400 bg-red-500/10'}`}>
+                  {balance >= 0 ? 'Dương' : 'Âm'}
+                </span>
+              </div>
+            </div>
+            <span className="text-[11.5px] text-[#5c6672] mt-1">Chênh lệch thu – chi</span>
+          </div>
+
+          <div className="flex flex-col gap-3.5 my-[18px]">
+            <div>
+              <div className="flex justify-between text-[12px] mb-1.5">
+                <span className="flex items-center gap-1.5 text-[#97a2af] font-semibold"><ArrowUpIcon />Thu</span>
+                <span className="text-white font-bold">{fmtCompact(totalIncome)}</span>
+              </div>
+              <div className="h-2 rounded-full bg-[#232b36] overflow-hidden"><div className="h-full rounded-full bg-[#1cae7c]" style={{ width: `${(totalIncome / maxFlow) * 100}%` }} /></div>
+            </div>
+            <div>
+              <div className="flex justify-between text-[12px] mb-1.5">
+                <span className="flex items-center gap-1.5 text-[#97a2af] font-semibold"><ArrowDownIcon />Chi</span>
+                <span className="text-white font-bold">{fmtCompact(totalExpense)}</span>
+              </div>
+              <div className="h-2 rounded-full bg-[#232b36] overflow-hidden"><div className="h-full rounded-full bg-[#b98404]" style={{ width: `${(totalExpense / maxFlow) * 100}%` }} /></div>
+            </div>
+          </div>
+
+          <div className="flex gap-6 pt-3.5 border-t border-white/[0.07]">
+            <div className="flex items-center gap-2">
+              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{fmtCompact(avgIncome)}</span><span className="text-[10.5px] text-[#5c6672]">TB thu nhập/tháng</span></div>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><WalletIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{fmtCompact(avgExpense)}</span><span className="text-[10.5px] text-[#5c6672]">TB chi tiêu/tháng</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {goals.length > 0 && (
+        <p className="text-center text-[11.5px] text-[#5c6672]">
+          Bạn đang theo dõi {goals.length} mục tiêu tiết kiệm — <button onClick={() => router.push('/user/goals')} className="text-[#3ddc8a] hover:underline">xem chi tiết</button>
+        </p>
+      )}
     </div>
   );
 }

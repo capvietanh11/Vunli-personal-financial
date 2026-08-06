@@ -5,16 +5,23 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category
+from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, Role, User
 from src.models.schemas import ProposalOut
+from src.services.auth import get_current_user
 
 router = APIRouter()
 
 
-async def _get_pending_proposal(db: AsyncSession, proposal_id: int) -> AuditLog:
+def _check_owner(proposal: AuditLog, user: User) -> None:
+    if proposal.user_id != user.id and user.role != Role.admin:
+        raise HTTPException(status_code=403, detail="Not your proposal")
+
+
+async def _get_pending_proposal(db: AsyncSession, proposal_id: int, user: User) -> AuditLog:
     proposal = await db.get(AuditLog, proposal_id)
     if proposal is None or proposal.source != ActionSource.ai_agent or proposal.action_payload is None:
         raise HTTPException(status_code=404, detail="Proposal not found")
+    _check_owner(proposal, user)
     if proposal.approval != ApprovalStatus.pending:
         raise HTTPException(status_code=409, detail=f"Proposal already {proposal.approval}")
     return proposal
@@ -41,16 +48,21 @@ async def _to_proposal_out(db: AsyncSession, proposal: AuditLog) -> ProposalOut:
 
 
 @router.get("/proposals/{proposal_id}", response_model=ProposalOut)
-async def get_proposal(proposal_id: int, db: AsyncSession = Depends(get_db)):
+async def get_proposal(
+    proposal_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
     proposal = await db.get(AuditLog, proposal_id)
     if proposal is None or proposal.source != ActionSource.ai_agent or proposal.action_payload is None:
         raise HTTPException(status_code=404, detail="Proposal not found")
+    _check_owner(proposal, user)
     return await _to_proposal_out(db, proposal)
 
 
 @router.post("/proposals/{proposal_id}/approve", response_model=ProposalOut)
-async def approve_proposal(proposal_id: int, db: AsyncSession = Depends(get_db)):
-    proposal = await _get_pending_proposal(db, proposal_id)
+async def approve_proposal(
+    proposal_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    proposal = await _get_pending_proposal(db, proposal_id, user)
     payload = json.loads(proposal.action_payload)
 
     if payload["type"] != "update_budget":
@@ -84,8 +96,10 @@ async def approve_proposal(proposal_id: int, db: AsyncSession = Depends(get_db))
 
 
 @router.post("/proposals/{proposal_id}/reject", response_model=ProposalOut)
-async def reject_proposal(proposal_id: int, db: AsyncSession = Depends(get_db)):
-    proposal = await _get_pending_proposal(db, proposal_id)
+async def reject_proposal(
+    proposal_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    proposal = await _get_pending_proposal(db, proposal_id, user)
     proposal.approval = ApprovalStatus.rejected
     proposal.result = "cancelled"
     await db.commit()

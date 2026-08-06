@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { register } = useAuth();
   const [form, setForm] = useState({ fullName: '', email: '', password: '', confirmPassword: '' });
   const [agree, setAgree] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -23,17 +23,21 @@ export default function RegisterPage() {
     return e;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs = validate();
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setLoading(true);
-    setTimeout(() => {
+    try {
+      await register(form.fullName, form.email, form.password);
       setLoading(false);
       setSuccess(true);
-      setTimeout(() => { login('user'); router.push('/user/dashboard'); }, 1500);
-    }, 1000);
+      setTimeout(() => router.push('/user/dashboard'), 1500);
+    } catch (err) {
+      setLoading(false);
+      setErrors({ email: err instanceof Error ? err.message : 'Không thể tạo tài khoản. Vui lòng thử lại.' });
+    }
   };
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>

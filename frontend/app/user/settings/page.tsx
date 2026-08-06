@@ -1,6 +1,84 @@
 "use client";
 
+import { useEffect, useState } from 'react';
+import { type AuthUser, apiChangePassword, apiGetMe, apiUpdateProfile } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+
 export default function Settings() {
+  const { refreshMe } = useAuth();
+  const [me, setMe] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [profileForm, setProfileForm] = useState({ full_name: '', email: '', phone: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileSaved, setProfileSaved] = useState(false);
+
+  const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSaved, setPwSaved] = useState(false);
+
+  const [notifPrefs, setNotifPrefs] = useState({ budgetAlerts: true, weeklyReports: true, aiSuggestions: true });
+
+  useEffect(() => {
+    apiGetMe()
+      .then(user => {
+        setMe(user);
+        setProfileForm({ full_name: user.full_name, email: user.email, phone: user.phone ?? '' });
+      })
+      .catch(() => setError('Không thể tải thông tin tài khoản.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSaveProfile = async () => {
+    setProfileError('');
+    setProfileSaved(false);
+    if (!profileForm.full_name.trim()) { setProfileError('Vui lòng nhập họ và tên.'); return; }
+    if (!profileForm.email.includes('@')) { setProfileError('Email không hợp lệ.'); return; }
+
+    setProfileSaving(true);
+    try {
+      const updated = await apiUpdateProfile({
+        full_name: profileForm.full_name,
+        email: profileForm.email,
+        phone: profileForm.phone || undefined,
+      });
+      setMe(updated);
+      setProfileSaved(true);
+      await refreshMe();
+      setTimeout(() => setProfileSaved(false), 2500);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Không thể lưu thay đổi.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setPwError('');
+    setPwSaved(false);
+    if (pwForm.next.length < 6) { setPwError('Mật khẩu mới tối thiểu 6 ký tự.'); return; }
+    if (pwForm.next !== pwForm.confirm) { setPwError('Mật khẩu xác nhận không khớp.'); return; }
+
+    setPwSaving(true);
+    try {
+      await apiChangePassword(pwForm.current, pwForm.next);
+      setPwForm({ current: '', next: '', confirm: '' });
+      setPwSaved(true);
+      setTimeout(() => setPwSaved(false), 2500);
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Không thể đổi mật khẩu.');
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="p-6 text-center text-fog text-sm">Đang tải cài đặt...</div>;
+  }
+
   return (
     <div className="p-6 space-y-5 max-w-2xl">
       <div>
@@ -8,30 +86,44 @@ export default function Settings() {
         <p className="text-sm text-ash mt-0.5">Quản lý thông tin tài khoản và tùy chỉnh ứng dụng</p>
       </div>
 
+      {error && (
+        <div className="px-4 py-3 rounded-cards bg-danger/10 border border-danger/20 text-danger text-sm">{error}</div>
+      )}
+
       <div className="bg-graphite rounded-cards border border-white/10 p-5">
         <h3 className="font-display text-cloud mb-4">Thông tin cá nhân</h3>
         <div className="flex items-center gap-4 mb-5">
-          <div className="w-16 h-16 rounded-cards flex items-center justify-center bg-iris-gleam text-void text-2xl font-bold">N</div>
+          <div className="w-16 h-16 rounded-cards flex items-center justify-center bg-iris-gleam text-void text-2xl font-bold">
+            {profileForm.full_name ? profileForm.full_name[0] : '?'}
+          </div>
           <div>
-            <p className="font-semibold text-cloud">Nguyễn Minh Anh</p>
-            <p className="text-sm text-ash">user@finmate.vn</p>
-            <button className="text-xs text-iris-gleam font-medium mt-1 hover:underline">Thay đổi ảnh đại diện</button>
+            <p className="font-semibold text-cloud">{me?.full_name}</p>
+            <p className="text-sm text-ash">{me?.email}</p>
+            <span className="text-xs text-fog mt-1 block">{me?.role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</span>
           </div>
         </div>
         <div className="space-y-3">
-          {[
-            { label: 'Họ và tên', value: 'Nguyễn Minh Anh' },
-            { label: 'Email', value: 'user@finmate.vn' },
-            { label: 'Số điện thoại', value: '0901234567' },
-          ].map(f => (
-            <div key={f.label}>
-              <label className="block text-xs font-medium text-ash mb-1">{f.label}</label>
-              <input type="text" defaultValue={f.value}
-                className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam" />
-            </div>
-          ))}
-          <button className="px-5 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">
-            Lưu thay đổi
+          <div>
+            <label className="block text-xs font-medium text-ash mb-1">Họ và tên</label>
+            <input type="text" value={profileForm.full_name} onChange={e => setProfileForm(f => ({ ...f, full_name: e.target.value }))}
+              className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-ash mb-1">Email</label>
+            <input type="email" value={profileForm.email} onChange={e => setProfileForm(f => ({ ...f, email: e.target.value }))}
+              className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-ash mb-1">Số điện thoại</label>
+            <input type="text" value={profileForm.phone} onChange={e => setProfileForm(f => ({ ...f, phone: e.target.value }))}
+              placeholder="VD: 0901234567"
+              className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm placeholder:text-fog focus:outline-none focus:ring-2 focus:ring-iris-gleam" />
+          </div>
+          {profileError && <p className="text-danger text-xs">{profileError}</p>}
+          {profileSaved && <p className="text-success text-xs">Đã lưu thay đổi!</p>}
+          <button onClick={handleSaveProfile} disabled={profileSaving}
+            className="px-5 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast disabled:opacity-60">
+            {profileSaving ? 'Đang lưu...' : 'Lưu thay đổi'}
           </button>
         </div>
       </div>
@@ -39,37 +131,45 @@ export default function Settings() {
       <div className="bg-graphite rounded-cards border border-white/10 p-5">
         <h3 className="font-display text-cloud mb-4">Bảo mật</h3>
         <div className="space-y-3">
-          {[
-            { label: 'Mật khẩu hiện tại', placeholder: '••••••••' },
-            { label: 'Mật khẩu mới', placeholder: '••••••••' },
-            { label: 'Xác nhận mật khẩu mới', placeholder: '••••••••' },
-          ].map(f => (
-            <div key={f.label}>
-              <label className="block text-xs font-medium text-ash mb-1">{f.label}</label>
-              <input type="password" placeholder={f.placeholder}
-                className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam placeholder:text-fog" />
-            </div>
-          ))}
-          <button className="px-5 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">
-            Đổi mật khẩu
+          <div>
+            <label className="block text-xs font-medium text-ash mb-1">Mật khẩu hiện tại</label>
+            <input type="password" value={pwForm.current} onChange={e => setPwForm(f => ({ ...f, current: e.target.value }))} placeholder="••••••••"
+              className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam placeholder:text-fog" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-ash mb-1">Mật khẩu mới</label>
+            <input type="password" value={pwForm.next} onChange={e => setPwForm(f => ({ ...f, next: e.target.value }))} placeholder="••••••••"
+              className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam placeholder:text-fog" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-ash mb-1">Xác nhận mật khẩu mới</label>
+            <input type="password" value={pwForm.confirm} onChange={e => setPwForm(f => ({ ...f, confirm: e.target.value }))} placeholder="••••••••"
+              className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam placeholder:text-fog" />
+          </div>
+          {pwError && <p className="text-danger text-xs">{pwError}</p>}
+          {pwSaved && <p className="text-success text-xs">Đã đổi mật khẩu!</p>}
+          <button onClick={handleChangePassword} disabled={pwSaving || !pwForm.current || !pwForm.next}
+            className="px-5 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast disabled:opacity-50">
+            {pwSaving ? 'Đang đổi...' : 'Đổi mật khẩu'}
           </button>
         </div>
       </div>
 
       <div className="bg-graphite rounded-cards border border-white/10 p-5">
-        <h3 className="font-display text-cloud mb-4">Thông báo</h3>
+        <h3 className="font-display text-cloud mb-1">Thông báo</h3>
+        <p className="text-xs text-fog mb-4">Tùy chọn hiển thị trên trình duyệt này — chưa đồng bộ qua email/thiết bị khác.</p>
         {[
-          { label: 'Cảnh báo vượt ngân sách', desc: 'Thông báo khi chi tiêu vượt quá ngân sách' },
-          { label: 'Báo cáo tuần', desc: 'Nhận báo cáo tổng hợp hàng tuần' },
-          { label: 'Đề xuất từ FinMate AI', desc: 'Nhận gợi ý tiết kiệm từ AI' },
+          { key: 'budgetAlerts' as const, label: 'Cảnh báo vượt ngân sách', desc: 'Thông báo khi chi tiêu vượt quá ngân sách' },
+          { key: 'weeklyReports' as const, label: 'Báo cáo tuần', desc: 'Nhận báo cáo tổng hợp hàng tuần' },
+          { key: 'aiSuggestions' as const, label: 'Đề xuất từ FinMate AI', desc: 'Nhận gợi ý tiết kiệm từ AI' },
         ].map(n => (
-          <div key={n.label} className="flex items-center justify-between py-3 border-b border-white/5 last:border-0">
+          <div key={n.key} className="flex items-center justify-between py-3 border-b border-white/5 last:border-0">
             <div>
               <p className="text-sm font-medium text-cloud">{n.label}</p>
               <p className="text-xs text-ash mt-0.5">{n.desc}</p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" defaultChecked className="sr-only peer" />
+              <input type="checkbox" checked={notifPrefs[n.key]} onChange={e => setNotifPrefs(p => ({ ...p, [n.key]: e.target.checked }))} className="sr-only peer" />
               <div className="w-9 h-5 bg-steel peer-focus:ring-2 peer-focus:ring-iris-gleam/50 rounded-full peer peer-checked:bg-iris-gleam after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-pure after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4" />
             </label>
           </div>

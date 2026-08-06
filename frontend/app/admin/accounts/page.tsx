@@ -1,16 +1,13 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { type AdminUser, adminListUsers, adminUpdateUserStatus } from '@/lib/api';
 
-const ALL_ACCOUNTS = [
-  { id: 1, name: 'Nguyễn Minh Anh', email: 'user@finmate.vn', role: 'User', status: 'active', regDate: '15/01/2025' },
-  { id: 2, name: 'Trần Thị Bảo', email: 'bao.tran@email.com', role: 'User', status: 'active', regDate: '22/02/2025' },
-  { id: 3, name: 'Lê Văn Cường', email: 'cuong.le@email.com', role: 'User', status: 'locked', regDate: '08/03/2025' },
-  { id: 4, name: 'Phạm Thu Dung', email: 'dung.pham@email.com', role: 'User', status: 'active', regDate: '14/04/2025' },
-  { id: 5, name: 'Hoàng Minh Đức', email: 'duc.hoang@email.com', role: 'User', status: 'active', regDate: '30/05/2025' },
-  { id: 6, name: 'Vũ Thị Hà', email: 'ha.vu@email.com', role: 'User', status: 'locked', regDate: '12/06/2025' },
-  { id: 7, name: 'Admin', email: 'admin@finmate.vn', role: 'Admin', status: 'active', regDate: '01/01/2025' },
-];
+const formatDate = (iso: string) => {
+  const [datePart] = iso.split('T');
+  const [y, m, d] = datePart.split('-');
+  return `${d}/${m}/${y}`;
+};
 
 function ConfirmModal({ action, name, onClose, onConfirm }: { action: 'lock' | 'unlock'; name: string; onClose: () => void; onConfirm: () => void }) {
   return (
@@ -39,20 +36,42 @@ function ConfirmModal({ action, name, onClose, onConfirm }: { action: 'lock' | '
 }
 
 export default function Accounts() {
-  const [accounts, setAccounts] = useState(ALL_ACCOUNTS);
+  const [accounts, setAccounts] = useState<AdminUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [modal, setModal] = useState<{ id: number; action: 'lock' | 'unlock'; name: string } | null>(null);
 
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setAccounts(await adminListUsers());
+    } catch {
+      setError('Không thể tải danh sách tài khoản. Vui lòng kiểm tra kết nối tới máy chủ.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadData(); }, []);
+
   const filtered = accounts.filter(a =>
-    (!search || a.name.toLowerCase().includes(search.toLowerCase()) || a.email.toLowerCase().includes(search.toLowerCase())) &&
+    (!search || a.full_name.toLowerCase().includes(search.toLowerCase()) || a.email.toLowerCase().includes(search.toLowerCase())) &&
     (!statusFilter || a.status === statusFilter)
   );
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!modal) return;
-    setAccounts(a => a.map(acc => acc.id === modal.id ? { ...acc, status: modal.action === 'lock' ? 'locked' : 'active' } : acc));
-    setModal(null);
+    try {
+      const updated = await adminUpdateUserStatus(modal.id, modal.action === 'lock' ? 'locked' : 'active');
+      setAccounts(a => a.map(acc => acc.id === updated.id ? updated : acc));
+    } catch {
+      setError('Không thể cập nhật trạng thái tài khoản. Vui lòng thử lại.');
+    } finally {
+      setModal(null);
+    }
   };
 
   return (
@@ -63,6 +82,10 @@ export default function Accounts() {
           <p className="text-sm text-ash mt-0.5">{filtered.length} tài khoản</p>
         </div>
       </div>
+
+      {error && (
+        <div className="px-4 py-3 rounded-cards bg-danger/10 border border-danger/20 text-danger text-sm">{error}</div>
+      )}
 
       <div className="flex gap-3 flex-wrap">
         <input type="text" placeholder="Tìm tên hoặc email..." value={search} onChange={e => setSearch(e.target.value)}
@@ -76,50 +99,54 @@ export default function Accounts() {
       </div>
 
       <div className="bg-graphite rounded-cards border border-white/10 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-white/10 bg-abyss/50">
-                {['Họ tên', 'Email', 'Vai trò', 'Trạng thái', 'Ngày đăng ký', 'Thao tác'].map(h => (
-                  <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-fog">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(acc => (
-                <tr key={acc.id} className="border-b border-white/5 hover:bg-white/5 transition-fast">
-                  <td className="py-3.5 px-4">
-                    <div className="flex items-center gap-2.5">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-void text-xs font-bold flex-shrink-0 ${acc.role === 'Admin' ? 'bg-orchid-bloom' : 'bg-iris-gleam'}`}>
-                        {acc.name[0]}
-                      </div>
-                      <span className="font-medium text-cloud">{acc.name}</span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-4 text-ash text-xs font-mono">{acc.email}</td>
-                  <td className="py-3.5 px-4">
-                    <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${acc.role === 'Admin' ? 'bg-orchid-bloom/15 text-orchid-bloom' : 'bg-periwinkle/15 text-periwinkle'}`}>{acc.role}</span>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${acc.status === 'active' ? 'bg-success/15 text-success' : 'bg-white/10 text-fog'}`}>
-                      {acc.status === 'active' ? '● Hoạt động' : '○ Đã khóa'}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 text-xs text-fog">{acc.regDate}</td>
-                  <td className="py-3.5 px-4">
-                    {acc.role !== 'Admin' && (
-                      <button
-                        onClick={() => setModal({ id: acc.id, action: acc.status === 'active' ? 'lock' : 'unlock', name: acc.name })}
-                        className={`text-xs px-3 py-1.5 rounded-buttons font-medium transition-fast ${acc.status === 'active' ? 'bg-orchid-bloom/15 text-orchid-bloom hover:bg-orchid-bloom/25' : 'bg-success/15 text-success hover:bg-success/25'}`}>
-                        {acc.status === 'active' ? '🔒 Khóa' : '🔓 Mở khóa'}
-                      </button>
-                    )}
-                  </td>
+        {loading ? (
+          <div className="py-16 text-center text-fog text-sm">Đang tải tài khoản...</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-white/10 bg-abyss/50">
+                  {['Họ tên', 'Email', 'Vai trò', 'Trạng thái', 'Ngày đăng ký', 'Thao tác'].map(h => (
+                    <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-fog">{h}</th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {filtered.map(acc => (
+                  <tr key={acc.id} className="border-b border-white/5 hover:bg-white/5 transition-fast">
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-void text-xs font-bold flex-shrink-0 ${acc.role === 'admin' ? 'bg-orchid-bloom' : 'bg-iris-gleam'}`}>
+                          {acc.full_name[0]}
+                        </div>
+                        <span className="font-medium text-cloud">{acc.full_name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-ash text-xs font-mono">{acc.email}</td>
+                    <td className="py-3.5 px-4">
+                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${acc.role === 'admin' ? 'bg-orchid-bloom/15 text-orchid-bloom' : 'bg-periwinkle/15 text-periwinkle'}`}>{acc.role === 'admin' ? 'Admin' : 'User'}</span>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${acc.status === 'active' ? 'bg-success/15 text-success' : 'bg-white/10 text-fog'}`}>
+                        {acc.status === 'active' ? '● Hoạt động' : '○ Đã khóa'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs text-fog">{formatDate(acc.created_at)}</td>
+                    <td className="py-3.5 px-4">
+                      {acc.role !== 'admin' && (
+                        <button
+                          onClick={() => setModal({ id: acc.id, action: acc.status === 'active' ? 'lock' : 'unlock', name: acc.full_name })}
+                          className={`text-xs px-3 py-1.5 rounded-buttons font-medium transition-fast ${acc.status === 'active' ? 'bg-orchid-bloom/15 text-orchid-bloom hover:bg-orchid-bloom/25' : 'bg-success/15 text-success hover:bg-success/25'}`}>
+                          {acc.status === 'active' ? '🔒 Khóa' : '🔓 Mở khóa'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {modal && <ConfirmModal action={modal.action} name={modal.name} onClose={() => setModal(null)} onConfirm={handleConfirm} />}

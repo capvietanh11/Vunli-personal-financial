@@ -59,12 +59,26 @@ class AgentStatus(enum.StrEnum):
     error = "error"
 
 
+class NotificationType(enum.StrEnum):
+    budget_warning = "budget_warning"
+    budget_exceeded = "budget_exceeded"
+    goal_milestone = "goal_milestone"
+    goal_completed = "goal_completed"
+
+
+class NotificationSeverity(enum.StrEnum):
+    info = "info"
+    warning = "warning"
+    danger = "danger"
+
+
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(255))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String(30), default=None)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role] = mapped_column(SqlEnum(Role), default=Role.user)
     status: Mapped[AccountStatus] = mapped_column(SqlEnum(AccountStatus), default=AccountStatus.active)
@@ -74,6 +88,7 @@ class User(Base):
     budgets: Mapped[list[Budget]] = relationship(back_populates="user", cascade="all, delete-orphan")
     goals: Mapped[list[Goal]] = relationship(back_populates="user", cascade="all, delete-orphan")
     chat_messages: Mapped[list[ChatMessage]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    notifications: Mapped[list[Notification]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class Category(Base):
@@ -188,3 +203,24 @@ class AuditLog(Base):
     # Only set for pending AI-proposed actions (source=ai_agent, approval=pending).
     action_payload: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+
+class Notification(Base):
+    """Write-triggered proactive nudge (e.g. a budget crossing 90%/100%, a goal
+    hitting a milestone) — created by src/services/notifications.py right after
+    the transaction/contribution that caused it, not on a schedule."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    type: Mapped[NotificationType] = mapped_column(SqlEnum(NotificationType))
+    title: Mapped[str] = mapped_column(String(255))
+    body: Mapped[str] = mapped_column(Text)
+    severity: Mapped[NotificationSeverity] = mapped_column(SqlEnum(NotificationSeverity), default=NotificationSeverity.info)
+    ref_type: Mapped[str] = mapped_column(String(50))  # "budget" | "goal"
+    ref_id: Mapped[int | None] = mapped_column(default=None)
+    read_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    user: Mapped[User] = relationship(back_populates="notifications")

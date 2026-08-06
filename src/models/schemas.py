@@ -2,12 +2,21 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.db.models import ApprovalStatus, TxSource, TxStatus, TxType
+from src.db.models import (
+    AccountStatus,
+    AgentStatus,
+    ApprovalStatus,
+    NotificationSeverity,
+    NotificationType,
+    Role,
+    TxSource,
+    TxStatus,
+    TxType,
+)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=5000, description="Tin nhắn từ user")
-    user_id: int | None = Field(default=None, description="Bỏ trống để dùng user demo (chưa có auth thật)")
 
 
 class ChatResponse(BaseModel):
@@ -131,3 +140,204 @@ class ProposalOut(BaseModel):
     approval: ApprovalStatus
     result: str
     created_at: datetime
+
+
+# ---- Auth ----
+
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=6, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class AuthUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: str
+    phone: str | None
+    role: Role
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=255)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    phone: str | None = Field(default=None, max_length=30)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=6, max_length=200)
+
+
+# ---- Admin ----
+
+
+class AdminUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: str
+    role: Role
+    status: AccountStatus
+    created_at: datetime
+
+
+class AdminUserStatusUpdate(BaseModel):
+    status: AccountStatus
+
+
+class AdminCategoryOut(BaseModel):
+    id: int
+    name: str
+    icon: str
+    color: str
+    type: TxType
+    is_default: bool
+    tx_count: int = Field(..., description="Số giao dịch đang dùng danh mục này (toàn hệ thống)")
+
+
+class AdminCategoryCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    icon: str = "📦"
+    color: str = "#94a3b8"
+    type: TxType
+
+
+class AdminCategoryUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    icon: str | None = None
+    color: str | None = None
+
+
+class AgentLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int | None
+    request_type: str
+    model: str
+    tool_calls: str | None
+    tokens: int | None
+    latency_ms: int | None
+    status: AgentStatus
+    error_message: str | None
+    created_at: datetime
+
+
+class AdminAuditLogOut(BaseModel):
+    id: int
+    user_id: int | None
+    user_email: str | None
+    action: str
+    old_value: str | None
+    new_value: str | None
+    source: str
+    approval: ApprovalStatus
+    result: str
+    created_at: datetime
+
+
+class AgentCallsByDay(BaseModel):
+    day: str
+    calls: int
+    errors: int
+
+
+class AdminStatsOut(BaseModel):
+    total_users: int
+    total_transactions: int
+    total_agent_calls: int
+    agent_calls_today: int
+    tool_success_rate: float
+    avg_latency_ms: float | None
+    error_rate: float
+    calls_by_day: list[AgentCallsByDay]
+    api_status: str
+    ai_model_status: str
+    ai_model_name: str
+    database_status: str
+
+
+class DemoDataStatus(BaseModel):
+    seeded: bool
+    users: int
+    transactions: int
+    budgets: int
+    goals: int
+
+
+class DemoDataResult(BaseModel):
+    users: int
+    categories: int
+    transactions: int
+    budgets: int
+    goals: int
+    already_seeded: bool
+
+
+# ---- Notifications ----
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    type: NotificationType
+    title: str
+    body: str
+    severity: NotificationSeverity
+    ref_type: str
+    ref_id: int | None
+    read_at: datetime | None
+    created_at: datetime
+
+
+# ---- CSV Import ----
+
+
+class CsvImportRow(BaseModel):
+    row_number: int
+    tx_date: date | None
+    description: str | None
+    type: TxType | None
+    amount: int | None
+    category_name: str | None
+    matched_category_id: int | None
+    suggested_category_id: int | None = None
+    suggestion_confidence: float | None = None
+    note: str | None
+    valid: bool
+    error: str | None
+
+
+class CsvImportPreview(BaseModel):
+    total: int
+    valid_count: int
+    invalid_count: int
+    rows: list[CsvImportRow]
+
+
+class CsvImportConfirmRow(BaseModel):
+    tx_date: date
+    description: str = Field(..., min_length=1, max_length=500)
+    type: TxType
+    amount: int
+    category_id: int | None = None
+    note: str | None = None
+
+
+class CsvImportConfirmRequest(BaseModel):
+    rows: list[CsvImportConfirmRow] = Field(..., min_length=1, max_length=1000)
+
+
+class CsvImportResult(BaseModel):
+    imported: int

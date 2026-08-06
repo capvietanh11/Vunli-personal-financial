@@ -15,29 +15,22 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const demoAccounts = [
-    { label: 'Demo User', email: 'user@finmate.vn', password: 'user123', role: 'user' as Role },
-    { label: 'Demo Admin', email: 'admin@finmate.vn', password: 'admin123', role: 'admin' as Role },
+    { label: 'Demo User', email: 'user@finmate.vn', password: 'user123' },
+    { label: 'Demo Admin', email: 'admin@finmate.vn', password: 'admin123' },
   ];
 
-  const handleLogin = (role: Role) => {
-    login(role);
-    router.push(role === 'admin' ? '/admin/dashboard' : '/user/dashboard');
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!email || !password) { setError('Vui lòng nhập đầy đủ thông tin.'); return; }
     setLoading(true);
-    setTimeout(() => {
-      const found = demoAccounts.find(a => a.email === email && a.password === password);
-      if (found) {
-        handleLogin(found.role);
-      } else {
-        setError('Email hoặc mật khẩu không đúng.');
-        setLoading(false);
-      }
-    }, 800);
+    try {
+      const role: Role = await login(email, password);
+      router.push(role === 'admin' ? '/admin/dashboard' : '/user/dashboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Email hoặc mật khẩu không đúng.');
+      setLoading(false);
+    }
   };
 
   return (

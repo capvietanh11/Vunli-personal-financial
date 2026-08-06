@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agents.graph import get_agent
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus
+from src.db.models import AgentLog, AgentStatus, User
 from src.models.schemas import ChatRequest, ChatResponse
-from src.services.current_user import resolve_user_id
+from src.services.auth import get_current_user
 
 router = APIRouter()
 
@@ -40,10 +40,12 @@ def _extract_proposal_ids(tool_trace: list[str]) -> list[int]:
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)) -> ChatResponse:
+async def chat(
+    request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+) -> ChatResponse:
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
     settings = get_settings()
-    uid = await resolve_user_id(db, request.user_id)
+    uid = user.id
     started = time.perf_counter()
 
     try:

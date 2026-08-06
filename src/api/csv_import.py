@@ -1,0 +1,71 @@
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.base import get_db
+from src.db.models import Category, Transaction, TxSource, TxType, User
+from src.models.schemas import CsvImportConfirmRequest, CsvImportPreview, CsvImportResult
+from src.services.auth import get_current_user
+from src.services.categorization import suggest_categories
+from src.services.csv_import import parse_csv_preview
+from src.services.notifications import evaluate_budget_notification
+
+router = APIRouter()
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # matches the 10MB limit shown on the Import CSV page
+
+
+@router.post("/transactions/import-csv/preview", response_model=CsvImportPreview)
+async def preview_csv_import(
+    file: UploadFile,
+    auto_categorize: bool = Form(default=False),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Vui lòng tải lên file .csv")
+
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="File vượt quá giới hạn 10MB")
+
+    rows = await parse_csv_preview(db, content)
+
+    if auto_categorize:
+        categories = (await db.scalars(select(Category))).all()
+        suggestions = await suggest_categories(rows, categories)
+        for row in rows:
+            if row.row_number in suggestions:
+                row.suggested_category_id, row.suggestion_confidence = suggestions[row.row_number]
+
+    valid_count = sum(1 for r in rows if r.valid)
+    return CsvImportPreview(total=len(rows), valid_count=valid_count, invalid_count=len(rows) - valid_count, rows=rows)
+
+
+@router.post("/transactions/import-csv/confirm", response_model=CsvImportResult, status_code=201)
+async def confirm_csv_import(
+    payload: CsvImportConfirmRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    touched_budgets: set[tuple[int, str]] = set()
+    for row in payload.rows:
+        signed_amount = -abs(row.amount) if row.type == TxType.chi else abs(row.amount)
+        db.add(
+            Transaction(
+                user_id=user.id,
+                category_id=row.category_id,
+                tx_date=row.tx_date,
+                description=row.description,
+                type=row.type,
+                amount=signed_amount,
+                note=row.note,
+                source=TxSource.csv_import,
+            )
+        )
+        if row.type == TxType.chi and row.category_id is not None:
+            touched_budgets.add((row.category_id, row.tx_date.strftime("%Y-%m")))
+    await db.commit()
+
+    for category_id, period in touched_budgets:
+        await evaluate_budget_notification(db, user.id, category_id, period)
+
+    return CsvImportResult(imported=len(payload.rows))

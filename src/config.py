@@ -26,13 +26,21 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     model_name: str = "gemini-3.1-flash-lite"
     llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    embedding_model_name: str = "models/gemini-embedding-001"
 
     # Database — async drivers throughout so dev (SQLite) and prod (PostgreSQL)
     # only differ by this URL: sqlite+aiosqlite:///... in dev, postgresql+asyncpg://... in prod
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
 
-    # Vector Store
+    # Vector Store — persisted, gitignored index built from knowledge_base_dir by
+    # scripts/ingest_knowledge.py; the source documents themselves are tracked in git.
     chroma_persist_dir: str = "./data/chroma"
+    knowledge_base_dir: str = "./knowledge_base"
+
+    # Auth — override secret_key via .env in any shared/deployed environment
+    secret_key: str = "dev-insecure-secret-change-in-production"
+    access_token_expire_minutes: int = Field(default=60 * 24 * 7, ge=1)  # 7 days
+    auth_cookie_name: str = "access_token"
 
 
 @lru_cache
