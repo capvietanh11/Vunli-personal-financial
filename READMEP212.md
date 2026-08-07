@@ -75,7 +75,9 @@ frontend/  Next.js 15 + React 19 + Tailwind v4   → talks to → src/  FastAPI 
 | POST | `/auth/login` | Verify credentials, sets session cookie |
 | POST | `/auth/logout` | Clears session cookie |
 | GET | `/auth/me` 🔒 | Current session's user |
-| POST | `/chat` 🔒 | Send a message to the agent |
+| POST | `/chat` 🔒 | Send a message to the agent — single continuous thread per user; last 20 stored messages are fed back as context, and both the user message and reply are persisted |
+| GET | `/chat/history` 🔒 | Full conversation thread, oldest first |
+| DELETE | `/chat/history` 🔒 | Clears the user's conversation thread |
 | GET | `/status` | Whether the LLM API key is configured |
 | GET | `/categories` 🔒 | Optional `?type=chi\|thu` filter |
 | GET | `/transactions` 🔒 | Filters: `type`, `category_id`, `search`, `page`, `per_page` |
@@ -91,6 +93,8 @@ frontend/  Next.js 15 + React 19 + Tailwind v4   → talks to → src/  FastAPI 
 | POST | `/auth/change-password` 🔒 | Verifies current password first |
 | POST | `/transactions/import-csv/preview` 🔒 | Multipart upload; parses + validates, no writes; `auto_categorize=true` runs one batched Gemini call to suggest categories for unmatched rows |
 | POST | `/transactions/import-csv/confirm` 🔒 | Bulk-inserts the rows the client sends back |
+| POST | `/transactions/ocr/preview` 🔒 | Multipart image upload (JPG/PNG/WEBP); Gemini vision extracts merchant/date/amount + best-matching category, no writes |
+| POST | `/transactions/ocr/confirm` 🔒 | Creates the transaction from the (possibly user-edited) extracted fields, `source=ocr` |
 | GET/PATCH | `/admin/users[/{id}/status]` 🔒admin | List / lock-unlock accounts |
 | GET/POST/PUT/DELETE | `/admin/categories[/{id}]` 🔒admin | Full CRUD, includes `tx_count` |
 | GET | `/admin/stats` 🔒admin | Dashboard aggregate stats |
@@ -98,16 +102,15 @@ frontend/  Next.js 15 + React 19 + Tailwind v4   → talks to → src/  FastAPI 
 | GET/POST | `/admin/demo-data/status` \| `/seed` \| `/reset` 🔒admin | — |
 
 ### Frontend
-- Dark "Origin Financial" design system (`frontend/app/globals.css`) applied across every page — Obsidian/Graphite surfaces, Iris Gleam violet accent, serif display + sans + mono typography.
-- **Wired to the real backend:** `/user/transactions` (full CRUD incl. edit), `/user/budget` (list/create), `/user/goals` (list/create), `/user/ai-chat` (real chat + real HITL modal), `/user/dashboard` (real aggregates), `/user/reports` (real aggregates), `/user/settings` (profile + password), `/user/import-csv` (real parse/preview/confirm), all `/admin/*` pages, `/login` + `/register` (real auth), and the sidebar notification bell (real unread nudges, polled every 30s).
-- **Still on mock/hardcoded data** (not wired yet): `/user/ocr`, `/user/system-states` (the latter is a deliberate dev reference page, not meant to be wired).
+- Light theme design system (`frontend/app/globals.css`) applied across every page — white/slate surfaces, emerald green (`#10b981`/`#059669`) primary accent, Inter body + DM Sans headings + JetBrains Mono for figures.
+- **Wired to the real backend:** `/user/transactions` (full CRUD incl. edit), `/user/budget` (list/create), `/user/goals` (list/create), `/user/ai-chat` (real chat + real HITL modal + persistent single-thread history that survives page navigation, including the "Xem đề xuất" button on old messages that proposed a change, with a clear-conversation action), `/user/dashboard` (real aggregates), `/user/reports` (real aggregates), `/user/settings` (profile + password), `/user/import-csv` (real parse/preview/confirm), `/user/ocr` (real image upload + Gemini vision extraction + confirm), all `/admin/*` pages, `/login` + `/register` (real auth), and the sidebar notification bell (real unread nudges, polled every 30s).
+- `/user/system-states` is a deliberate dev/QA reference page cataloging UI states (loading, empty, error, etc.) — intentionally static, not meant to be wired to live data.
 
 ## Known gaps / not-yet-built
 
 - No password reset / email verification flow — register + login only.
 - No *scheduled* nudges (a digest that fires on a timer, independent of any write) — only the write-triggered kind above exist; would need a scheduler (APScheduler).
 - RAG knowledge base is a small, hand-authored 8-doc corpus, not a large/expanding library — adding real breadth (more topics, longer documents needing chunking) is future work, not a blocker for the current scope.
-- OCR receipt page is still UI-only, not connected to any parsing backend (was explicitly deferred — needs a strategy decision, likely Gemini vision since the agent already uses Gemini).
 - Notification *preferences* (the toggles on `/user/settings`) aren't persisted or enforced anywhere yet — the notification system itself always fires regardless of these toggles.
 
 ## Running it locally
@@ -161,7 +164,7 @@ Open `http://localhost:3000`, log in with a demo account, and use the app. `fron
 ### Running tests
 
 ```bash
-pytest -q            # backend — 62 tests, isolated in-memory SQLite per test, no real network calls
+pytest -q            # backend — 77 tests, isolated in-memory SQLite per test, no real network calls
 ruff check src tests  # lint
 cd frontend && npm run build   # frontend type-check + build
 ```

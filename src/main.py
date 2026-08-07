@@ -10,6 +10,7 @@ from src.api.categories import router as categories_router
 from src.api.csv_import import router as csv_import_router
 from src.api.goals import router as goals_router
 from src.api.notifications import router as notifications_router
+from src.api.ocr import router as ocr_router
 from src.api.proposals import router as proposals_router
 from src.api.routes import router
 from src.api.transactions import router as transactions_router
@@ -45,6 +46,7 @@ app.include_router(router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1", tags=["categories"])
 app.include_router(transactions_router, prefix="/api/v1", tags=["transactions"])
 app.include_router(csv_import_router, prefix="/api/v1", tags=["csv-import"])
+app.include_router(ocr_router, prefix="/api/v1", tags=["ocr"])
 app.include_router(budgets_router, prefix="/api/v1", tags=["budgets"])
 app.include_router(goals_router, prefix="/api/v1", tags=["goals"])
 app.include_router(notifications_router, prefix="/api/v1", tags=["notifications"])

@@ -3,16 +3,21 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.graph import get_agent
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, User
-from src.models.schemas import ChatRequest, ChatResponse
+from src.db.models import AgentLog, AgentStatus, ChatMessage, ChatRole, User
+from src.models.schemas import ChatMessageOut, ChatRequest, ChatResponse
 from src.services.auth import get_current_user
 
 router = APIRouter()
+
+# How many prior turns (user + AI messages combined) to feed back to the agent as
+# context — bounds token usage as a single-thread conversation grows indefinitely.
+MAX_HISTORY_MESSAGES = 20
 
 
 def _extract_text(content: str | list) -> str:
@@ -49,8 +54,21 @@ async def chat(
     started = time.perf_counter()
 
     try:
+        history_rows = (
+            await db.scalars(
+                select(ChatMessage)
+                .where(ChatMessage.user_id == uid)
+                .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+                .limit(MAX_HISTORY_MESSAGES)
+            )
+        ).all()
+        history_messages = [
+            HumanMessage(content=m.content) if m.role == ChatRole.user else AIMessage(content=m.content)
+            for m in reversed(history_rows)
+        ]
+
         agent = get_agent(uid)
-        result = await agent.ainvoke({"messages": [HumanMessage(content=request.message)]})
+        result = await agent.ainvoke({"messages": [*history_messages, HumanMessage(content=request.message)]})
         messages = result["messages"]
 
         response_text = next(
@@ -65,6 +83,15 @@ async def chat(
             if isinstance(m, AIMessage) and m.usage_metadata
         )
 
+        db.add(ChatMessage(user_id=uid, role=ChatRole.user, content=request.message))
+        db.add(
+            ChatMessage(
+                user_id=uid,
+                role=ChatRole.ai,
+                content=response_text,
+                proposal_id=proposal_ids[0] if proposal_ids else None,
+            )
+        )
         db.add(
             AgentLog(
                 user_id=uid,
@@ -92,6 +119,25 @@ async def chat(
         )
         await db.commit()
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get("/chat/history", response_model=list[ChatMessageOut])
+async def get_chat_history(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Single continuous conversation thread per user, oldest first."""
+    rows = (
+        await db.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.user_id == user.id)
+            .order_by(ChatMessage.created_at, ChatMessage.id)
+        )
+    ).all()
+    return rows
+
+
+@router.delete("/chat/history", status_code=204)
+async def clear_chat_history(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await db.execute(delete(ChatMessage).where(ChatMessage.user_id == user.id))
+    await db.commit()
 
 
 @router.get("/status")

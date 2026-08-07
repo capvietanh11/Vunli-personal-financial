@@ -81,26 +81,26 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-graphite rounded-cards w-full max-w-lg border border-white/10">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-          <h3 className="font-display text-lg text-cloud">{isEdit ? 'Sửa giao dịch' : 'Thêm giao dịch'}</h3>
-          <button onClick={onClose} className="w-8 h-8 rounded-buttons bg-steel flex items-center justify-center hover:bg-white/10 transition-fast text-ash text-lg">×</button>
+      <div className="bg-white rounded-2xl w-full max-w-lg border border-slate-100 shadow-xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+          <h3 className="font-semibold text-lg text-slate-900">{isEdit ? 'Sửa giao dịch' : 'Thêm giao dịch'}</h3>
+          <button onClick={onClose} className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center hover:bg-slate-200 transition-fast text-slate-500 text-lg">×</button>
         </div>
 
         {saved ? (
           <div className="p-8 text-center">
-            <div className="w-14 h-14 rounded-full bg-success/10 flex items-center justify-center mx-auto mb-3">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="#7fd99a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <div className="w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-3">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </div>
-            <p className="font-semibold text-cloud">{isEdit ? 'Đã cập nhật giao dịch!' : 'Đã lưu giao dịch!'}</p>
+            <p className="font-semibold text-slate-900">{isEdit ? 'Đã cập nhật giao dịch!' : 'Đã lưu giao dịch!'}</p>
           </div>
         ) : (
           <div className="p-6 space-y-4">
             {/* Type toggle */}
-            <div className="flex rounded-buttons overflow-hidden border border-white/15">
+            <div className="flex rounded-xl overflow-hidden border border-slate-200">
               {(['chi', 'thu'] as const).map(t => (
                 <button key={t} onClick={() => { setType(t); setForm(f => ({ ...f, categoryId: '' })); }}
-                  className={`flex-1 py-2.5 text-sm font-semibold transition-fast ${type === t ? (t === 'chi' ? 'bg-danger/80 text-void' : 'bg-success/80 text-void') : 'text-ash hover:bg-steel'}`}>
+                  className={`flex-1 py-2.5 text-sm font-semibold transition-fast ${type === t ? (t === 'chi' ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white') : 'text-slate-500 hover:bg-slate-50'}`}>
                   {t === 'chi' ? '💸 Chi tiêu' : '💰 Thu nhập'}
                 </button>
               ))}
@@ -108,49 +108,49 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2">
-                <label className="block text-xs font-mono uppercase tracking-wide text-fog mb-1">Số tiền <span className="text-danger">*</span></label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Số tiền <span className="text-red-500">*</span></label>
                 <input type="text" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
                   placeholder="VD: 150.000"
-                  className={`w-full px-3 py-2.5 rounded-inputs border bg-obsidian text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam ${errors.amount ? 'border-danger' : 'border-white/15'}`} />
-                {errors.amount && <p className="text-danger text-xs mt-1">{errors.amount}</p>}
+                  className={`w-full px-3 py-2.5 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${errors.amount ? 'border-red-400' : 'border-slate-200'}`} />
+                {errors.amount && <p className="text-red-500 text-xs mt-1">{errors.amount}</p>}
               </div>
               <div className="col-span-2">
-                <label className="block text-xs font-mono uppercase tracking-wide text-fog mb-1">Nội dung <span className="text-danger">*</span></label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Nội dung <span className="text-red-500">*</span></label>
                 <input type="text" value={form.desc} onChange={e => setForm(f => ({ ...f, desc: e.target.value }))}
                   placeholder="VD: Bún bò Huế, lương tháng..."
-                  className={`w-full px-3 py-2.5 rounded-inputs border bg-obsidian text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam ${errors.desc ? 'border-danger' : 'border-white/15'}`} />
-                {errors.desc && <p className="text-danger text-xs mt-1">{errors.desc}</p>}
+                  className={`w-full px-3 py-2.5 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${errors.desc ? 'border-red-400' : 'border-slate-200'}`} />
+                {errors.desc && <p className="text-red-500 text-xs mt-1">{errors.desc}</p>}
               </div>
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wide text-fog mb-1">Ngày giao dịch</label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Ngày giao dịch</label>
                 <input type="date" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam" />
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
               </div>
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wide text-fog mb-1">Danh mục <span className="text-danger">*</span></label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Danh mục <span className="text-red-500">*</span></label>
                 <select value={form.categoryId} onChange={e => setForm(f => ({ ...f, categoryId: e.target.value }))}
-                  className={`w-full px-3 py-2.5 rounded-inputs border bg-obsidian text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam ${errors.categoryId ? 'border-danger' : 'border-white/15'}`}>
+                  className={`w-full px-3 py-2.5 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${errors.categoryId ? 'border-red-400' : 'border-slate-200'}`}>
                   <option value="">Chọn danh mục</option>
                   {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
                 </select>
-                {errors.categoryId && <p className="text-danger text-xs mt-1">{errors.categoryId}</p>}
+                {errors.categoryId && <p className="text-red-500 text-xs mt-1">{errors.categoryId}</p>}
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wide text-fog mb-1">Phương thức thanh toán</label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Phương thức thanh toán</label>
                 <select value={form.method} onChange={e => setForm(f => ({ ...f, method: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam">
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
                   <option value="">Chọn phương thức</option>
                   {methods.map(m => <option key={m}>{m}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wide text-fog mb-1">Ghi chú</label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Ghi chú</label>
                 <input type="text" value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))}
                   placeholder="Ghi chú thêm..."
-                  className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam" />
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
               </div>
             </div>
           </div>
@@ -158,9 +158,9 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
 
         {!saved && (
           <div className="flex gap-3 px-6 pb-5">
-            <button onClick={onClose} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Hủy</button>
+            <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Hủy</button>
             <button onClick={handleSave} disabled={submitting}
-              className="flex-1 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold transition-fast hover:opacity-90 disabled:opacity-60">
+              className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold transition-fast hover:bg-emerald-700 disabled:opacity-60">
               {submitting ? 'Đang lưu...' : isEdit ? 'Cập nhật giao dịch' : 'Lưu giao dịch'}
             </button>
           </div>
@@ -173,15 +173,15 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
 function DeleteModal({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-graphite rounded-cards w-full max-w-sm border border-white/10 p-6 text-center">
-        <div className="w-12 h-12 rounded-full bg-danger/10 flex items-center justify-center mx-auto mb-4">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" stroke="#e08a8a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+      <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6 text-center">
+        <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-4">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
         </div>
-        <h3 className="font-display text-lg text-cloud mb-2">Xóa giao dịch?</h3>
-        <p className="text-sm text-ash mb-5">Hành động này không thể hoàn tác. Giao dịch sẽ bị xóa vĩnh viễn.</p>
+        <h3 className="font-semibold text-lg text-slate-900 mb-2">Xóa giao dịch?</h3>
+        <p className="text-sm text-slate-500 mb-5">Hành động này không thể hoàn tác. Giao dịch sẽ bị xóa vĩnh viễn.</p>
         <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Hủy</button>
-          <button onClick={onConfirm} className="flex-1 py-2.5 rounded-buttons bg-danger/80 text-void text-sm font-semibold hover:bg-danger transition-fast">Xóa</button>
+          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Hủy</button>
+          <button onClick={onConfirm} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-semibold hover:bg-red-600 transition-fast">Xóa</button>
         </div>
       </div>
     </div>
@@ -251,16 +251,16 @@ export default function Transactions() {
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-xl font-display text-cloud">Giao dịch</h2>
-          <p className="text-sm text-fog mt-0.5">{filtered.length} giao dịch</p>
+          <h2 className="text-xl font-semibold text-slate-900">Giao dịch</h2>
+          <p className="text-sm text-slate-400 mt-0.5">{filtered.length} giao dịch</p>
         </div>
         <div className="flex gap-2.5">
           <button onClick={() => setShowAdd(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             Thêm giao dịch
           </button>
-          <button onClick={() => router.push('/user/import-csv')} className="flex items-center gap-2 px-4 py-2 rounded-buttons text-ash text-sm font-semibold bg-transparent border border-white/15 hover:border-white/30 hover:text-cloud transition-fast">
+          <button onClick={() => router.push('/user/import-csv')} className="flex items-center gap-2 px-4 py-2 rounded-xl text-slate-600 text-sm font-semibold bg-white border border-slate-200 hover:border-slate-300 hover:text-slate-900 hover:bg-slate-50 transition-fast">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Import CSV
           </button>
@@ -268,73 +268,73 @@ export default function Transactions() {
       </div>
 
       {error && (
-        <div className="px-4 py-3 rounded-cards bg-danger/10 border border-danger/20 text-danger text-sm">{error}</div>
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
 
       {/* Filters */}
       <div className="flex gap-3 flex-wrap">
         <input type="text" placeholder="Tìm kiếm giao dịch..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
-          className="flex-1 min-w-48 px-4 py-2 rounded-inputs border border-white/15 bg-graphite text-cloud text-sm focus:outline-none focus:ring-1 focus:ring-iris-gleam" />
+          className="flex-1 min-w-48 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
         <select value={typeFilter} onChange={e => { setTypeFilter(e.target.value); setPage(1); }}
-          className="px-3 py-2 rounded-inputs border border-white/15 bg-graphite text-sm text-ash focus:outline-none focus:ring-1 focus:ring-iris-gleam">
+          className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
           <option value="">Tất cả loại</option>
           <option value="thu">Thu nhập</option>
           <option value="chi">Chi tiêu</option>
         </select>
         <select value={catFilter} onChange={e => { setCatFilter(e.target.value); setPage(1); }}
-          className="px-3 py-2 rounded-inputs border border-white/15 bg-graphite text-sm text-ash focus:outline-none focus:ring-1 focus:ring-iris-gleam">
+          className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
           <option value="">Tất cả danh mục</option>
           {categoryNames.map(c => <option key={c}>{c}</option>)}
         </select>
       </div>
 
       {/* Table */}
-      <div className="bg-graphite rounded-cards border border-white/10 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="py-20 text-center text-fog text-sm">Đang tải giao dịch...</div>
+          <div className="py-20 text-center text-slate-400 text-sm">Đang tải giao dịch...</div>
         ) : paged.length === 0 ? (
           <div className="py-20 text-center">
-            <div className="w-16 h-16 rounded-full bg-steel flex items-center justify-center mx-auto mb-4 text-2xl">💳</div>
-            <p className="text-cloud font-medium">Không có giao dịch nào</p>
-            <p className="text-fog text-sm mt-1">Thử thay đổi bộ lọc hoặc thêm giao dịch mới</p>
+            <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4 text-2xl">💳</div>
+            <p className="text-slate-900 font-medium">Không có giao dịch nào</p>
+            <p className="text-slate-400 text-sm mt-1">Thử thay đổi bộ lọc hoặc thêm giao dịch mới</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-white/10 bg-abyss">
+                <tr className="border-b border-slate-100 bg-slate-50">
                   {['Ngày', 'Nội dung', 'Loại', 'Danh mục', 'Số tiền', 'Trạng thái', 'Thao tác'].map(h => (
-                    <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide font-semibold text-fog">{h}</th>
+                    <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide font-semibold text-slate-500">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {paged.map(tx => (
-                  <tr key={tx.id} className="border-b border-white/5 hover:bg-steel/40 transition-fast">
-                    <td className="py-3.5 px-4 text-xs text-fog whitespace-nowrap">{formatDate(tx.tx_date)}</td>
-                    <td className="py-3.5 px-4 font-medium text-cloud">{tx.description}</td>
+                  <tr key={tx.id} className="border-b border-slate-100 hover:bg-slate-50 transition-fast">
+                    <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">{formatDate(tx.tx_date)}</td>
+                    <td className="py-3.5 px-4 font-medium text-slate-900">{tx.description}</td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-medium ${tx.type === 'thu' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
                         {tx.type === 'thu' ? 'Thu nhập' : 'Chi tiêu'}
                       </span>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="text-xs px-2 py-0.5 rounded-pillbuttons bg-steel text-ash">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
                         {tx.category_id ? categoriesById[tx.category_id]?.name ?? 'Khác' : 'Khác'}
                       </span>
                     </td>
-                    <td className={`py-3.5 px-4 font-semibold font-mono whitespace-nowrap ${tx.amount > 0 ? 'text-success' : 'text-danger'}`}>
+                    <td className={`py-3.5 px-4 font-semibold font-mono whitespace-nowrap ${tx.amount > 0 ? 'text-emerald-600' : 'text-red-500'}`}>
                       {fmt(tx.amount)}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons ${tx.status === 'hoan_thanh' ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'}`}>{STATUS_LABEL[tx.status]}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${tx.status === 'hoan_thanh' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-500'}`}>{STATUS_LABEL[tx.status]}</span>
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5">
-                        <button onClick={() => setEditingTx(tx)} className="w-7 h-7 rounded-buttons bg-steel hover:bg-iris-gleam/20 hover:text-iris-gleam flex items-center justify-center transition-fast text-ash">
+                        <button onClick={() => setEditingTx(tx)} className="w-7 h-7 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-600 flex items-center justify-center transition-fast text-slate-500">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                         </button>
-                        <button onClick={() => setDeleteId(tx.id)} className="w-7 h-7 rounded-buttons bg-steel hover:bg-danger/20 hover:text-danger flex items-center justify-center transition-fast text-ash">
+                        <button onClick={() => setDeleteId(tx.id)} className="w-7 h-7 rounded-xl bg-slate-100 hover:bg-red-100 hover:text-red-500 flex items-center justify-center transition-fast text-slate-500">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
                         </button>
                       </div>
@@ -348,13 +348,13 @@ export default function Transactions() {
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-white/10">
-            <p className="text-xs text-fog">Trang {page} / {totalPages}</p>
+          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100">
+            <p className="text-xs text-slate-400">Trang {page} / {totalPages}</p>
             <div className="flex gap-1.5">
               <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}
-                className="px-3 py-1.5 text-xs rounded-buttons border border-white/15 text-ash hover:bg-steel disabled:opacity-40 disabled:cursor-not-allowed transition-fast">← Trước</button>
+                className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-fast">← Trước</button>
               <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}
-                className="px-3 py-1.5 text-xs rounded-buttons border border-white/15 text-ash hover:bg-steel disabled:opacity-40 disabled:cursor-not-allowed transition-fast">Sau →</button>
+                className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-fast">Sau →</button>
             </div>
           </div>
         )}

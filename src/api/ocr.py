@@ -1,0 +1,74 @@
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.base import get_db
+from src.db.models import Category, Transaction, TxSource, TxType, User
+from src.models.schemas import OcrConfirmRequest, OcrScanResult, TransactionOut
+from src.services.auth import get_current_user
+from src.services.notifications import evaluate_budget_notification
+from src.services.ocr import scan_receipt
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+@router.post("/transactions/ocr/preview", response_model=OcrScanResult)
+async def preview_ocr_scan(
+    file: UploadFile, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    if file.content_type not in ALLOWED_MIME_TYPES:
+        raise HTTPException(status_code=400, detail="Vui lòng tải lên ảnh JPG, PNG hoặc WEBP")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="File rỗng")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="File vượt quá giới hạn 10MB")
+
+    categories = list((await db.scalars(select(Category))).all())
+    try:
+        extraction = await scan_receipt(content, file.content_type, categories)
+    except Exception:
+        logger.warning("OCR extraction failed", exc_info=True)
+        raise HTTPException(status_code=502, detail="Không thể nhận dạng hóa đơn. Vui lòng thử lại hoặc nhập tay.")
+
+    category = next((c for c in categories if c.id == extraction.category_id), None)
+    return OcrScanResult(
+        description=extraction.merchant,
+        tx_date=extraction.tx_date,
+        amount=extraction.amount,
+        type=TxType.chi,
+        suggested_category_id=category.id if category else None,
+        suggested_category_name=category.name if category else None,
+        confidence=extraction.confidence,
+    )
+
+
+@router.post("/transactions/ocr/confirm", response_model=TransactionOut, status_code=201)
+async def confirm_ocr_scan(
+    payload: OcrConfirmRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    tx = Transaction(
+        user_id=user.id,
+        category_id=payload.category_id,
+        tx_date=payload.tx_date,
+        description=payload.description,
+        type=payload.type,
+        amount=-abs(payload.amount) if payload.type == TxType.chi else abs(payload.amount),
+        note=payload.note,
+        source=TxSource.ocr,
+    )
+    db.add(tx)
+    await db.commit()
+    await db.refresh(tx)
+
+    if tx.type == TxType.chi and tx.category_id is not None:
+        await evaluate_budget_notification(db, user.id, tx.category_id, tx.tx_date.strftime("%Y-%m"))
+
+    return tx

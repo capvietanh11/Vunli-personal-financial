@@ -163,6 +163,10 @@ class ChatMessage(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     role: Mapped[ChatRole] = mapped_column(SqlEnum(ChatRole))
     content: Mapped[str] = mapped_column(Text)
+    # Set on an AI message that created a pending HITL proposal, so the "Xem đề xuất"
+    # button can be re-shown after the chat history is reloaded (e.g. after navigating
+    # away and back), not just for the live in-session response.
+    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("audit_logs.id", ondelete="SET NULL"), default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="chat_messages")

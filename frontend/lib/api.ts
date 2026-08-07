@@ -98,6 +98,24 @@ export async function sendChatMessage(message: string): Promise<ChatResponse> {
   return request('/api/v1/chat', { method: 'POST', body: JSON.stringify({ message }) });
 }
 
+export type ChatMessageRole = 'user' | 'ai';
+
+export interface ChatMessageOut {
+  id: number;
+  role: ChatMessageRole;
+  content: string;
+  proposal_id: number | null;
+  created_at: string;
+}
+
+export async function listChatHistory(): Promise<ChatMessageOut[]> {
+  return request('/api/v1/chat/history');
+}
+
+export async function clearChatHistory(): Promise<void> {
+  return request('/api/v1/chat/history', { method: 'DELETE' });
+}
+
 // ---- HITL Proposals ----
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
@@ -451,4 +469,35 @@ export interface CsvImportConfirmRow {
 
 export async function confirmCsvImport(rows: CsvImportConfirmRow[]): Promise<{ imported: number }> {
   return request('/api/v1/transactions/import-csv/confirm', { method: 'POST', body: JSON.stringify({ rows }) });
+}
+
+// ---- OCR receipt scan ----
+
+export interface OcrScanResult {
+  description: string;
+  tx_date: string | null;
+  amount: number | null;
+  type: TxType;
+  suggested_category_id: number | null;
+  suggested_category_name: string | null;
+  confidence: number;
+}
+
+export async function previewOcrScan(file: File): Promise<OcrScanResult> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return uploadFile('/api/v1/transactions/ocr/preview', formData);
+}
+
+export interface OcrConfirmInput {
+  tx_date: string;
+  description: string;
+  type: TxType;
+  amount: number;
+  category_id?: number | null;
+  note?: string | null;
+}
+
+export async function confirmOcrScan(payload: OcrConfirmInput): Promise<Transaction> {
+  return request('/api/v1/transactions/ocr/confirm', { method: 'POST', body: JSON.stringify(payload) });
 }

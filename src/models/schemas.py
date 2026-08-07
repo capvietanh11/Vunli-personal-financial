@@ -6,6 +6,7 @@ from src.db.models import (
     AccountStatus,
     AgentStatus,
     ApprovalStatus,
+    ChatRole,
     NotificationSeverity,
     NotificationType,
     Role,
@@ -25,6 +26,16 @@ class ChatResponse(BaseModel):
     proposal_ids: list[int] = Field(
         default_factory=list, description="Các đề xuất HITL (audit_logs, approval=pending) được tạo trong lượt này"
     )
+
+
+class ChatMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    role: ChatRole
+    content: str
+    proposal_id: int | None
+    created_at: datetime
 
 
 class CategoryOut(BaseModel):
@@ -341,3 +352,25 @@ class CsvImportConfirmRequest(BaseModel):
 
 class CsvImportResult(BaseModel):
     imported: int
+
+
+# ---- OCR receipt scan ----
+
+
+class OcrScanResult(BaseModel):
+    description: str
+    tx_date: date | None
+    amount: int | None
+    type: TxType
+    suggested_category_id: int | None
+    suggested_category_name: str | None
+    confidence: float
+
+
+class OcrConfirmRequest(BaseModel):
+    tx_date: date
+    description: str = Field(..., min_length=1, max_length=500)
+    type: TxType
+    amount: int = Field(..., gt=0)
+    category_id: int | None = None
+    note: str | None = None

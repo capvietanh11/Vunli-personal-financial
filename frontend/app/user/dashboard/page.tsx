@@ -157,10 +157,14 @@ export default function Dashboard() {
   const top3 = categoryData.slice(0, 3);
   const top3Sum = top3.reduce((s, c) => s + c.value, 0);
   const otherShare = Math.max(totalExpense - top3Sum, 0);
-  const segments = [
-    ...top3.map(c => ({ name: c.name, value: c.value, color: c.color })),
-    ...(otherShare > 0 ? [{ name: 'Khác', value: otherShare, color: '#3a4452' }] : []),
-  ];
+  const existingOtherIdx = top3.findIndex(c => c.name === 'Khác');
+  const segments =
+    existingOtherIdx >= 0
+      ? top3.map((c, i) => (i === existingOtherIdx ? { name: c.name, value: c.value + otherShare, color: c.color } : { name: c.name, value: c.value, color: c.color }))
+      : [
+          ...top3.map(c => ({ name: c.name, value: c.value, color: c.color })),
+          ...(otherShare > 0 ? [{ name: 'Khác', value: otherShare, color: '#94a3b8' }] : []),
+        ];
 
   const incomeSeries = monthBuckets.slice(-3);
 
@@ -175,13 +179,13 @@ export default function Dashboard() {
   const maxFlow = Math.max(totalIncome, totalExpense, 1);
 
   if (loading) {
-    return <div className="p-6 text-center text-[#97a2af] text-sm">Đang tải dữ liệu tổng quan...</div>;
+    return <div className="p-6 text-center text-slate-400 text-sm">Đang tải dữ liệu tổng quan...</div>;
   }
 
   return (
     <div className="p-6 space-y-5">
       {error && (
-        <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">{error}</div>
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
 
       {/* HERO */}
@@ -203,15 +207,15 @@ export default function Dashboard() {
       <div className="flex items-center gap-2.5 flex-wrap">
         <div className="relative">
           <button onClick={() => setShowPeriodMenu(v => !v)}
-            className="flex items-center gap-2 h-[38px] px-3.5 rounded-[10px] border border-white/[0.07] bg-[#151b23] text-[#97a2af] text-[12.5px] font-medium hover:text-white hover:border-white/15 transition-colors">
+            className="flex items-center gap-2 h-[38px] px-3.5 rounded-[10px] border border-slate-200 bg-white text-slate-500 text-[12.5px] font-medium hover:text-slate-900 hover:border-slate-300 transition-colors">
             {monthLabel(period)}
             <ChevronDownIcon />
           </button>
           {showPeriodMenu && (
-            <div className="absolute left-0 top-full mt-1.5 z-20 min-w-[160px] rounded-xl border border-white/10 bg-[#151b23] shadow-xl py-1.5">
+            <div className="absolute left-0 top-full mt-1.5 z-20 min-w-[160px] rounded-xl border border-slate-100 bg-white shadow-xl py-1.5">
               {(availablePeriods.length ? availablePeriods : [period]).map(p => (
                 <button key={p} onClick={() => { setPeriod(p); setShowPeriodMenu(false); }}
-                  className={`w-full text-left px-3.5 py-2 text-[12.5px] transition-colors ${p === period ? 'text-[#3ddc8a]' : 'text-[#97a2af] hover:text-white'}`}>
+                  className={`w-full text-left px-3.5 py-2 text-[12.5px] transition-colors ${p === period ? 'text-emerald-600 font-semibold' : 'text-slate-500 hover:text-slate-900'}`}>
                   {monthLabel(p)}
                 </button>
               ))}
@@ -220,15 +224,15 @@ export default function Dashboard() {
         </div>
         <div className="flex-1" />
         <button onClick={() => router.push('/user/transactions')}
-          className="h-[38px] px-4 rounded-[10px] bg-[#151b23] border border-white/[0.07] text-white text-[12.5px] font-semibold flex items-center gap-2 hover:border-white/20 transition-colors">
+          className="h-[38px] px-4 rounded-[10px] bg-white border border-slate-200 text-slate-700 text-[12.5px] font-semibold flex items-center gap-2 hover:border-slate-300 transition-colors">
           <ArrowUpIcon /> Thêm giao dịch
         </button>
         <button onClick={() => router.push('/user/import-csv')}
-          className="h-[38px] px-4 rounded-[10px] bg-[#151b23] border border-white/[0.07] text-white text-[12.5px] font-semibold flex items-center gap-2 hover:border-white/20 transition-colors">
+          className="h-[38px] px-4 rounded-[10px] bg-white border border-slate-200 text-slate-700 text-[12.5px] font-semibold flex items-center gap-2 hover:border-slate-300 transition-colors">
           <ImportIcon /> Import CSV
         </button>
         <button onClick={() => router.push('/user/reports')}
-          className="h-[38px] px-4 rounded-[10px] bg-[#3ddc8a] text-[#06170f] text-[12.5px] font-semibold flex items-center gap-2 hover:brightness-105 transition-all">
+          className="h-[38px] px-4 rounded-[10px] bg-emerald-600 text-white text-[12.5px] font-semibold flex items-center gap-2 hover:bg-emerald-700 transition-all">
           <ChartIcon /> Xem báo cáo
         </button>
       </div>
@@ -237,47 +241,47 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1.12fr_1fr_1.12fr_0.86fr] gap-[18px] items-stretch">
 
         {/* Spending */}
-        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
           <div className="flex items-center gap-2.5 mb-4">
-            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#3ddc8a]/[0.14] text-[#3ddc8a] flex items-center justify-center flex-shrink-0"><WalletIcon /></div>
-            <span className="text-[13.5px] font-semibold text-white">Chi tiêu</span>
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0"><WalletIcon /></div>
+            <span className="text-[13.5px] font-semibold text-slate-900">Chi tiêu</span>
           </div>
           {spendingRows.length === 0 ? (
-            <p className="text-[#5c6672] text-[12.5px] mb-4">Chưa có chi tiêu trong {monthLabel(period).toLowerCase()}.</p>
+            <p className="text-slate-400 text-[12.5px] mb-4">Chưa có chi tiêu trong {monthLabel(period).toLowerCase()}.</p>
           ) : (
             <div className="flex flex-col gap-[11px] mb-4">
               {spendingRows.map(c => {
                 const pct = topValue ? Math.round((c.value / topValue) * 100) : 0;
                 return (
                   <div key={c.name}>
-                    <div className="flex justify-between text-[12px] text-[#97a2af] mb-[5px]">
-                      <span>{c.name}</span><b className="text-white font-medium">{fmtCompact(c.value)}</b>
+                    <div className="flex justify-between text-[12px] text-slate-500 mb-[5px]">
+                      <span>{c.name}</span><b className="text-slate-900 font-medium">{fmtCompact(c.value)}</b>
                     </div>
-                    <div className="h-[6px] rounded-full bg-[#232b36] overflow-hidden">
-                      <div className="h-full rounded-full bg-[#3ddc8a]" style={{ width: `${pct}%` }} title={`${c.name} — ${fmt(c.value)}`} />
+                    <div className="h-[6px] rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} title={`${c.name} — ${fmt(c.value)}`} />
                     </div>
                   </div>
                 );
               })}
             </div>
           )}
-          <div className="text-[26px] font-bold text-white tracking-tight">{fmt(totalExpense)}</div>
+          <div className="text-[26px] font-bold text-slate-900 tracking-tight">{fmt(totalExpense)}</div>
           <div className="mt-auto pt-3.5">
-            <button onClick={() => router.push('/user/transactions')} className="text-[11.5px] font-semibold text-[#97a2af] hover:text-white transition-colors">
+            <button onClick={() => router.push('/user/transactions')} className="text-[11.5px] font-semibold text-slate-500 hover:text-slate-900 transition-colors">
               Xem tất cả giao dịch →
             </button>
           </div>
         </div>
 
         {/* Income */}
-        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
           <div className="flex items-center gap-2.5 mb-4">
-            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#1cae7c]/[0.16] text-[#1cae7c] flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
-            <span className="text-[13.5px] font-semibold text-white">Thu nhập</span>
-            <span className="ml-auto text-[10.5px] font-semibold uppercase tracking-wide text-[#5c6672] bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-full whitespace-nowrap">{incomeSeries.length} tháng</span>
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-emerald-50 text-emerald-700 flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
+            <span className="text-[13.5px] font-semibold text-slate-900">Thu nhập</span>
+            <span className="ml-auto text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full whitespace-nowrap">{incomeSeries.length} tháng</span>
           </div>
           {incomeSeries.length === 0 ? (
-            <p className="text-[#5c6672] text-[12.5px] mb-4">Chưa có dữ liệu thu nhập.</p>
+            <p className="text-slate-400 text-[12.5px] mb-4">Chưa có dữ liệu thu nhập.</p>
           ) : (
             <div className="flex items-end gap-2.5 h-[78px] mb-3.5 px-0.5">
               {incomeSeries.map((b, i) => {
@@ -286,88 +290,88 @@ export default function Dashboard() {
                 const emph = i === incomeSeries.length - 1;
                 return (
                   <div key={b.month} className="flex flex-col items-center gap-1.5 flex-1 h-full justify-end">
-                    <span className={`text-[10.5px] font-semibold ${emph ? 'text-[#3ddc8a]' : 'text-[#5c6672]'}`}>{fmtCompact(b.income)}</span>
-                    <div className={`w-full max-w-[26px] rounded-t-[4px] rounded-b-[2px] ${emph ? 'bg-[#3ddc8a]' : 'bg-[#232b36]'}`} style={{ height: `${h}%` }} title={`${monthLabel(b.month)} — ${fmt(b.income)}`} />
+                    <span className={`text-[10.5px] font-semibold ${emph ? 'text-emerald-600' : 'text-slate-400'}`}>{fmtCompact(b.income)}</span>
+                    <div className={`w-full max-w-[26px] rounded-t-[4px] rounded-b-[2px] ${emph ? 'bg-emerald-500' : 'bg-slate-100'}`} style={{ height: `${h}%` }} title={`${monthLabel(b.month)} — ${fmt(b.income)}`} />
                   </div>
                 );
               })}
             </div>
           )}
           <div className="flex items-center gap-2.5">
-            <span className="text-[26px] font-bold text-white tracking-tight">{fmtCompact(totalIncome)}</span>
+            <span className="text-[26px] font-bold text-slate-900 tracking-tight">{fmtCompact(totalIncome)}</span>
             {incomeDelta !== null && (
-              <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-[3px] rounded-full ${incomeDelta >= 0 ? 'text-[#3ddc8a] bg-[#3ddc8a]/[0.14]' : 'text-[#e2b23a] bg-[#e2b23a]/[0.13]'}`}>
+              <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-[3px] rounded-full ${incomeDelta >= 0 ? 'text-emerald-600 bg-emerald-50' : 'text-amber-600 bg-amber-50'}`}>
                 {incomeDelta >= 0 ? <ArrowUpIcon /> : <ArrowDownIcon />}{Math.abs(incomeDelta)}%
               </span>
             )}
           </div>
-          <div className="mt-auto pt-2 text-[11.5px] text-[#5c6672]">so với tháng trước</div>
+          <div className="mt-auto pt-2 text-[11.5px] text-slate-400">so với tháng trước</div>
         </div>
 
         {/* Budget split (was Portfolio) */}
-        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
           <div className="flex items-center gap-2.5 mb-4">
-            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#5876c2]/[0.16] text-[#5876c2] flex items-center justify-center flex-shrink-0"><PieIcon /></div>
-            <span className="text-[13.5px] font-semibold text-white">Phân bổ chi tiêu</span>
-            <span className="ml-auto text-[10.5px] font-semibold uppercase tracking-wide text-[#5c6672] bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-full whitespace-nowrap">{monthLabel(period).split(' ')[1]}</span>
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0"><PieIcon /></div>
+            <span className="text-[13.5px] font-semibold text-slate-900">Phân bổ chi tiêu</span>
+            <span className="ml-auto text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full whitespace-nowrap">{monthLabel(period).split(' ')[1]}</span>
           </div>
           {segments.length === 0 ? (
-            <p className="text-[#5c6672] text-[12.5px] mb-4">Chưa có chi tiêu để phân bổ.</p>
+            <p className="text-slate-400 text-[12.5px] mb-4">Chưa có chi tiêu để phân bổ.</p>
           ) : (
             <>
-              <div className="flex h-[10px] rounded-full overflow-hidden gap-[2px] bg-[#0b0f14] mb-3.5" role="img" aria-label="Phân bổ chi tiêu theo danh mục">
+              <div className="flex h-[10px] rounded-full overflow-hidden gap-[2px] bg-slate-100 mb-3.5" role="img" aria-label="Phân bổ chi tiêu theo danh mục">
                 {segments.map(s => (
                   <span key={s.name} style={{ width: `${totalExpense ? (s.value / totalExpense) * 100 : 0}%`, background: s.color }} title={`${s.name} — ${totalExpense ? Math.round((s.value / totalExpense) * 100) : 0}%`} />
                 ))}
               </div>
               <div className="flex flex-col gap-[7px] mb-4">
                 {segments.map(s => (
-                  <div key={s.name} className="flex items-center gap-2 text-[12px] text-[#97a2af]">
+                  <div key={s.name} className="flex items-center gap-2 text-[12px] text-slate-500">
                     <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: s.color }} />
                     {s.name}
-                    <b className="ml-auto text-white font-semibold">{totalExpense ? Math.round((s.value / totalExpense) * 100) : 0}%</b>
+                    <b className="ml-auto text-slate-900 font-semibold">{totalExpense ? Math.round((s.value / totalExpense) * 100) : 0}%</b>
                   </div>
                 ))}
               </div>
             </>
           )}
-          <div className="text-[22px] font-bold text-white tracking-tight">
-            {top3[0] ? top3[0].name : '—'} <span className="text-[#5876c2]">{top3[0] && totalExpense ? Math.round((top3[0].value / totalExpense) * 100) : 0}%</span>
+          <div className="text-[22px] font-bold text-slate-900 tracking-tight">
+            {top3[0] ? top3[0].name : '—'} <span className="text-blue-600">{top3[0] && totalExpense ? Math.round((top3[0].value / totalExpense) * 100) : 0}%</span>
           </div>
-          <div className="mt-auto pt-2 text-[11.5px] text-[#5c6672]">danh mục chi tiêu nhiều nhất</div>
+          <div className="mt-auto pt-2 text-[11.5px] text-slate-400">danh mục chi tiêu nhiều nhất</div>
         </div>
 
         {/* Savings rate ring (was Growth) */}
-        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col items-center text-center min-w-0">
+        <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col items-center text-center min-w-0">
           <div className="flex items-center gap-2.5 mb-4 w-full">
-            <div className="w-[30px] h-[30px] rounded-[9px] bg-[#3ddc8a]/[0.14] text-[#3ddc8a] flex items-center justify-center flex-shrink-0"><TargetIcon /></div>
-            <span className="text-[13.5px] font-semibold text-white">Tỷ lệ tiết kiệm</span>
+            <div className="w-[30px] h-[30px] rounded-[9px] bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0"><TargetIcon /></div>
+            <span className="text-[13.5px] font-semibold text-slate-900">Tỷ lệ tiết kiệm</span>
           </div>
           <div className="relative w-[128px] h-[128px] my-1 mb-3.5">
             <svg viewBox="0 0 148 148" className="w-full h-full -rotate-90">
               <defs>
                 <linearGradient id="savingsRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#3ddc8a" />
-                  <stop offset="100%" stopColor="#b98404" />
+                  <stop offset="0%" stopColor="#10b981" />
+                  <stop offset="100%" stopColor="#f59e0b" />
                 </linearGradient>
               </defs>
-              <circle cx="74" cy="74" r="62" fill="none" stroke="#232b36" strokeWidth="12" />
+              <circle cx="74" cy="74" r="62" fill="none" stroke="#e2e8f0" strokeWidth="12" />
               <circle cx="74" cy="74" r="62" fill="none" stroke="url(#savingsRingGrad)" strokeWidth="12" strokeLinecap="round"
                 strokeDasharray="389.6" strokeDashoffset={389.6 - (389.6 * ringPct) / 100} />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-[26px] font-extrabold tracking-tight text-white">{savingsRate}%</span>
-              <span className="text-[9.5px] text-[#5c6672] uppercase tracking-wide mt-0.5">Tiết kiệm</span>
+              <span className="text-[26px] font-extrabold tracking-tight text-slate-900">{savingsRate}%</span>
+              <span className="text-[9.5px] text-slate-400 uppercase tracking-wide mt-0.5">Tiết kiệm</span>
             </div>
           </div>
           <div className="flex items-center justify-center gap-4 mb-3">
-            <span className="flex items-center gap-1.5 text-[12px] text-[#97a2af]"><span className="w-2 h-2 rounded-full bg-[#3ddc8a]" />Đã tiết kiệm</span>
-            <span className="flex items-center gap-1.5 text-[12px] text-[#97a2af]"><span className="w-2 h-2 rounded-full bg-[#b98404]" />Đã chi tiêu</span>
+            <span className="flex items-center gap-1.5 text-[12px] text-slate-500"><span className="w-2 h-2 rounded-full bg-emerald-500" />Đã tiết kiệm</span>
+            <span className="flex items-center gap-1.5 text-[12px] text-slate-500"><span className="w-2 h-2 rounded-full bg-amber-500" />Đã chi tiêu</span>
           </div>
-          <p className="text-[12.5px] font-semibold text-white">
+          <p className="text-[12.5px] font-semibold text-slate-900">
             {savingsRate >= 20 ? 'Tiết kiệm tốt' : savingsRate >= 0 ? 'Thu chi cân bằng' : 'Đang bội chi'}
           </p>
-          <p className="text-[11px] text-[#5c6672] mt-0.5">Chỉ số sức khỏe tài chính tổng thể</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">Chỉ số sức khỏe tài chính tổng thể</p>
         </div>
       </div>
 
@@ -375,97 +379,97 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-[18px]">
 
         {/* Budget health score (was Wealth Score) */}
-        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
           <div className="flex items-start justify-between mb-1">
             <div>
-              <span className="text-[13.5px] font-semibold text-white block mb-2">Điểm sức khỏe ngân sách</span>
+              <span className="text-[13.5px] font-semibold text-slate-900 block mb-2">Điểm sức khỏe ngân sách</span>
               <div className="flex items-baseline gap-2">
-                <span className="text-[30px] font-extrabold tracking-tight text-white">{healthScore ?? '—'}</span>
+                <span className="text-[30px] font-extrabold tracking-tight text-slate-900">{healthScore ?? '—'}</span>
                 {healthTier && (
-                  <span className={`text-[11px] font-bold px-2.5 py-[3px] rounded-full ${healthTier === 'Tốt' ? 'text-[#3ddc8a] bg-[#3ddc8a]/[0.14]' : healthTier === 'Ổn' ? 'text-[#e2b23a] bg-[#e2b23a]/[0.13]' : 'text-red-400 bg-red-500/10'}`}>
+                  <span className={`text-[11px] font-bold px-2.5 py-[3px] rounded-full ${healthTier === 'Tốt' ? 'text-emerald-600 bg-emerald-50' : healthTier === 'Ổn' ? 'text-amber-600 bg-amber-50' : 'text-red-600 bg-red-50'}`}>
                     {healthTier}
                   </span>
                 )}
               </div>
             </div>
-            <span className="text-[11.5px] text-[#5c6672] mt-1">{onTrackCount}/{budgetHealth.length} trong hạn mức</span>
+            <span className="text-[11.5px] text-slate-400 mt-1">{onTrackCount}/{budgetHealth.length} trong hạn mức</span>
           </div>
 
           {budgetHealth.length === 0 ? (
-            <p className="text-[#5c6672] text-[12.5px] my-6">Chưa có ngân sách nào cho {monthLabel(period).toLowerCase()}.</p>
+            <p className="text-slate-400 text-[12.5px] my-6">Chưa có ngân sách nào cho {monthLabel(period).toLowerCase()}.</p>
           ) : (
             <div className="flex items-end gap-1.5 h-[54px] my-[18px]" role="img" aria-label="Mức sử dụng ngân sách theo danh mục">
               {budgetHealth.map(b => {
                 const healthy = b.pct < 90;
                 const barH = Math.max(8, 100 - Math.min(b.pct, 100));
                 return (
-                  <div key={b.id} className={`flex-1 rounded-t-[4px] rounded-b-[2px] ${healthy ? 'bg-[#3ddc8a]' : 'bg-[#232b36]'}`}
+                  <div key={b.id} className={`flex-1 rounded-t-[4px] rounded-b-[2px] ${healthy ? 'bg-emerald-500' : 'bg-slate-100'}`}
                     style={{ height: `${barH}%` }} title={`${b.category_name} — đã dùng ${b.pct}%`} />
                 );
               })}
             </div>
           )}
 
-          <div className="flex gap-6 pt-3.5 border-t border-white/[0.07]">
+          <div className="flex gap-6 pt-3.5 border-t border-slate-100">
             <div className="flex items-center gap-2">
-              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><ChartIcon /></div>
-              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{avgUsedPct}%</span><span className="text-[10.5px] text-[#5c6672]">Trung bình đã dùng</span></div>
+              <div className="w-[26px] h-[26px] rounded-lg bg-slate-50 text-slate-400 flex items-center justify-center flex-shrink-0"><ChartIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-slate-900">{avgUsedPct}%</span><span className="text-[10.5px] text-slate-400">Trung bình đã dùng</span></div>
             </div>
             <div className="flex items-center gap-2">
-              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><CheckCircleIcon /></div>
-              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{onTrackCount}/{budgetHealth.length || 0}</span><span className="text-[10.5px] text-[#5c6672]">Ngân sách trong hạn mức</span></div>
+              <div className="w-[26px] h-[26px] rounded-lg bg-slate-50 text-slate-400 flex items-center justify-center flex-shrink-0"><CheckCircleIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-slate-900">{onTrackCount}/{budgetHealth.length || 0}</span><span className="text-[10.5px] text-slate-400">Ngân sách trong hạn mức</span></div>
             </div>
           </div>
         </div>
 
         {/* Cash flow */}
-        <div className="bg-[#151b23] border border-white/[0.07] rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
           <div className="flex items-start justify-between mb-1">
             <div>
-              <span className="text-[13.5px] font-semibold text-white block mb-2">Dòng tiền</span>
+              <span className="text-[13.5px] font-semibold text-slate-900 block mb-2">Dòng tiền</span>
               <div className="flex items-baseline gap-2">
-                <span className={`text-[30px] font-extrabold tracking-tight ${balance >= 0 ? 'text-white' : 'text-red-400'}`}>{fmt(balance)}</span>
-                <span className={`text-[11px] font-bold px-2.5 py-[3px] rounded-full ${balance >= 0 ? 'text-[#3ddc8a] bg-[#3ddc8a]/[0.14]' : 'text-red-400 bg-red-500/10'}`}>
+                <span className={`text-[30px] font-extrabold tracking-tight ${balance >= 0 ? 'text-slate-900' : 'text-red-600'}`}>{fmt(balance)}</span>
+                <span className={`text-[11px] font-bold px-2.5 py-[3px] rounded-full ${balance >= 0 ? 'text-emerald-600 bg-emerald-50' : 'text-red-600 bg-red-50'}`}>
                   {balance >= 0 ? 'Dương' : 'Âm'}
                 </span>
               </div>
             </div>
-            <span className="text-[11.5px] text-[#5c6672] mt-1">Chênh lệch thu – chi</span>
+            <span className="text-[11.5px] text-slate-400 mt-1">Chênh lệch thu – chi</span>
           </div>
 
           <div className="flex flex-col gap-3.5 my-[18px]">
             <div>
               <div className="flex justify-between text-[12px] mb-1.5">
-                <span className="flex items-center gap-1.5 text-[#97a2af] font-semibold"><ArrowUpIcon />Thu</span>
-                <span className="text-white font-bold">{fmtCompact(totalIncome)}</span>
+                <span className="flex items-center gap-1.5 text-slate-500 font-semibold"><ArrowUpIcon />Thu</span>
+                <span className="text-slate-900 font-bold">{fmtCompact(totalIncome)}</span>
               </div>
-              <div className="h-2 rounded-full bg-[#232b36] overflow-hidden"><div className="h-full rounded-full bg-[#1cae7c]" style={{ width: `${(totalIncome / maxFlow) * 100}%` }} /></div>
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${(totalIncome / maxFlow) * 100}%` }} /></div>
             </div>
             <div>
               <div className="flex justify-between text-[12px] mb-1.5">
-                <span className="flex items-center gap-1.5 text-[#97a2af] font-semibold"><ArrowDownIcon />Chi</span>
-                <span className="text-white font-bold">{fmtCompact(totalExpense)}</span>
+                <span className="flex items-center gap-1.5 text-slate-500 font-semibold"><ArrowDownIcon />Chi</span>
+                <span className="text-slate-900 font-bold">{fmtCompact(totalExpense)}</span>
               </div>
-              <div className="h-2 rounded-full bg-[#232b36] overflow-hidden"><div className="h-full rounded-full bg-[#b98404]" style={{ width: `${(totalExpense / maxFlow) * 100}%` }} /></div>
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-amber-500" style={{ width: `${(totalExpense / maxFlow) * 100}%` }} /></div>
             </div>
           </div>
 
-          <div className="flex gap-6 pt-3.5 border-t border-white/[0.07]">
+          <div className="flex gap-6 pt-3.5 border-t border-slate-100">
             <div className="flex items-center gap-2">
-              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
-              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{fmtCompact(avgIncome)}</span><span className="text-[10.5px] text-[#5c6672]">TB thu nhập/tháng</span></div>
+              <div className="w-[26px] h-[26px] rounded-lg bg-slate-50 text-slate-400 flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-slate-900">{fmtCompact(avgIncome)}</span><span className="text-[10.5px] text-slate-400">TB thu nhập/tháng</span></div>
             </div>
             <div className="flex items-center gap-2">
-              <div className="w-[26px] h-[26px] rounded-lg bg-white/[0.05] text-[#5c6672] flex items-center justify-center flex-shrink-0"><WalletIcon /></div>
-              <div className="flex flex-col"><span className="text-[13px] font-bold text-white">{fmtCompact(avgExpense)}</span><span className="text-[10.5px] text-[#5c6672]">TB chi tiêu/tháng</span></div>
+              <div className="w-[26px] h-[26px] rounded-lg bg-slate-50 text-slate-400 flex items-center justify-center flex-shrink-0"><WalletIcon /></div>
+              <div className="flex flex-col"><span className="text-[13px] font-bold text-slate-900">{fmtCompact(avgExpense)}</span><span className="text-[10.5px] text-slate-400">TB chi tiêu/tháng</span></div>
             </div>
           </div>
         </div>
       </div>
 
       {goals.length > 0 && (
-        <p className="text-center text-[11.5px] text-[#5c6672]">
-          Bạn đang theo dõi {goals.length} mục tiêu tiết kiệm — <button onClick={() => router.push('/user/goals')} className="text-[#3ddc8a] hover:underline">xem chi tiết</button>
+        <p className="text-center text-[11.5px] text-slate-400">
+          Bạn đang theo dõi {goals.length} mục tiêu tiết kiệm — <button onClick={() => router.push('/user/goals')} className="text-emerald-600 hover:underline">xem chi tiết</button>
         </p>
       )}
     </div>

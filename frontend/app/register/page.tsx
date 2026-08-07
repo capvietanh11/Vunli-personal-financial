@@ -44,26 +44,26 @@ export default function RegisterPage() {
     setForm(f => ({ ...f, [k]: e.target.value }));
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-obsidian">
+    <div className="min-h-screen flex items-center justify-center p-6 bg-gradient-to-br from-slate-50 to-emerald-50">
       <div className="w-full max-w-md">
         <div className="flex items-center gap-2 mb-8 justify-center">
-          <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-iris-gleam">
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-emerald-600">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </div>
-          <span className="font-display text-xl text-pure">FinMate</span>
+          <span className="text-xl font-bold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
         </div>
 
-        <div className="bg-graphite rounded-cards border border-white/10 p-8">
-          <h2 className="font-display font-normal text-2xl text-cloud mb-1">Tạo tài khoản</h2>
-          <p className="text-ash text-sm mb-6">Miễn phí, không cần thẻ tín dụng</p>
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8">
+          <h2 className="font-normal text-2xl text-slate-900 mb-1">Tạo tài khoản</h2>
+          <p className="text-slate-500 text-sm mb-6">Miễn phí, không cần thẻ tín dụng</p>
 
           {success ? (
             <div className="text-center py-8">
-              <div className="w-16 h-16 rounded-full bg-iris-gleam/15 flex items-center justify-center mx-auto mb-4">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="#847dff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </div>
-              <h3 className="font-semibold text-lg text-cloud mb-1">Đăng ký thành công!</h3>
-              <p className="text-ash text-sm">Đang chuyển đến trang tổng quan...</p>
+              <h3 className="font-semibold text-lg text-slate-900 mb-1">Đăng ký thành công!</h3>
+              <p className="text-slate-500 text-sm">Đang chuyển đến trang tổng quan...</p>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -74,40 +74,40 @@ export default function RegisterPage() {
                 { key: 'confirmPassword', label: 'Xác nhận mật khẩu', type: 'password', placeholder: '••••••••' },
               ].map(f => (
                 <div key={f.key}>
-                  <label className="block text-sm font-medium text-ash mb-1.5">{f.label}</label>
+                  <label className="block text-sm font-medium text-slate-500 mb-1.5">{f.label}</label>
                   <input type={f.type} value={form[f.key as keyof typeof form]}
                     onChange={set(f.key)} placeholder={f.placeholder}
-                    className={`w-full px-4 py-2.5 rounded-inputs border text-pure text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam focus:border-transparent transition-fast placeholder:text-fog ${errors[f.key] ? 'border-orchid-bloom/50 bg-orchid-bloom/5' : 'border-white/15 bg-obsidian'}`} />
-                  {errors[f.key] && <p className="text-orchid-bloom text-xs mt-1">{errors[f.key]}</p>}
+                    className={`w-full px-4 py-2.5 rounded-lg border text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast placeholder:text-slate-400 ${errors[f.key] ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'}`} />
+                  {errors[f.key] && <p className="text-red-500 text-xs mt-1">{errors[f.key]}</p>}
                 </div>
               ))}
 
-              <div className="p-3 rounded-inputs bg-white/5 border border-white/10">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
                 <div className="flex items-start gap-2">
-                  <div className="w-5 h-5 rounded-full bg-iris-gleam/20 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#847dff"/><path d="M8 12l3 3 5-5" stroke="white" strokeWidth="2" strokeLinecap="round"/></svg>
+                  <div className="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#059669"/><path d="M8 12l3 3 5-5" stroke="white" strokeWidth="2" strokeLinecap="round"/></svg>
                   </div>
-                  <p className="font-mono text-[11px] uppercase tracking-wide text-fog leading-relaxed">Tài khoản sẽ được tạo với vai trò <span className="text-iris-gleam">Người dùng</span>. Dữ liệu được mã hóa và bảo mật tuyệt đối.</p>
+                  <p className="font-mono text-[11px] uppercase tracking-wide text-slate-400 leading-relaxed">Tài khoản sẽ được tạo với vai trò <span className="text-emerald-600">Người dùng</span>. Dữ liệu được mã hóa và bảo mật tuyệt đối.</p>
                 </div>
               </div>
 
-              <label className={`flex items-start gap-2 cursor-pointer ${errors.agree ? 'text-orchid-bloom' : 'text-ash'}`}>
-                <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-0.5 w-4 h-4 accent-iris-gleam" />
-                <span className="text-sm">Tôi đồng ý với <button type="button" className="font-medium text-iris-gleam">Điều khoản dịch vụ</button> và <button type="button" className="font-medium text-iris-gleam">Chính sách bảo mật</button></span>
+              <label className={`flex items-start gap-2 cursor-pointer ${errors.agree ? 'text-red-500' : 'text-slate-500'}`}>
+                <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-0.5 w-4 h-4 accent-emerald-600" />
+                <span className="text-sm">Tôi đồng ý với <button type="button" className="font-medium text-emerald-600">Điều khoản dịch vụ</button> và <button type="button" className="font-medium text-emerald-600">Chính sách bảo mật</button></span>
               </label>
-              {errors.agree && <p className="text-orchid-bloom text-xs -mt-2">{errors.agree}</p>}
+              {errors.agree && <p className="text-red-500 text-xs -mt-2">{errors.agree}</p>}
 
               <button type="submit" disabled={loading}
-                className="w-full py-2.5 rounded-buttons bg-pure text-void font-semibold text-sm transition-fast hover:opacity-90 disabled:opacity-60">
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold text-sm transition-fast hover:bg-emerald-700 disabled:opacity-60">
                 {loading ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}
               </button>
             </form>
           )}
         </div>
 
-        <p className="text-center text-sm text-ash mt-4">
+        <p className="text-center text-sm text-slate-500 mt-4">
           Đã có tài khoản?{' '}
-          <button onClick={() => router.push('/login')} className="font-semibold text-iris-gleam">Đăng nhập</button>
+          <button onClick={() => router.push('/login')} className="font-semibold text-emerald-600">Đăng nhập</button>
         </p>
       </div>
     </div>

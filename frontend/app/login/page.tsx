@@ -34,22 +34,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex bg-obsidian">
+    <div className="min-h-screen flex bg-slate-50">
       {/* Left panel */}
-      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 bg-abyss border-r border-white/10">
+      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 text-white" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-iris-gleam flex items-center justify-center">
+          <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </div>
-          <span className="font-display text-xl text-pure">FinMate</span>
+          <span className="text-xl font-bold" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
         </div>
         <div>
           <div className="mb-8">
-            <div className="w-16 h-1 bg-iris-gleam/50 mb-8 rounded-full" />
-            <h1 className="font-display font-normal text-4xl text-cloud leading-tight mb-4">
+            <div className="w-16 h-1 bg-white/40 mb-8 rounded-full" />
+            <h1 className="font-normal text-4xl leading-tight mb-4">
               Quản lý tài chính<br />thông minh hơn.
             </h1>
-            <p className="text-ash text-lg leading-relaxed">
+            <p className="text-white/80 text-lg leading-relaxed">
               FinMate sử dụng AI để phân tích chi tiêu, đề xuất ngân sách và giúp bạn đạt mục tiêu tiết kiệm.
             </p>
           </div>
@@ -60,40 +60,40 @@ export default function LoginPage() {
               { icon: '🎯', label: 'Mục tiêu tiết kiệm', desc: 'Theo dõi tiến độ dễ dàng' },
               { icon: '🔒', label: 'Bảo mật cao', desc: 'Mã hóa dữ liệu tuyệt đối' },
             ].map(item => (
-              <div key={item.label} className="bg-white/5 rounded-cards p-4 border border-white/10">
+              <div key={item.label} className="bg-white/10 rounded-2xl p-4 border border-white/20">
                 <div className="text-2xl mb-2">{item.icon}</div>
-                <div className="text-cloud font-semibold text-sm">{item.label}</div>
-                <div className="text-fog text-xs mt-1">{item.desc}</div>
+                <div className="font-semibold text-sm">{item.label}</div>
+                <div className="text-white/70 text-xs mt-1">{item.desc}</div>
               </div>
             ))}
           </div>
         </div>
-        <p className="font-mono text-[10px] uppercase tracking-wider text-fog">© 2025 FinMate. Bảo lưu mọi quyền.</p>
+        <p className="font-mono text-[10px] uppercase tracking-wider text-white/60">© 2025 FinMate. Bảo lưu mọi quyền.</p>
       </div>
 
       {/* Right panel */}
       <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-2 mb-8">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-iris-gleam">
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-600">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </div>
-            <span className="font-display text-lg text-pure">FinMate</span>
+            <span className="text-lg font-bold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
           </div>
 
-          <div className="bg-graphite rounded-cards p-8 border border-white/10">
+          <div className="bg-white rounded-2xl p-8 border border-slate-100 shadow-sm">
             <div className="mb-8">
-              <h2 className="font-display font-normal text-2xl text-cloud mb-1">Đăng nhập</h2>
-              <p className="text-ash text-sm">Trợ lý tài chính cá nhân thông minh</p>
+              <h2 className="font-normal text-2xl text-slate-900 mb-1">Đăng nhập</h2>
+              <p className="text-slate-500 text-sm">Trợ lý tài chính cá nhân thông minh</p>
             </div>
 
             {/* Demo accounts */}
-            <div className="mb-6 p-4 rounded-cards border border-white/10 bg-white/5">
-              <p className="font-mono text-[10px] font-medium text-iris-gleam mb-3 uppercase tracking-wider">Tài khoản thử nghiệm</p>
+            <div className="mb-6 p-4 rounded-2xl border border-slate-100 bg-slate-50">
+              <p className="font-mono text-[10px] font-medium text-emerald-600 mb-3 uppercase tracking-wider">Tài khoản thử nghiệm</p>
               <div className="flex gap-2 flex-wrap">
                 {demoAccounts.map(acc => (
                   <button key={acc.email} type="button" onClick={() => { setEmail(acc.email); setPassword(acc.password); }}
-                    className="text-xs px-3 py-1.5 rounded-buttons border border-white/15 bg-transparent text-ash font-medium hover:text-cloud hover:bg-white/10 transition-fast">
+                    className="text-xs px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 font-medium hover:text-slate-900 hover:bg-slate-100 transition-fast">
                     {acc.label}: {acc.email}
                   </button>
                 ))}
@@ -102,36 +102,36 @@ export default function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-ash mb-1.5">Email</label>
+                <label className="block text-sm font-medium text-slate-500 mb-1.5">Email</label>
                 <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-pure text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam focus:border-transparent transition-fast placeholder:text-fog"
+                  className="w-full px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast placeholder:text-slate-400"
                   placeholder="ten@email.com" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-ash mb-1.5">Mật khẩu</label>
+                <label className="block text-sm font-medium text-slate-500 mb-1.5">Mật khẩu</label>
                 <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-pure text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam focus:border-transparent transition-fast placeholder:text-fog"
+                  className="w-full px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast placeholder:text-slate-400"
                   placeholder="••••••••" />
               </div>
 
               <div className="flex items-center justify-between">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}
-                    className="w-4 h-4 rounded border-white/20 accent-iris-gleam" />
-                  <span className="text-sm text-ash">Ghi nhớ đăng nhập</span>
+                    className="w-4 h-4 rounded border-slate-300 accent-emerald-600" />
+                  <span className="text-sm text-slate-500">Ghi nhớ đăng nhập</span>
                 </label>
-                <button type="button" className="text-sm font-medium text-iris-gleam">Quên mật khẩu?</button>
+                <button type="button" className="text-sm font-medium text-emerald-600">Quên mật khẩu?</button>
               </div>
 
               {error && (
-                <div className="px-4 py-3 rounded-inputs bg-orchid-bloom/10 border border-orchid-bloom/30 text-orchid-bloom text-sm flex items-center gap-2">
+                <div className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm flex items-center gap-2">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2"/><path d="M12 8v4M12 16h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
                   {error}
                 </div>
               )}
 
               <button type="submit" disabled={loading}
-                className="w-full py-2.5 rounded-buttons bg-pure text-void font-semibold text-sm transition-fast hover:opacity-90 disabled:opacity-60">
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold text-sm transition-fast hover:bg-emerald-700 disabled:opacity-60">
                 {loading ? (
                   <span className="flex items-center justify-center gap-2">
                     <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25"/><path d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z" fill="currentColor" className="opacity-75"/></svg>
@@ -142,9 +142,9 @@ export default function LoginPage() {
             </form>
           </div>
 
-          <p className="text-center text-sm text-ash mt-6">
+          <p className="text-center text-sm text-slate-500 mt-6">
             Chưa có tài khoản?{' '}
-            <button onClick={() => router.push('/register')} className="font-semibold text-iris-gleam">Đăng ký</button>
+            <button onClick={() => router.push('/register')} className="font-semibold text-emerald-600">Đăng ký</button>
           </p>
         </div>
       </div>

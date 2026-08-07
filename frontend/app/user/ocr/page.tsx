@@ -1,118 +1,246 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan } from '@/lib/api';
+
+const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
+const formatAmountInput = (n: number) => (n ? n.toLocaleString('vi-VN') : '');
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+type Stage = 'upload' | 'scanning' | 'review' | 'confirming' | 'done';
+
+interface ReviewForm {
+  description: string;
+  tx_date: string;
+  amount: string;
+  category_id: number | null;
+}
 
 export default function Ocr() {
   const router = useRouter();
-  const [stage, setStage] = useState<'upload' | 'preview' | 'confirm'>('upload');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [stage, setStage] = useState<Stage>('upload');
   const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState('');
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fileMeta, setFileMeta] = useState<{ name: string; sizeMb: string } | null>(null);
+  const [scanResult, setScanResult] = useState<OcrScanResult | null>(null);
+  const [form, setForm] = useState<ReviewForm>({ description: '', tx_date: todayIso(), amount: '', category_id: null });
+  const [saved, setSaved] = useState<{ description: string; amount: string } | null>(null);
 
-  const mockExtracted = {
-    merchant: 'Bún Bò Huế Mẹ Tươi',
-    date: '01/08/2025',
-    amount: '95.000đ',
-    cat: 'Ăn uống',
-    confidence: 94,
+  useEffect(() => {
+    listCategories('chi').then(setCategories).catch(() => {});
+  }, []);
+
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+
+  const reset = () => {
+    setStage('upload');
+    setError('');
+    setScanResult(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setFileMeta(null);
+  };
+
+  const handleFile = async (file: File) => {
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      setError('Vui lòng chọn ảnh định dạng JPG, PNG hoặc WEBP.');
+      return;
+    }
+    setError('');
+    setPreviewUrl(URL.createObjectURL(file));
+    setFileMeta({ name: file.name, sizeMb: (file.size / (1024 * 1024)).toFixed(1) });
+    setStage('scanning');
+    try {
+      const result = await previewOcrScan(file);
+      setScanResult(result);
+      setForm({
+        description: result.description || '',
+        tx_date: result.tx_date || todayIso(),
+        amount: result.amount ? formatAmountInput(result.amount) : '',
+        category_id: result.suggested_category_id,
+      });
+      setStage('review');
+    } catch {
+      setError('Không thể nhận dạng hóa đơn. Vui lòng thử lại hoặc nhập tay.');
+      setStage('upload');
+    }
+  };
+
+  const handleConfirm = async () => {
+    const amount = parseAmount(form.amount);
+    if (!form.description.trim() || !amount) {
+      setError('Vui lòng nhập đầy đủ tên giao dịch và số tiền hợp lệ.');
+      return;
+    }
+    setError('');
+    setStage('confirming');
+    try {
+      const tx = await confirmOcrScan({
+        tx_date: form.tx_date,
+        description: form.description,
+        type: 'chi',
+        amount,
+        category_id: form.category_id,
+      });
+      setSaved({ description: tx.description, amount: Math.abs(tx.amount).toLocaleString('vi-VN') + 'đ' });
+      setStage('done');
+    } catch {
+      setError('Không thể lưu giao dịch. Vui lòng thử lại.');
+      setStage('review');
+    }
   };
 
   return (
     <div className="p-6 space-y-5">
       <div className="flex items-center gap-2 mb-1">
-        <h2 className="text-xl font-display text-cloud">OCR Hóa đơn</h2>
-        <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-pillbuttons bg-iris-gleam/15 text-iris-gleam">Nâng cao</span>
+        <h2 className="text-xl font-semibold text-slate-900">OCR Hóa đơn</h2>
+        <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">Nâng cao</span>
       </div>
-      <p className="text-sm text-ash -mt-3">Chụp hoặc tải lên hóa đơn để tự động nhận dạng giao dịch</p>
+      <p className="text-sm text-slate-500 -mt-3">Chụp hoặc tải lên hóa đơn để FinMate AI tự động nhận dạng giao dịch</p>
 
-      <div className="bg-warning/10 border border-warning/30 rounded-cards p-4 flex items-start gap-2">
-        <span className="text-warning flex-shrink-0">ℹ️</span>
-        <p className="text-sm text-ash">
-          <strong className="text-cloud">FinMate sẽ không tự động lưu giao dịch cho đến khi bạn xác nhận.</strong> Bạn có thể chỉnh sửa thông tin trước khi lưu.
+      <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-2">
+        <span className="text-amber-500 flex-shrink-0">ℹ️</span>
+        <p className="text-sm text-slate-500">
+          <strong className="text-slate-900">FinMate sẽ không tự động lưu giao dịch cho đến khi bạn xác nhận.</strong> Bạn có thể chỉnh sửa thông tin trước khi lưu.
         </p>
       </div>
+
+      {error && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
+      )}
 
       {stage === 'upload' && (
         <div
           onDragOver={e => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
-          onDrop={e => { e.preventDefault(); setDragging(false); setStage('preview'); }}
-          className={`border-2 border-dashed rounded-cards p-12 text-center transition-fast cursor-pointer ${dragging ? 'border-iris-gleam bg-iris-gleam/10' : 'border-white/15 bg-obsidian hover:border-iris-gleam/50 hover:bg-graphite/40'}`}
-          onClick={() => setStage('preview')}>
+          onDrop={e => {
+            e.preventDefault();
+            setDragging(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) handleFile(file);
+          }}
+          className={`border-2 border-dashed rounded-2xl p-12 text-center transition-fast cursor-pointer ${dragging ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-slate-100'}`}
+          onClick={() => fileInputRef.current?.click()}>
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
+            onChange={e => { const file = e.target.files?.[0]; if (file) handleFile(file); e.target.value = ''; }} />
           <div className="text-5xl mb-4 opacity-80">📸</div>
-          <p className="font-semibold text-cloud mb-1">Kéo & thả hóa đơn vào đây</p>
-          <p className="text-sm text-ash mb-4">hoặc nhấn để chọn file (JPG, PNG, PDF)</p>
-          <button className="px-5 py-2 rounded-buttons text-sm font-semibold bg-pure text-void hover:opacity-90 transition-fast">
+          <p className="font-semibold text-slate-900 mb-1">Kéo & thả hóa đơn vào đây</p>
+          <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file (JPG, PNG, WEBP)</p>
+          <button className="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-fast">
             Chọn file
           </button>
         </div>
       )}
 
-      {stage === 'preview' && (
+      {(stage === 'scanning' || stage === 'review' || stage === 'confirming') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Receipt preview */}
-          <div className="bg-graphite rounded-cards border border-white/10 p-5">
-            <h3 className="font-display text-cloud mb-3">Xem trước hóa đơn</h3>
-            <div className="bg-obsidian rounded-cards border border-white/10 p-6 text-center min-h-60 flex flex-col items-center justify-center">
-              <span className="text-6xl mb-3 opacity-80">🧾</span>
-              <p className="text-sm text-ash">hóa_đơn_bun_bo.jpg</p>
-              <p className="text-xs text-fog mt-1">2.3 MB</p>
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+            <h3 className="font-semibold text-slate-900 mb-3">Xem trước hóa đơn</h3>
+            <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 text-center min-h-60 flex flex-col items-center justify-center overflow-hidden">
+              {previewUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={previewUrl} alt="Hóa đơn đã tải lên" className="max-h-56 max-w-full object-contain rounded-lg" />
+              ) : (
+                <span className="text-6xl mb-3 opacity-80">🧾</span>
+              )}
+              {fileMeta && (
+                <>
+                  <p className="text-sm text-slate-500 mt-3">{fileMeta.name}</p>
+                  <p className="text-xs text-slate-400 mt-1">{fileMeta.sizeMb} MB</p>
+                </>
+              )}
             </div>
             <div className="mt-4 flex items-center gap-2">
-              <div className="w-full bg-white/10 rounded-full h-1.5 overflow-hidden">
-                <div className="h-1.5 rounded-full bg-success transition-all" style={{ width: '100%' }} />
+              <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                <div className={`h-1.5 rounded-full transition-all ${stage === 'scanning' ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-500'}`} style={{ width: stage === 'scanning' ? '60%' : '100%' }} />
               </div>
-              <span className="text-xs text-success font-semibold flex-shrink-0">Hoàn tất</span>
+              <span className="text-xs text-emerald-600 font-semibold flex-shrink-0">
+                {stage === 'scanning' ? 'Đang nhận dạng...' : 'Hoàn tất'}
+              </span>
             </div>
           </div>
 
           {/* Extracted data */}
-          <div className="bg-graphite rounded-cards border border-white/10 p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
             <div className="flex items-center gap-2 mb-4">
-              <h3 className="font-display text-cloud">Thông tin nhận dạng</h3>
-              <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-pillbuttons bg-success/15 text-success">AI: {mockExtracted.confidence}%</span>
-            </div>
-            <div className="space-y-3">
-              {[
-                { label: 'Cửa hàng / Merchant', value: mockExtracted.merchant, key: 'merchant' },
-                { label: 'Ngày giao dịch', value: mockExtracted.date, key: 'date' },
-                { label: 'Tổng tiền', value: mockExtracted.amount, key: 'amount' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label className="block text-xs font-medium text-ash mb-1">{f.label}</label>
-                  <input type="text" defaultValue={f.value}
-                    className="w-full px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam" />
-                </div>
-              ))}
-              <div>
-                <label className="block text-xs font-medium text-ash mb-1">Danh mục (AI đề xuất)</label>
-                <div className="flex gap-2">
-                  <select defaultValue={mockExtracted.cat}
-                    className="flex-1 px-3 py-2.5 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam">
-                    {['Ăn uống', 'Di chuyển', 'Mua sắm', 'Hóa đơn', 'Giải trí', 'Khác'].map(c => <option key={c}>{c}</option>)}
-                  </select>
-                  <div className="px-3 py-2 rounded-inputs bg-iris-gleam/10 border border-iris-gleam/30 text-xs text-iris-gleam font-semibold flex items-center">🤖 {mockExtracted.confidence}%</div>
-                </div>
-              </div>
+              <h3 className="font-semibold text-slate-900">Thông tin nhận dạng</h3>
+              {scanResult && (
+                <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">
+                  AI: {Math.round(scanResult.confidence * 100)}%
+                </span>
+              )}
             </div>
 
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setStage('upload')} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Hủy</button>
-              <button onClick={() => setStage('confirm')} className="flex-1 py-2.5 rounded-buttons bg-pure text-void text-sm font-semibold transition-fast hover:opacity-90">Xác nhận lưu</button>
-            </div>
+            {stage === 'scanning' ? (
+              <div className="py-16 text-center text-slate-400 text-sm">
+                <div className="w-8 h-8 mx-auto mb-3 rounded-full border-2 border-emerald-200 border-t-emerald-500 animate-spin" />
+                FinMate AI đang đọc hóa đơn...
+              </div>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Cửa hàng / Merchant</label>
+                    <input type="text" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Ngày giao dịch</label>
+                    <input type="date" value={form.tx_date} onChange={e => setForm(f => ({ ...f, tx_date: e.target.value }))}
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Tổng tiền (VND)</label>
+                    <input type="text" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} placeholder="VD: 95.000"
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Danh mục (AI đề xuất)</label>
+                    <div className="flex gap-2">
+                      <select value={form.category_id ?? ''} onChange={e => setForm(f => ({ ...f, category_id: e.target.value ? Number(e.target.value) : null }))}
+                        className="flex-1 px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
+                        <option value="">Chưa chọn danh mục</option>
+                        {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                      </select>
+                      {scanResult?.suggested_category_name && (
+                        <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-xs text-emerald-600 font-semibold flex items-center whitespace-nowrap">
+                          🤖 {Math.round(scanResult.confidence * 100)}%
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-3 mt-5">
+                  <button onClick={reset} disabled={stage === 'confirming'}
+                    className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast disabled:opacity-60">Hủy</button>
+                  <button onClick={handleConfirm} disabled={stage === 'confirming'}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold transition-fast hover:bg-emerald-700 disabled:opacity-60">
+                    {stage === 'confirming' ? 'Đang lưu...' : 'Xác nhận lưu'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {stage === 'confirm' && (
-        <div className="bg-graphite rounded-cards border border-white/10 p-8 text-center max-w-sm mx-auto">
-          <div className="w-16 h-16 rounded-full bg-success/15 flex items-center justify-center mx-auto mb-4">
+      {stage === 'done' && saved && (
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 text-center max-w-sm mx-auto">
+          <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="var(--color-success)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </div>
-          <h3 className="font-display text-xl text-cloud mb-2">Đã lưu giao dịch!</h3>
-          <p className="text-sm text-ash mb-5">Hóa đơn <strong className="text-cloud">95.000đ</strong> tại <strong className="text-cloud">Bún Bò Huế Mẹ Tươi</strong> đã được thêm vào danh sách giao dịch.</p>
+          <h3 className="font-semibold text-xl text-slate-900 mb-2">Đã lưu giao dịch!</h3>
+          <p className="text-sm text-slate-500 mb-5">Hóa đơn <strong className="text-slate-900">{saved.amount}</strong> tại <strong className="text-slate-900">{saved.description}</strong> đã được thêm vào danh sách giao dịch.</p>
           <div className="flex gap-3 justify-center">
-            <button onClick={() => setStage('upload')} className="px-5 py-2 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-steel transition-fast">Scan tiếp</button>
-            <button onClick={() => router.push('/user/transactions')} className="px-5 py-2 rounded-buttons bg-pure text-void text-sm font-semibold hover:opacity-90 transition-fast">Xem giao dịch</button>
+            <button onClick={reset} className="px-5 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Scan tiếp</button>
+            <button onClick={() => router.push('/user/transactions')} className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">Xem giao dịch</button>
           </div>
         </div>
       )}

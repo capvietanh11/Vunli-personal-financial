@@ -1,0 +1,130 @@
+import pytest
+from sqlalchemy import select
+
+from src.db.models import Transaction, TxSource
+
+
+def _image_file(content: bytes = b"\xff\xd8\xff\xe0fakejpegbytes", filename: str = "receipt.jpg", content_type: str = "image/jpeg"):
+    return {"file": (filename, content, content_type)}
+
+
+@pytest.mark.asyncio
+async def test_preview_rejects_non_image_file(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/ocr/preview",
+        files=_image_file(b"not an image", filename="notes.txt", content_type="text/plain"),
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_preview_rejects_empty_file(client_with_db):
+    client, _ = client_with_db
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file(b""))
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_preview_returns_extraction_with_matched_category(client_with_db, monkeypatch):
+    client, _ = client_with_db
+    from src.api import ocr as ocr_module
+    from src.services.ocr import ReceiptExtraction
+
+    async def _fake_scan(image_bytes, mime_type, categories):
+        return ReceiptExtraction(
+            merchant="Bún Bò Huế Mẹ Tươi",
+            tx_date="2025-08-01",
+            amount=95000,
+            category_id=1,
+            confidence=0.94,
+        )
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 200
+    body = r.json()
+    assert body["description"] == "Bún Bò Huế Mẹ Tươi"
+    assert body["tx_date"] == "2025-08-01"
+    assert body["amount"] == 95000
+    assert body["type"] == "chi"
+    assert body["suggested_category_id"] == 1
+    assert body["suggested_category_name"] == "Ăn uống"
+    assert body["confidence"] == 0.94
+
+
+@pytest.mark.asyncio
+async def test_preview_drops_category_id_not_in_db(client_with_db, monkeypatch):
+    client, _ = client_with_db
+    from src.api import ocr as ocr_module
+    from src.services.ocr import ReceiptExtraction
+
+    async def _fake_scan(image_bytes, mime_type, categories):
+        return ReceiptExtraction(merchant="Unknown Shop", tx_date=None, amount=None, category_id=999, confidence=0.2)
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 200
+    body = r.json()
+    assert body["suggested_category_id"] is None
+    assert body["suggested_category_name"] is None
+
+
+@pytest.mark.asyncio
+async def test_preview_returns_502_when_extraction_fails(client_with_db, monkeypatch):
+    client, _ = client_with_db
+    from src.api import ocr as ocr_module
+
+    async def _fail(image_bytes, mime_type, categories):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fail)
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_confirm_creates_expense_transaction_with_ocr_source(client_with_db):
+    client, session_factory = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/ocr/confirm",
+        json={"tx_date": "2025-08-01", "description": "Bún Bò Huế", "type": "chi", "amount": 95000, "category_id": 1},
+    )
+    assert r.status_code == 201
+    body = r.json()
+    assert body["amount"] == -95000
+    assert body["source"] == "ocr"
+
+    async with session_factory() as session:
+        rows = (await session.execute(select(Transaction).where(Transaction.source == TxSource.ocr))).scalars().all()
+        assert len(rows) == 1
+        assert rows[0].amount == -95000
+
+
+@pytest.mark.asyncio
+async def test_confirm_triggers_budget_notification(client_with_db):
+    client, _ = client_with_db
+    await client.post("/api/v1/budgets", json={"category_id": 1, "period": "2025-08", "limit_amount": 50000})
+
+    r = await client.post(
+        "/api/v1/transactions/ocr/confirm",
+        json={"tx_date": "2025-08-01", "description": "Bún Bò Huế", "type": "chi", "amount": 95000, "category_id": 1},
+    )
+    assert r.status_code == 201
+
+    r = await client.get("/api/v1/notifications")
+    assert len(r.json()) == 1
+    assert r.json()[0]["type"] == "budget_exceeded"
+
+
+@pytest.mark.asyncio
+async def test_confirm_rejects_zero_amount(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/ocr/confirm",
+        json={"tx_date": "2025-08-01", "description": "Test", "type": "chi", "amount": 0},
+    )
+    assert r.status_code == 422

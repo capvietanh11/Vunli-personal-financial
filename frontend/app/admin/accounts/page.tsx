@@ -11,22 +11,22 @@ const formatDate = (iso: string) => {
 
 function ConfirmModal({ action, name, onClose, onConfirm }: { action: 'lock' | 'unlock'; name: string; onClose: () => void; onConfirm: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-graphite rounded-cards w-full max-w-sm border border-white/10 p-6 text-center">
-        <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-4 ${action === 'lock' ? 'bg-orchid-bloom/15' : 'bg-success/15'}`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+      <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6 text-center">
+        <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-4 ${action === 'lock' ? 'bg-red-50' : 'bg-emerald-50'}`}>
           <span className="text-2xl">{action === 'lock' ? '🔒' : '🔓'}</span>
         </div>
-        <h3 className="font-display text-lg text-cloud mb-2">
+        <h3 className="font-semibold text-lg text-slate-900 mb-2">
           {action === 'lock' ? 'Khóa tài khoản?' : 'Mở khóa tài khoản?'}
         </h3>
-        <p className="text-sm text-ash mb-5">
+        <p className="text-sm text-slate-500 mb-5">
           {action === 'lock'
             ? `Tài khoản "${name}" sẽ bị khóa và không thể đăng nhập.`
             : `Tài khoản "${name}" sẽ được mở khóa.`}
         </p>
         <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-buttons border border-white/15 text-sm font-semibold text-ash hover:bg-white/5 transition-fast">Hủy</button>
-          <button onClick={onConfirm} className={`flex-1 py-2.5 rounded-buttons text-sm font-semibold transition-fast ${action === 'lock' ? 'bg-orchid-bloom text-void hover:opacity-90' : 'bg-success text-void hover:opacity-90'}`}>
+          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Hủy</button>
+          <button onClick={onConfirm} className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-fast ${action === 'lock' ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}>
             {action === 'lock' ? 'Khóa' : 'Mở khóa'}
           </button>
         </div>
@@ -78,65 +78,65 @@ export default function Accounts() {
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-xl font-display text-cloud">Quản lý tài khoản</h2>
-          <p className="text-sm text-ash mt-0.5">{filtered.length} tài khoản</p>
+          <h2 className="text-xl font-semibold text-slate-900">Quản lý tài khoản</h2>
+          <p className="text-sm text-slate-500 mt-0.5">{filtered.length} tài khoản</p>
         </div>
       </div>
 
       {error && (
-        <div className="px-4 py-3 rounded-cards bg-danger/10 border border-danger/20 text-danger text-sm">{error}</div>
+        <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
 
       <div className="flex gap-3 flex-wrap">
         <input type="text" placeholder="Tìm tên hoặc email..." value={search} onChange={e => setSearch(e.target.value)}
-          className="flex-1 min-w-48 px-4 py-2 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm placeholder:text-fog focus:outline-none focus:ring-2 focus:ring-iris-gleam/50" />
+          className="flex-1 min-w-48 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
-          className="px-3 py-2 rounded-inputs border border-white/15 bg-obsidian text-cloud text-sm focus:outline-none focus:ring-2 focus:ring-iris-gleam/50">
+          className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
           <option value="">Tất cả trạng thái</option>
           <option value="active">Hoạt động</option>
           <option value="locked">Đã khóa</option>
         </select>
       </div>
 
-      <div className="bg-graphite rounded-cards border border-white/10 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden">
         {loading ? (
-          <div className="py-16 text-center text-fog text-sm">Đang tải tài khoản...</div>
+          <div className="py-16 text-center text-slate-400 text-sm">Đang tải tài khoản...</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-white/10 bg-abyss/50">
+                <tr className="border-b border-slate-100 bg-slate-50">
                   {['Họ tên', 'Email', 'Vai trò', 'Trạng thái', 'Ngày đăng ký', 'Thao tác'].map(h => (
-                    <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-fog">{h}</th>
+                    <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-slate-400">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {filtered.map(acc => (
-                  <tr key={acc.id} className="border-b border-white/5 hover:bg-white/5 transition-fast">
+                  <tr key={acc.id} className="border-b border-slate-100 hover:bg-slate-50 transition-fast">
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2.5">
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-void text-xs font-bold flex-shrink-0 ${acc.role === 'admin' ? 'bg-orchid-bloom' : 'bg-iris-gleam'}`}>
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0 ${acc.role === 'admin' ? 'bg-red-500' : 'bg-emerald-600'}`}>
                           {acc.full_name[0]}
                         </div>
-                        <span className="font-medium text-cloud">{acc.full_name}</span>
+                        <span className="font-medium text-slate-900">{acc.full_name}</span>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-ash text-xs font-mono">{acc.email}</td>
+                    <td className="py-3.5 px-4 text-slate-500 text-xs font-mono">{acc.email}</td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${acc.role === 'admin' ? 'bg-orchid-bloom/15 text-orchid-bloom' : 'bg-periwinkle/15 text-periwinkle'}`}>{acc.role === 'admin' ? 'Admin' : 'User'}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${acc.role === 'admin' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-600'}`}>{acc.role === 'admin' ? 'Admin' : 'User'}</span>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-pillbuttons font-mono uppercase tracking-wide ${acc.status === 'active' ? 'bg-success/15 text-success' : 'bg-white/10 text-fog'}`}>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${acc.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                         {acc.status === 'active' ? '● Hoạt động' : '○ Đã khóa'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-xs text-fog">{formatDate(acc.created_at)}</td>
+                    <td className="py-3.5 px-4 text-xs text-slate-400">{formatDate(acc.created_at)}</td>
                     <td className="py-3.5 px-4">
                       {acc.role !== 'admin' && (
                         <button
                           onClick={() => setModal({ id: acc.id, action: acc.status === 'active' ? 'lock' : 'unlock', name: acc.full_name })}
-                          className={`text-xs px-3 py-1.5 rounded-buttons font-medium transition-fast ${acc.status === 'active' ? 'bg-orchid-bloom/15 text-orchid-bloom hover:bg-orchid-bloom/25' : 'bg-success/15 text-success hover:bg-success/25'}`}>
+                          className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-fast ${acc.status === 'active' ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
                           {acc.status === 'active' ? '🔒 Khóa' : '🔓 Mở khóa'}
                         </button>
                       )}
