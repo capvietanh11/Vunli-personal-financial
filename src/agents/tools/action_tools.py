@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 from langchain_core.tools import BaseTool, tool
 from sqlalchemy import select
@@ -76,4 +77,59 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì thay đổi."
         )
 
-    return [propose_budget_update]
+    @tool
+    async def propose_create_goal(name: str, target_amount: int, deadline: str = "", icon: str = "🎯") -> str:
+        """Đề xuất tạo một mục tiêu tiết kiệm mới cho người dùng.
+
+        KHÔNG tạo mục tiêu ngay — chỉ tạo một đề xuất đang chờ người dùng phê duyệt
+        trong giao diện chat. Luôn nói rõ với người dùng rằng đây là đề xuất chờ duyệt,
+        không phải mục tiêu đã được tạo.
+
+        Args:
+            name: Tên mục tiêu tiết kiệm (ví dụ: "Mua xe máy").
+            target_amount: Số tiền mục tiêu cần đạt được (VND nguyên, dương).
+            deadline: Hạn hoàn thành, định dạng "YYYY-MM-DD". Để trống nếu không có hạn.
+            icon: Emoji đại diện cho mục tiêu (mặc định "🎯").
+        """
+        if target_amount <= 0:
+            return "Số tiền mục tiêu phải lớn hơn 0. Không thể tạo đề xuất."
+
+        parsed_deadline: date | None = None
+        if deadline:
+            try:
+                parsed_deadline = date.fromisoformat(deadline)
+            except ValueError:
+                return f"Định dạng ngày '{deadline}' không hợp lệ. Vui lòng dùng định dạng YYYY-MM-DD."
+
+        deadline_display = parsed_deadline.isoformat() if parsed_deadline else "không có hạn"
+
+        async with AsyncSessionLocal() as session:
+            proposal = AuditLog(
+                user_id=user_id,
+                action="Tạo mục tiêu tiết kiệm",
+                old_value=None,
+                new_value=f"{name}: {target_amount:,}đ, hạn {deadline_display}",
+                source=ActionSource.ai_agent,
+                approval=ApprovalStatus.pending,
+                result="pending",
+                action_payload=json.dumps(
+                    {
+                        "type": "create_goal",
+                        "name": name,
+                        "target_amount": target_amount,
+                        "deadline": parsed_deadline.isoformat() if parsed_deadline else None,
+                        "icon": icon,
+                    }
+                ),
+            )
+            session.add(proposal)
+            await session.commit()
+            await session.refresh(proposal)
+
+        return (
+            f"Đã tạo đề xuất #{proposal.id}: tạo mục tiêu tiết kiệm '{name}' với số tiền mục tiêu "
+            f"{target_amount:,}đ, hạn {deadline_display}. Đề xuất đang chờ bạn phê duyệt trong khung chat — "
+            "chưa có gì được tạo."
+        )
+
+    return [propose_budget_update, propose_create_goal]

@@ -1,11 +1,12 @@
 import json
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, Role, User
+from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, Goal, Role, User
 from src.models.schemas import ProposalOut
 from src.services.auth import get_current_user
 
@@ -31,7 +32,8 @@ async def _to_proposal_out(db: AsyncSession, proposal: AuditLog) -> ProposalOut:
     category_name = None
     if proposal.action_payload:
         payload = json.loads(proposal.action_payload)
-        category = await db.get(Category, payload.get("category_id"))
+        category_id = payload.get("category_id")
+        category = await db.get(Category, category_id) if category_id is not None else None
         category_name = category.name if category else None
 
     return ProposalOut(
@@ -65,28 +67,38 @@ async def approve_proposal(
     proposal = await _get_pending_proposal(db, proposal_id, user)
     payload = json.loads(proposal.action_payload)
 
-    if payload["type"] != "update_budget":
-        raise HTTPException(status_code=400, detail=f"Unknown proposal type: {payload['type']}")
-
-    # Look up (or create) the target budget row and apply the proposed limit.
-    existing = await db.scalar(
-        select(Budget).where(
-            Budget.user_id == proposal.user_id,
-            Budget.category_id == payload["category_id"],
-            Budget.period == payload["period"],
-        )
-    )
-    if existing is not None:
-        existing.limit_amount = payload["new_limit_amount"]
-    else:
-        db.add(
-            Budget(
-                user_id=proposal.user_id,
-                category_id=payload["category_id"],
-                period=payload["period"],
-                limit_amount=payload["new_limit_amount"],
+    if payload["type"] == "update_budget":
+        # Look up (or create) the target budget row and apply the proposed limit.
+        existing = await db.scalar(
+            select(Budget).where(
+                Budget.user_id == proposal.user_id,
+                Budget.category_id == payload["category_id"],
+                Budget.period == payload["period"],
             )
         )
+        if existing is not None:
+            existing.limit_amount = payload["new_limit_amount"]
+        else:
+            db.add(
+                Budget(
+                    user_id=proposal.user_id,
+                    category_id=payload["category_id"],
+                    period=payload["period"],
+                    limit_amount=payload["new_limit_amount"],
+                )
+            )
+    elif payload["type"] == "create_goal":
+        db.add(
+            Goal(
+                user_id=proposal.user_id,
+                name=payload["name"],
+                icon=payload.get("icon") or "🎯",
+                target_amount=payload["target_amount"],
+                deadline=date.fromisoformat(payload["deadline"]) if payload.get("deadline") else None,
+            )
+        )
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown proposal type: {payload['type']}")
 
     proposal.approval = ApprovalStatus.approved
     proposal.result = "success"

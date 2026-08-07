@@ -32,7 +32,7 @@ frontend/  Next.js 15 + React 19 + Tailwind v4   → talks to → src/  FastAPI 
 - Tools the agent can actually call:
   - `calculate` — the agent must use this for *any* arithmetic; it's never allowed to compute numbers itself.
   - `get_transactions`, `get_budget_status`, `get_goals` (`src/agents/tools/db_tools.py`) — read the user's real data from the DB.
-  - `propose_budget_update` (`src/agents/tools/action_tools.py`) — the **only** way the agent can request a data change; it never writes directly.
+  - `propose_budget_update`, `propose_create_goal` (`src/agents/tools/action_tools.py`) — the **only** ways the agent can request a data change; it never writes directly.
   - `search_knowledge` (`src/agents/tools/finance_tools.py`) — real RAG over a curated knowledge base, see below.
 
 ### RAG knowledge base (real documents, not scraped/fabricated)
@@ -44,10 +44,10 @@ frontend/  Next.js 15 + React 19 + Tailwind v4   → talks to → src/  FastAPI 
 - Fails soft everywhere: no index built yet, no `GOOGLE_API_KEY`, or any embedding/query error just makes `search_knowledge` return "no matching document found" rather than breaking the chat turn.
 
 ### HITL (Human-in-the-loop) approval flow — real, not mocked
-1. Agent decides a budget should change → calls `propose_budget_update`, which inserts a **pending** row in `audit_logs` (`source=ai_agent`, `approval=pending`) with a JSON `action_payload` describing the exact write.
-2. `/api/v1/chat` scans the tool output for `đề xuất #<id>` and returns those ids as `proposal_ids`.
+1. Agent decides a budget should change, or the user wants a new savings goal → calls `propose_budget_update` or `propose_create_goal`, which inserts a **pending** row in `audit_logs` (`source=ai_agent`, `approval=pending`) with a JSON `action_payload` describing the exact write (`type: "update_budget"` or `type: "create_goal"`).
+2. `/api/v1/chat` scans the tool output for `đề xuất #<id>` and returns those ids as `proposal_ids`; the id is also stamped onto the persisted AI chat message so the "Xem đề xuất" button survives a reload, not just the live response.
 3. Frontend chat page shows a "Xem đề xuất" button → opens a modal that fetches the real proposal (`GET /api/v1/proposals/{id}`).
-4. User clicks Approve/Reject → `POST /api/v1/proposals/{id}/approve` (actually upserts the `Budget` row) or `/reject` (no side effect) — both flip the audit log's `approval`/`result`. Only the proposal's own user (or an admin) may act on it.
+4. User clicks Approve/Reject → `POST /api/v1/proposals/{id}/approve` dispatches on the payload's `type` (upserts the `Budget` row, or inserts a new `Goal` row) or `/reject` (no side effect) — both flip the audit log's `approval`/`result`. Only the proposal's own user (or an admin) may act on it. Verified for real: asked the agent to create a "Mua laptop mới" goal via chat — it proposed rather than wrote directly, picked a contextual 💻 icon on its own, and approving the proposal created the actual `Goal` row.
 
 ### Proactive nudges (write-triggered, not scheduled)
 - `src/services/notifications.py`: right after a transaction write or goal contribution, checks whether it just pushed a budget across 90%/100% or a goal across 50%/100%, and if so inserts a `notifications` row (`budget_warning`/`budget_exceeded`/`goal_milestone`/`goal_completed`).
@@ -164,7 +164,7 @@ Open `http://localhost:3000`, log in with a demo account, and use the app. `fron
 ### Running tests
 
 ```bash
-pytest -q            # backend — 77 tests, isolated in-memory SQLite per test, no real network calls
+pytest -q            # backend — 85 tests, isolated in-memory SQLite per test, no real network calls
 ruff check src tests  # lint
 cd frontend && npm run build   # frontend type-check + build
 ```
