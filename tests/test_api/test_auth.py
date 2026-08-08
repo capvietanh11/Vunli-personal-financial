@@ -123,3 +123,54 @@ async def test_change_password_flow(auth_client):
 
     r = await client.post("/api/v1/auth/login", json={"email": "a@example.com", "password": "newpass123"})
     assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_phone_registration_with_otp(auth_client):
+    client, _ = auth_client
+    requested = await client.post(
+        "/api/v1/auth/phone/request-otp",
+        json={"full_name": "Phone User", "phone": "0901234567"},
+    )
+    assert requested.status_code == 200
+    challenge = requested.json()
+    assert challenge["debug_otp"] is not None
+    assert challenge["destination_hint"].startswith("+849")
+
+    verified = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert verified.status_code == 201
+    assert verified.json()["phone"] == "+84901234567"
+    assert verified.json()["email"] is None
+    assert verified.json()["auth_provider"] == "phone"
+    assert "access_token" in client.cookies
+    assert (await client.get("/api/v1/auth/me")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_phone_registration_rejects_wrong_and_reused_otp(auth_client):
+    client, _ = auth_client
+    requested = await client.post(
+        "/api/v1/auth/phone/request-otp",
+        json={"full_name": "Phone User", "phone": "0912345678"},
+    )
+    challenge = requested.json()
+    wrong_code = "000000" if challenge["debug_otp"] != "000000" else "111111"
+    wrong = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": wrong_code},
+    )
+    assert wrong.status_code == 400
+
+    valid = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert valid.status_code == 201
+    reused = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert reused.status_code == 400

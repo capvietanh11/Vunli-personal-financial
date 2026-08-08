@@ -51,9 +51,35 @@ export type AuthRole = 'user' | 'admin';
 export interface AuthUser {
   id: number;
   full_name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
+  auth_provider: 'password' | 'google' | 'phone';
   role: AuthRole;
+}
+
+export interface OtpChallenge {
+  challenge_id: number;
+  destination_hint: string;
+  expires_in_seconds: number;
+  debug_otp: string | null;
+}
+
+export async function requestGoogleRegistrationOtp(credential: string): Promise<OtpChallenge> {
+  return request('/api/v1/auth/google/request-otp', {
+    method: 'POST', body: JSON.stringify({ credential }),
+  });
+}
+
+export async function requestPhoneRegistrationOtp(fullName: string, phone: string): Promise<OtpChallenge> {
+  return request('/api/v1/auth/phone/request-otp', {
+    method: 'POST', body: JSON.stringify({ full_name: fullName, phone }),
+  });
+}
+
+export async function verifyRegistrationOtp(challengeId: number, code: string): Promise<AuthUser> {
+  return request('/api/v1/auth/otp/verify', {
+    method: 'POST', body: JSON.stringify({ challenge_id: challengeId, code }),
+  });
 }
 
 export async function apiRegister(fullName: string, email: string, password: string): Promise<AuthUser> {
@@ -266,7 +292,7 @@ export type AccountStatus = 'active' | 'locked';
 export interface AdminUser {
   id: number;
   full_name: string;
-  email: string;
+  email: string | null;
   role: Role;
   status: AccountStatus;
   created_at: string;

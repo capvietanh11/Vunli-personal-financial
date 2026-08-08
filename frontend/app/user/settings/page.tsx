@@ -26,7 +26,7 @@ export default function Settings() {
     apiGetMe()
       .then(user => {
         setMe(user);
-        setProfileForm({ full_name: user.full_name, email: user.email, phone: user.phone ?? '' });
+        setProfileForm({ full_name: user.full_name, email: user.email ?? '', phone: user.phone ?? '' });
       })
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
@@ -36,13 +36,13 @@ export default function Settings() {
     setProfileError('');
     setProfileSaved(false);
     if (!profileForm.full_name.trim()) { setProfileError('Vui lòng nhập họ và tên.'); return; }
-    if (!profileForm.email.includes('@')) { setProfileError('Email không hợp lệ.'); return; }
+    if (profileForm.email && !profileForm.email.includes('@')) { setProfileError('Email không hợp lệ.'); return; }
 
     setProfileSaving(true);
     try {
       const updated = await apiUpdateProfile({
         full_name: profileForm.full_name,
-        email: profileForm.email,
+        email: profileForm.email || undefined,
         phone: profileForm.phone || undefined,
       });
       setMe(updated);

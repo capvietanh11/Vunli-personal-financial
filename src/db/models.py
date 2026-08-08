@@ -21,6 +21,17 @@ class AccountStatus(enum.StrEnum):
     locked = "locked"
 
 
+class AuthProvider(enum.StrEnum):
+    password = "password"
+    google = "google"
+    phone = "phone"
+
+
+class OtpChannel(enum.StrEnum):
+    email = "email"
+    sms = "sms"
+
+
 class TxType(enum.StrEnum):
     chi = "chi"
     thu = "thu"
@@ -77,9 +88,13 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(255))
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    phone: Mapped[str | None] = mapped_column(String(30), default=None)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(30), unique=True, index=True, default=None)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    auth_provider: Mapped[AuthProvider] = mapped_column(SqlEnum(AuthProvider), default=AuthProvider.password)
+    provider_user_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    email_verified: Mapped[bool] = mapped_column(default=False)
+    phone_verified: Mapped[bool] = mapped_column(default=False)
     role: Mapped[Role] = mapped_column(SqlEnum(Role), default=Role.user)
     status: Mapped[AccountStatus] = mapped_column(SqlEnum(AccountStatus), default=AccountStatus.active)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -89,6 +104,21 @@ class User(Base):
     goals: Mapped[list[Goal]] = relationship(back_populates="user", cascade="all, delete-orphan")
     chat_messages: Mapped[list[ChatMessage]] = relationship(back_populates="user", cascade="all, delete-orphan")
     notifications: Mapped[list[Notification]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class OtpChallenge(Base):
+    __tablename__ = "otp_challenges"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    channel: Mapped[OtpChannel] = mapped_column(SqlEnum(OtpChannel))
+    destination: Mapped[str] = mapped_column(String(255), index=True)
+    code_hash: Mapped[str] = mapped_column(String(255))
+    pending_name: Mapped[str] = mapped_column(String(255))
+    provider_user_id: Mapped[str | None] = mapped_column(String(255), default=None)
+    attempts: Mapped[int] = mapped_column(default=0)
+    expires_at: Mapped[datetime] = mapped_column()
+    consumed_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
 
 class Category(Base):

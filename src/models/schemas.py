@@ -6,6 +6,7 @@ from src.db.models import (
     AccountStatus,
     AgentStatus,
     ApprovalStatus,
+    AuthProvider,
     ChatRole,
     NotificationSeverity,
     NotificationType,
@@ -172,8 +173,9 @@ class AuthUserOut(BaseModel):
 
     id: int
     full_name: str
-    email: str
+    email: str | None
     phone: str | None
+    auth_provider: AuthProvider
     role: Role
 
 
@@ -188,6 +190,27 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=200)
 
 
+class GoogleRegistrationRequest(BaseModel):
+    credential: str = Field(..., min_length=20)
+
+
+class PhoneOtpRequest(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=255)
+    phone: str = Field(..., min_length=9, max_length=20)
+
+
+class OtpVerifyRequest(BaseModel):
+    challenge_id: int
+    code: str = Field(..., pattern=r"^\d{6}$")
+
+
+class OtpChallengeOut(BaseModel):
+    challenge_id: int
+    destination_hint: str
+    expires_in_seconds: int
+    debug_otp: str | None = None
+
+
 # ---- Admin ----
 
 
@@ -196,7 +219,7 @@ class AdminUserOut(BaseModel):
 
     id: int
     full_name: str
-    email: str
+    email: str | None
     role: Role
     status: AccountStatus
     created_at: datetime
