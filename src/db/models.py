@@ -32,6 +32,11 @@ class OtpChannel(enum.StrEnum):
     sms = "sms"
 
 
+class OtpPurpose(enum.StrEnum):
+    registration = "registration"
+    password_reset = "password_reset"
+
+
 class TxType(enum.StrEnum):
     chi = "chi"
     thu = "thu"
@@ -111,9 +116,11 @@ class OtpChallenge(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     channel: Mapped[OtpChannel] = mapped_column(SqlEnum(OtpChannel))
+    purpose: Mapped[OtpPurpose] = mapped_column(SqlEnum(OtpPurpose), default=OtpPurpose.registration)
     destination: Mapped[str] = mapped_column(String(255), index=True)
     code_hash: Mapped[str] = mapped_column(String(255))
     pending_name: Mapped[str] = mapped_column(String(255))
+    pending_password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     provider_user_id: Mapped[str | None] = mapped_column(String(255), default=None)
     attempts: Mapped[int] = mapped_column(default=0)
     expires_at: Mapped[datetime] = mapped_column()

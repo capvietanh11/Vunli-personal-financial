@@ -94,6 +94,10 @@ class BudgetCreate(BaseModel):
     limit_amount: int = Field(..., gt=0)
 
 
+class BudgetUpdate(BaseModel):
+    limit_amount: int = Field(..., gt=0)
+
+
 class BudgetOut(BaseModel):
     id: int
     user_id: int
@@ -108,6 +112,13 @@ class GoalCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     icon: str = "🎯"
     target_amount: int = Field(..., gt=0)
+    deadline: date | None = None
+
+
+class GoalUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    icon: str | None = None
+    target_amount: int | None = Field(default=None, gt=0)
     deadline: date | None = None
 
 
@@ -164,7 +175,7 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str
+    email: str = Field(..., description="Email hoặc số điện thoại")
     password: str
 
 
@@ -190,6 +201,16 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=200)
 
 
+class ForgotPasswordRequest(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=255, description="Email hoặc số điện thoại")
+
+
+class ResetPasswordRequest(BaseModel):
+    challenge_id: int
+    code: str = Field(..., pattern=r"^\d{6}$")
+    new_password: str = Field(..., min_length=6, max_length=200)
+
+
 class GoogleRegistrationRequest(BaseModel):
     credential: str = Field(..., min_length=20)
 
@@ -197,6 +218,13 @@ class GoogleRegistrationRequest(BaseModel):
 class PhoneOtpRequest(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=255)
     phone: str = Field(..., min_length=9, max_length=20)
+    password: str = Field(..., min_length=6, max_length=200)
+
+
+class EmailOtpRequest(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    password: str = Field(..., min_length=6, max_length=200)
 
 
 class OtpVerifyRequest(BaseModel):

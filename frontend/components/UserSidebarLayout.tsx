@@ -191,7 +191,9 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             <h2 className="font-semibold text-slate-900 text-base" style={{ fontFamily: 'DM Sans, sans-serif' }}>
               Xin chào, <span style={{ color: '#059669' }}>{fullName ?? '...'}</span> 👋
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">Tháng 8, 2025</p>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'numeric' }).format(new Date())}
+            </p>
           </div>
           <div className="flex items-center gap-3">
             <NotificationBell />

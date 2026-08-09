@@ -1,153 +1,202 @@
 "use client";
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/lib/auth-context';
-import type { Role } from '@/lib/types';
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
+import { loginWithGoogle } from "@/lib/api";
+import type { Role } from "@/lib/types";
+import GoogleIdentityButton from "@/components/GoogleIdentityButton";
+
+const demoAccounts = [
+  { label: "Người dùng", email: "user@finmate.vn", password: "user123" },
+  { label: "Quản trị viên", email: "admin@finmate.vn", password: "admin123" },
+];
+
+const features = [
+  {
+    title: "Báo cáo thông minh",
+    description: "Phân tích chi tiêu tự động",
+    icon: <path d="M4 19V9m5 10v-6m5 6V7m5 12V4M3 14l5-5 4 3 7-7" />,
+  },
+  {
+    title: "FinMate AI",
+    description: "Trợ lý tài chính 24/7",
+    icon: <><rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4m-2 0h4M3 11h2m14 0h2" /></>,
+  },
+  {
+    title: "Mục tiêu tiết kiệm",
+    description: "Theo dõi tiến độ dễ dàng",
+    icon: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
+  },
+  {
+    title: "Kiểm soát truy cập",
+    description: "Xác thực và kiểm soát truy cập an toàn.",
+    icon: <><path d="M12 3l7 3v5c0 4.8-3 8.1-7 10-4-1.9-7-5.2-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>,
+  },
+];
+
+function Logo() {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/20">
+        <svg width="27" height="27" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2 3 7l9 5 9-5-9-5ZM3 12l9 5 9-5M3 17l9 5 9-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <span className="text-2xl font-bold">FinMate</span>
+    </div>
+  );
+}
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { login, refreshMe } = useAuth();
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(false);
-  const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showDemo, setShowDemo] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const demoAccounts = [
-    { label: 'Demo User', email: 'user@finmate.vn', password: 'user123' },
-    { label: 'Demo Admin', email: 'admin@finmate.vn', password: 'admin123' },
-  ];
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (!email || !password) { setError('Vui lòng nhập đầy đủ thông tin.'); return; }
+    if (!identifier.trim() || !password) {
+      setError("Vui lòng nhập đầy đủ email hoặc số điện thoại và mật khẩu.");
+      return;
+    }
+
     setLoading(true);
     try {
-      const role: Role = await login(email, password);
-      router.push(role === 'admin' ? '/admin/dashboard' : '/user/dashboard');
+      const role: Role = await login(identifier.trim(), password);
+      router.push(role === "admin" ? "/admin/dashboard" : "/user/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Email hoặc mật khẩu không đúng.');
+      setError(err instanceof Error ? err.message : "Thông tin đăng nhập không đúng.");
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async (credential: string) => {
+    setError("");
+    setLoading(true);
+    try {
+      const user = await loginWithGoogle(credential);
+      await refreshMe();
+      router.push(user.role === "admin" ? "/admin/dashboard" : "/user/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể đăng nhập bằng Google.");
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Left panel */}
-      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 text-white" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-          </div>
-          <span className="text-xl font-bold" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
-        </div>
-        <div>
-          <div className="mb-8">
-            <div className="w-16 h-1 bg-white/40 mb-8 rounded-full" />
-            <h1 className="font-normal text-4xl leading-tight mb-4">
-              Quản lý tài chính<br />thông minh hơn.
-            </h1>
-            <p className="text-white/80 text-lg leading-relaxed">
-              FinMate sử dụng AI để phân tích chi tiêu, đề xuất ngân sách và giúp bạn đạt mục tiêu tiết kiệm.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            {[
-              { icon: '📊', label: 'Báo cáo thông minh', desc: 'Phân tích chi tiêu tự động' },
-              { icon: '🤖', label: 'FinMate AI', desc: 'Trợ lý tài chính 24/7' },
-              { icon: '🎯', label: 'Mục tiêu tiết kiệm', desc: 'Theo dõi tiến độ dễ dàng' },
-              { icon: '🔒', label: 'Bảo mật cao', desc: 'Mã hóa dữ liệu tuyệt đối' },
-            ].map(item => (
-              <div key={item.label} className="bg-white/10 rounded-2xl p-4 border border-white/20">
-                <div className="text-2xl mb-2">{item.icon}</div>
-                <div className="font-semibold text-sm">{item.label}</div>
-                <div className="text-white/70 text-xs mt-1">{item.desc}</div>
+    <main className="min-h-screen bg-[#effcf7] lg:grid lg:grid-cols-[45%_55%]">
+      <section className="hidden min-h-screen flex-col justify-between bg-gradient-to-br from-[#079668] to-[#047453] px-14 py-14 text-white lg:flex">
+        <Logo />
+
+        <div className="max-w-[510px]">
+          <div className="mb-10 h-1 w-20 rounded-full bg-white/40" />
+          <h1 className="mb-6 text-[44px] font-bold leading-[1.25]">
+            Hiểu dòng tiền.<br />Làm chủ tài chính.
+          </h1>
+          <p className="mb-10 text-[21px] leading-9 text-white/90">
+            FinMate tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
+          </p>
+
+          <div className="grid grid-cols-2 gap-5">
+            {features.map((feature) => (
+              <div key={feature.title} className="min-h-32 rounded-2xl border border-white/15 bg-white/10 p-5">
+                <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  {feature.icon}
+                </svg>
+                <h2 className="mt-3 font-semibold">{feature.title}</h2>
+                <p className="mt-1 text-sm leading-5 text-white/70">{feature.description}</p>
               </div>
             ))}
           </div>
         </div>
-        <p className="font-mono text-[10px] uppercase tracking-wider text-white/60">© 2025 FinMate. Bảo lưu mọi quyền.</p>
-      </div>
 
-      {/* Right panel */}
-      <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
-        <div className="w-full max-w-md">
-          <div className="lg:hidden flex items-center gap-2 mb-8">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-600">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            </div>
-            <span className="text-lg font-bold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
+        <p className="text-sm text-white/80">© 2026 FinMate. Bảo lưu mọi quyền.</p>
+      </section>
+
+      <section className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
+        <div className="w-full max-w-[560px]">
+          <div className="mb-8 flex justify-center text-emerald-700 lg:hidden">
+            <Logo />
           </div>
 
-          <div className="bg-white rounded-2xl p-8 border border-slate-100 shadow-sm">
-            <div className="mb-8">
-              <h2 className="font-normal text-2xl text-slate-900 mb-1">Đăng nhập</h2>
-              <p className="text-slate-500 text-sm">Trợ lý tài chính cá nhân thông minh</p>
-            </div>
+          <div className="rounded-[22px] border border-slate-100 bg-white px-7 py-9 shadow-sm sm:px-10 sm:py-11">
+            <header className="mb-8">
+              <h2 className="text-[30px] font-bold text-slate-950">Đăng nhập</h2>
+              <p className="mt-1 text-base text-slate-500">Trợ lý tài chính cá nhân thông minh</p>
+            </header>
 
-            {/* Demo accounts */}
-            <div className="mb-6 p-4 rounded-2xl border border-slate-100 bg-slate-50">
-              <p className="font-mono text-[10px] font-medium text-emerald-600 mb-3 uppercase tracking-wider">Tài khoản thử nghiệm</p>
-              <div className="flex gap-2 flex-wrap">
-                {demoAccounts.map(acc => (
-                  <button key={acc.email} type="button" onClick={() => { setEmail(acc.email); setPassword(acc.password); }}
-                    className="text-xs px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 font-medium hover:text-slate-900 hover:bg-slate-100 transition-fast">
-                    {acc.label}: {acc.email}
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div>
+                <label htmlFor="identifier" className="mb-2 block text-base font-medium text-slate-800">Email hoặc SĐT</label>
+                <input id="identifier" type="text" autoComplete="username" value={identifier} onChange={(event) => setIdentifier(event.target.value)}
+                  className="h-[52px] w-full rounded-xl border border-slate-200 px-4 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  placeholder="ten@email.com hoặc 0901234567" />
+              </div>
+
+              <div>
+                <label htmlFor="password" className="mb-2 block text-base font-medium text-slate-800">Mật khẩu</label>
+                <div className="relative">
+                  <input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)}
+                    className="h-[52px] w-full rounded-xl border border-slate-200 px-4 pr-12 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                    placeholder="••••••••" />
+                  <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-400 hover:text-emerald-600" aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+                  <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="h-5 w-5 accent-emerald-600" />
+                  Ghi nhớ đăng nhập
+                </label>
+                <button type="button" onClick={() => router.push('/forgot-password')} className="text-sm font-medium text-emerald-600 hover:text-emerald-700">Quên mật khẩu?</button>
+              </div>
+
+              {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
+
+              <button type="submit" disabled={loading} className="h-[50px] w-full rounded-xl bg-emerald-600 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">
+                {loading ? "Đang đăng nhập..." : "Đăng nhập"}
+              </button>
+            </form>
+
+            <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" />HOẶC<span className="h-px flex-1 bg-slate-200" />
+            </div>
+            <GoogleIdentityButton onCredential={handleGoogleLogin} disabled={loading} text="signin_with" />
+
+            <div className="my-6 border-t border-slate-100" />
+            <p className="text-center text-sm text-slate-500">
+              Chưa có tài khoản?{" "}
+              <button type="button" onClick={() => router.push("/register")} className="font-semibold text-emerald-600 hover:text-emerald-700">Tạo tài khoản</button>
+            </p>
+
+            <button type="button" onClick={() => setShowDemo((value) => !value)} className="mx-auto mt-5 flex items-center gap-2 text-sm text-slate-400 hover:text-slate-600">
+              <span className={`transition-transform ${showDemo ? "rotate-180" : ""}`}>⌄</span>
+              Sử dụng tài khoản demo
+            </button>
+
+            {showDemo && (
+              <div className="mt-4 grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+                {demoAccounts.map((account) => (
+                  <button key={account.email} type="button" onClick={() => { setIdentifier(account.email); setPassword(account.password); setShowDemo(false); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 hover:border-emerald-300 hover:text-emerald-700">
+                    <span className="block font-semibold">{account.label}</span>
+                    {account.email}
                   </button>
                 ))}
               </div>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-500 mb-1.5">Email</label>
-                <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast placeholder:text-slate-400"
-                  placeholder="ten@email.com" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-500 mb-1.5">Mật khẩu</label>
-                <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast placeholder:text-slate-400"
-                  placeholder="••••••••" />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 accent-emerald-600" />
-                  <span className="text-sm text-slate-500">Ghi nhớ đăng nhập</span>
-                </label>
-                <button type="button" className="text-sm font-medium text-emerald-600">Quên mật khẩu?</button>
-              </div>
-
-              {error && (
-                <div className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm flex items-center gap-2">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2"/><path d="M12 8v4M12 16h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
-                  {error}
-                </div>
-              )}
-
-              <button type="submit" disabled={loading}
-                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold text-sm transition-fast hover:bg-emerald-700 disabled:opacity-60">
-                {loading ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25"/><path d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z" fill="currentColor" className="opacity-75"/></svg>
-                    Đang đăng nhập...
-                  </span>
-                ) : 'Đăng nhập'}
-              </button>
-            </form>
+            )}
           </div>
-
-          <p className="text-center text-sm text-slate-500 mt-6">
-            Chưa có tài khoản?{' '}
-            <button onClick={() => router.push('/register')} className="font-semibold text-emerald-600">Đăng ký</button>
-          </p>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
