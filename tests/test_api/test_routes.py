@@ -138,9 +138,8 @@ async def test_chat_feeds_prior_history_back_into_agent(client, monkeypatch):
     await client.post("/api/v1/chat", json={"message": "Câu hỏi 1"})
     await client.post("/api/v1/chat", json={"message": "Câu hỏi 2"})
 
-    # the second call's agent input must include the first turn's user+ai messages as
-    # context — index 0 is the fresh today's-date SystemMessage, checked separately below
-    assert [m.content for m in fake.received_messages[1:]] == ["Câu hỏi 1", "OK", "Câu hỏi 2"]
+    # the second call's agent input must include the first turn's user+ai messages as context
+    assert [m.content for m in fake.received_messages] == ["Câu hỏi 1", "OK", "Câu hỏi 2"]
 
 
 @pytest.mark.asyncio
@@ -156,24 +155,7 @@ async def test_chat_history_capped_at_max_messages(client, monkeypatch):
     await client.post("/api/v1/chat", json={"message": "Câu 3"})
 
     # only the most recent 2 stored messages (from turn 2) should be fed back as context
-    assert [m.content for m in fake.received_messages[1:]] == ["Câu 2", "OK", "Câu 3"]
-
-
-@pytest.mark.asyncio
-async def test_chat_injects_todays_date_as_system_message(client, monkeypatch):
-    from datetime import date
-
-    from langchain_core.messages import SystemMessage
-
-    from src.api import routes as routes_module
-
-    fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
-
-    await client.post("/api/v1/chat", json={"message": "Hôm nay tôi chi bao nhiêu?"})
-
-    assert isinstance(fake.received_messages[0], SystemMessage)
-    assert date.today().isoformat() in fake.received_messages[0].content
+    assert [m.content for m in fake.received_messages] == ["Câu 2", "OK", "Câu 3"]
 
 
 @pytest.mark.asyncio
