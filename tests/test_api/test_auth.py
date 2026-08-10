@@ -1,6 +1,7 @@
 import pytest
+from sqlalchemy import select
 
-from src.db.models import AccountStatus, Role, User
+from src.db.models import AccountStatus, AuthProvider, Role, User
 from src.services.auth import hash_password
 
 
@@ -43,6 +44,74 @@ async def test_login_success_and_wrong_password(auth_client):
     r = await client.post("/api/v1/auth/login", json={"email": "user@finmate.vn", "password": "user123"})
     assert r.status_code == 200
     assert r.json()["email"] == "user@finmate.vn"
+
+
+@pytest.mark.asyncio
+async def test_password_login_guides_google_account_to_google_button(auth_client):
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(
+            full_name="Google User",
+            email="google-login@example.com",
+            password_hash=None,
+            auth_provider=AuthProvider.google,
+            provider_user_id="google-login-sub",
+            email_verified=True,
+            role=Role.user,
+        ))
+        await session.commit()
+
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "google-login@example.com", "password": "any-password"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == (
+        'Tài khoản này được đăng ký bằng Google. '
+        'Vui lòng sử dụng nút “Đăng nhập bằng Google”.'
+    )
+
+
+@pytest.mark.asyncio
+async def test_google_login_only_accepts_registered_google_identity(auth_client, monkeypatch):
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(
+            full_name="Google User", email="google@example.com", password_hash=None,
+            auth_provider=AuthProvider.google, provider_user_id="google-sub-123",
+            email_verified=True, role=Role.user,
+        ))
+        session.add(User(
+            full_name="Password User", email="password@example.com",
+            password_hash=hash_password("secret123"), auth_provider=AuthProvider.password, role=Role.user,
+        ))
+        await session.commit()
+
+    identities = {
+        "valid-google-credential": {"email": "google@example.com", "sub": "google-sub-123", "email_verified": True},
+        "unknown-google-credential": {"email": "unknown@example.com", "sub": "unknown-sub", "email_verified": True},
+        "password-email-credential": {"email": "password@example.com", "sub": "other-google-sub", "email_verified": True},
+    }
+    monkeypatch.setattr("src.api.auth._verify_google_credential", lambda credential: identities[credential])
+
+    logged_in = await client.post(
+        "/api/v1/auth/google/login", json={"credential": "valid-google-credential"}
+    )
+    assert logged_in.status_code == 200
+    assert logged_in.json()["email"] == "google@example.com"
+    assert "access_token" in client.cookies
+
+    await client.post("/api/v1/auth/logout")
+    unknown = await client.post(
+        "/api/v1/auth/google/login", json={"credential": "unknown-google-credential"}
+    )
+    assert unknown.status_code == 404
+
+    password_account = await client.post(
+        "/api/v1/auth/google/login", json={"credential": "password-email-credential"}
+    )
+    assert password_account.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -123,3 +192,159 @@ async def test_change_password_flow(auth_client):
 
     r = await client.post("/api/v1/auth/login", json={"email": "a@example.com", "password": "newpass123"})
     assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_forgot_password_email_otp_resets_password(auth_client):
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(full_name="Email User", email="forgot@example.com", password_hash=hash_password("oldpass123"), role=Role.user))
+        await session.commit()
+
+    requested = await client.post(
+        "/api/v1/auth/forgot-password/request-otp", json={"identifier": "forgot@example.com"}
+    )
+    assert requested.status_code == 200
+    challenge = requested.json()
+
+    wrong_code = "000000" if challenge["debug_otp"] != "000000" else "111111"
+    wrong = await client.post(
+        "/api/v1/auth/forgot-password/reset",
+        json={"challenge_id": challenge["challenge_id"], "code": wrong_code, "new_password": "newpass123"},
+    )
+    assert wrong.status_code == 400
+
+    registration_attempt = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert registration_attempt.status_code == 400
+
+    reset = await client.post(
+        "/api/v1/auth/forgot-password/reset",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"], "new_password": "newpass123"},
+    )
+    assert reset.status_code == 204
+
+    reused = await client.post(
+        "/api/v1/auth/forgot-password/reset",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"], "new_password": "another123"},
+    )
+    assert reused.status_code == 400
+    assert (await client.post("/api/v1/auth/login", json={"email": "forgot@example.com", "password": "oldpass123"})).status_code == 401
+    assert (await client.post("/api/v1/auth/login", json={"email": "forgot@example.com", "password": "newpass123"})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_forgot_password_phone_otp_and_unknown_account(auth_client):
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(full_name="Phone User", phone="+84901234567", password_hash=hash_password("oldpass123"), role=Role.user))
+        await session.commit()
+
+    missing = await client.post(
+        "/api/v1/auth/forgot-password/request-otp", json={"identifier": "missing@example.com"}
+    )
+    assert missing.status_code == 404
+
+    requested = await client.post(
+        "/api/v1/auth/forgot-password/request-otp", json={"identifier": "0901234567"}
+    )
+    assert requested.status_code == 200
+    challenge = requested.json()
+    assert challenge["destination_hint"].startswith("+849")
+
+    reset = await client.post(
+        "/api/v1/auth/forgot-password/reset",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"], "new_password": "phone456"},
+    )
+    assert reset.status_code == 204
+    logged_in = await client.post(
+        "/api/v1/auth/login", json={"email": "0901234567", "password": "phone456"}
+    )
+    assert logged_in.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_phone_registration_with_otp(auth_client):
+    client, _ = auth_client
+    requested = await client.post(
+        "/api/v1/auth/phone/request-otp",
+        json={"full_name": "Phone User", "phone": "0901234567", "password": "phone123"},
+    )
+    assert requested.status_code == 200
+    challenge = requested.json()
+    assert challenge["debug_otp"] is not None
+    assert challenge["destination_hint"].startswith("+849")
+
+    verified = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert verified.status_code == 201
+    assert verified.json()["phone"] == "+84901234567"
+    assert verified.json()["email"] is None
+    assert verified.json()["auth_provider"] == "phone"
+    assert "access_token" in client.cookies
+    assert (await client.get("/api/v1/auth/me")).status_code == 200
+
+    await client.post("/api/v1/auth/logout")
+    logged_in = await client.post(
+        "/api/v1/auth/login", json={"email": "0901234567", "password": "phone123"}
+    )
+    assert logged_in.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_phone_registration_rejects_wrong_and_reused_otp(auth_client):
+    client, _ = auth_client
+    requested = await client.post(
+        "/api/v1/auth/phone/request-otp",
+        json={"full_name": "Phone User", "phone": "0912345678", "password": "phone123"},
+    )
+    challenge = requested.json()
+    wrong_code = "000000" if challenge["debug_otp"] != "000000" else "111111"
+    wrong = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": wrong_code},
+    )
+    assert wrong.status_code == 400
+
+    valid = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert valid.status_code == 201
+    reused = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert reused.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_email_registration_requires_otp_before_creating_user(auth_client):
+    client, session_factory = auth_client
+    requested = await client.post(
+        "/api/v1/auth/email/request-otp",
+        json={"full_name": "Email User", "email": "new@gmail.com", "password": "secret123"},
+    )
+    assert requested.status_code == 200
+    challenge = requested.json()
+
+    async with session_factory() as session:
+        assert await session.scalar(select(User).where(User.email == "new@gmail.com")) is None
+
+    verified = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
+    )
+    assert verified.status_code == 201
+    assert verified.json()["email"] == "new@gmail.com"
+    assert verified.json()["auth_provider"] == "password"
+
+    await client.post("/api/v1/auth/logout")
+    logged_in = await client.post(
+        "/api/v1/auth/login", json={"email": "new@gmail.com", "password": "secret123"}
+    )
+    assert logged_in.status_code == 200

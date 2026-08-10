@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bot, Lightbulb } from 'lucide-react';
-import { type Goal, createGoal, listGoals } from '@/lib/api';
+import { type Goal, contributeToGoal, createGoal, deleteGoal, listGoals, updateGoal } from '@/lib/api';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
@@ -12,8 +12,8 @@ const formatDate = (iso: string) => {
   return `${d}/${m}/${y}`;
 };
 
-function CreateGoalModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({ name: '', target: '', deadline: '' });
+function CreateGoalModal({ goal, onClose, onSaved }: { goal?: Goal; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({ name: goal?.name ?? '', target: goal ? goal.target_amount.toLocaleString('vi-VN') : '', deadline: goal?.deadline ?? '' });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -23,7 +23,8 @@ function CreateGoalModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
 
     setSubmitting(true);
     try {
-      await createGoal({ name: form.name, target_amount: target, deadline: form.deadline || null });
+      if (goal) await updateGoal(goal.id, { name: form.name, target_amount: target, deadline: form.deadline || null });
+      else await createGoal({ name: form.name, target_amount: target, deadline: form.deadline || null });
       onSaved();
       onClose();
     } catch {
@@ -36,7 +37,7 @@ function CreateGoalModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
       <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
-        <h3 className="font-semibold text-slate-900 text-lg mb-4">Tạo mục tiêu mới</h3>
+        <h3 className="font-semibold text-slate-900 text-lg mb-4">{goal ? 'Chỉnh sửa mục tiêu' : 'Tạo mục tiêu mới'}</h3>
         <div className="space-y-3">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Tên mục tiêu</label>
@@ -59,8 +60,46 @@ function CreateGoalModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
           <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Hủy</button>
           <button onClick={handleSave} disabled={submitting}
             className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-            {submitting ? 'Đang tạo...' : 'Tạo mục tiêu'}
+            {submitting ? 'Đang lưu...' : goal ? 'Lưu thay đổi' : 'Tạo mục tiêu'}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ContributeModal({ goal, onClose, onSaved }: { goal: Goal; onClose: () => void; onSaved: () => void }) {
+  const [amountText, setAmountText] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSave = async () => {
+    const amount = parseAmount(amountText);
+    if (!amount || amount <= 0) { setError('Vui lòng nhập số tiền lớn hơn 0.'); return; }
+    setSubmitting(true);
+    try {
+      await contributeToGoal(goal.id, amount);
+      await onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể thêm tiền vào mục tiêu.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+        <h3 className="text-lg font-semibold text-slate-900">Thêm tiền vào mục tiêu</h3>
+        <p className="mt-1 text-sm text-slate-500">{goal.name} · hiện có {fmt(goal.saved_amount)}</p>
+        <label className="mt-5 block text-xs font-semibold uppercase tracking-wide text-slate-400">Số tiền thêm (VND)
+          <input autoFocus value={amountText} onChange={e => setAmountText(e.target.value)} placeholder="VD: 1.000.000" className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30" />
+        </label>
+        {error && <p className="mt-3 text-xs text-red-500">{error}</p>}
+        <div className="mt-5 flex gap-3">
+          <button onClick={onClose} className="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600">Hủy</button>
+          <button onClick={handleSave} disabled={submitting} className="flex-1 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{submitting ? 'Đang thêm...' : 'Thêm tiền'}</button>
         </div>
       </div>
     </div>
@@ -73,6 +112,8 @@ export default function Goals() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+  const [contributingGoal, setContributingGoal] = useState<Goal | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -87,6 +128,16 @@ export default function Goals() {
   };
 
   useEffect(() => { loadData(); }, []);
+
+  const handleDelete = async (goal: Goal) => {
+    if (!window.confirm(`Xóa mục tiêu "${goal.name}"?`)) return;
+    try {
+      await deleteGoal(goal.id);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xóa mục tiêu.');
+    }
+  };
 
   return (
     <div className="p-6 space-y-5">
@@ -141,7 +192,11 @@ export default function Goals() {
                     <h3 className="font-semibold text-slate-900">{g.name}</h3>
                     <p className="text-xs text-slate-400 mt-0.5">Hạn: {g.deadline ? formatDate(g.deadline) : 'Không có hạn'}</p>
                   </div>
-                  <span className="text-xs font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">{pct}%</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">{pct}%</span>
+                    <button onClick={() => setEditingGoal(g)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700">✎</button>
+                    <button onClick={() => handleDelete(g)} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600">×</button>
+                  </div>
                 </div>
 
                 <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden mb-3">
@@ -163,6 +218,7 @@ export default function Goals() {
                     Cần tiết kiệm <strong className="text-slate-900">{fmt(Math.max(Math.ceil(remaining / 5), 0))}/tháng</strong> để đạt mục tiêu
                   </p>
                 </div>
+                <button onClick={() => setContributingGoal(g)} className="mt-3 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">+ Thêm tiền</button>
               </div>
             );
           })}
@@ -177,6 +233,8 @@ export default function Goals() {
       )}
 
       {showCreate && <CreateGoalModal onClose={() => setShowCreate(false)} onSaved={loadData} />}
+      {editingGoal && <CreateGoalModal goal={editingGoal} onClose={() => setEditingGoal(null)} onSaved={loadData} />}
+      {contributingGoal && <ContributeModal goal={contributingGoal} onClose={() => setContributingGoal(null)} onSaved={loadData} />}
     </div>
   );
 }

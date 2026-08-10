@@ -1,5 +1,7 @@
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
+from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
 from src.agents.tools.action_tools import build_action_tools
@@ -8,6 +10,8 @@ from src.agents.tools.finance_tools import search_knowledge, simulate
 from src.agents.tools.scenario_tools import build_scenario_tools
 from src.agents.tools.ui_tools import build_chart_tools, request_user_input
 from src.services.llm import get_llm
+
+VIETNAM_TIMEZONE = timezone(timedelta(hours=7), name="Asia/Ho_Chi_Minh")
 
 SYSTEM_PROMPT = (
     "Bạn là FinMate AI, trợ lý tài chính cá nhân, trả lời bằng tiếng Việt, ngắn gọn và rõ ràng.\n"
@@ -76,6 +80,19 @@ SYSTEM_PROMPT = (
 )
 
 
+def build_runtime_prompt(state: dict) -> list:
+    """Attach fresh Vietnam time to every model call, including cached agents."""
+    now = datetime.now(VIETNAM_TIMEZONE)
+    temporal_context = (
+        f"\nTHỜI GIAN HỆ THỐNG HIỆN TẠI: {now:%d/%m/%Y %H:%M} (Asia/Ho_Chi_Minh).\n"
+        f"Tháng hiện tại là {now:%Y-%m}. Khi người dùng nói 'hôm nay', 'tháng này', "
+        "'tháng trước' hoặc mốc thời gian tương đối khác, BẮT BUỘC suy ra từ thời gian hệ thống này. "
+        "Không được dùng ngày trong dữ liệu demo, lịch sử chat hoặc kiến thức nội tại của mô hình để "
+        "xác định ngày hiện tại. Khi gọi công cụ cho 'tháng này', truyền period đúng bằng tháng hiện tại ở trên."
+    )
+    return [SystemMessage(content=SYSTEM_PROMPT + temporal_context), *state["messages"]]
+
+
 @lru_cache
 def get_agent(user_id: int):
     """Build a ReAct agent bound to one user's data, lazily so the app can start
@@ -91,4 +108,4 @@ def get_agent(user_id: int):
         *build_chart_tools(user_id),
         *build_scenario_tools(user_id),
     ]
-    return create_react_agent(llm, tools, prompt=SYSTEM_PROMPT)
+    return create_react_agent(llm, tools, prompt=build_runtime_prompt)

@@ -51,9 +51,59 @@ export type AuthRole = 'user' | 'admin';
 export interface AuthUser {
   id: number;
   full_name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
+  auth_provider: 'password' | 'google' | 'phone';
   role: AuthRole;
+}
+
+export interface OtpChallenge {
+  challenge_id: number;
+  destination_hint: string;
+  expires_in_seconds: number;
+  debug_otp: string | null;
+}
+
+export async function requestGoogleRegistrationOtp(credential: string): Promise<OtpChallenge> {
+  return request('/api/v1/auth/google/request-otp', {
+    method: 'POST', body: JSON.stringify({ credential }),
+  });
+}
+
+export async function loginWithGoogle(credential: string): Promise<AuthUser> {
+  return request('/api/v1/auth/google/login', {
+    method: 'POST', body: JSON.stringify({ credential }),
+  });
+}
+
+export async function requestEmailRegistrationOtp(fullName: string, email: string, password: string): Promise<OtpChallenge> {
+  return request('/api/v1/auth/email/request-otp', {
+    method: 'POST', body: JSON.stringify({ full_name: fullName, email, password }),
+  });
+}
+
+export async function requestPhoneRegistrationOtp(fullName: string, phone: string, password: string): Promise<OtpChallenge> {
+  return request('/api/v1/auth/phone/request-otp', {
+    method: 'POST', body: JSON.stringify({ full_name: fullName, phone, password }),
+  });
+}
+
+export async function verifyRegistrationOtp(challengeId: number, code: string): Promise<AuthUser> {
+  return request('/api/v1/auth/otp/verify', {
+    method: 'POST', body: JSON.stringify({ challenge_id: challengeId, code }),
+  });
+}
+
+export async function requestPasswordResetOtp(identifier: string): Promise<OtpChallenge> {
+  return request('/api/v1/auth/forgot-password/request-otp', {
+    method: 'POST', body: JSON.stringify({ identifier }),
+  });
+}
+
+export async function resetForgottenPassword(challengeId: number, code: string, newPassword: string): Promise<void> {
+  return request('/api/v1/auth/forgot-password/reset', {
+    method: 'POST', body: JSON.stringify({ challenge_id: challengeId, code, new_password: newPassword }),
+  });
 }
 
 export async function apiRegister(fullName: string, email: string, password: string): Promise<AuthUser> {
@@ -250,6 +300,14 @@ export async function createBudget(payload: { category_id: number; period: strin
   return request('/api/v1/budgets', { method: 'POST', body: JSON.stringify(payload) });
 }
 
+export async function updateBudget(id: number, limitAmount: number): Promise<Budget> {
+  return request(`/api/v1/budgets/${id}`, { method: 'PUT', body: JSON.stringify({ limit_amount: limitAmount }) });
+}
+
+export async function deleteBudget(id: number): Promise<void> {
+  return request(`/api/v1/budgets/${id}`, { method: 'DELETE' });
+}
+
 // ---- Goals ----
 
 export interface Goal {
@@ -280,6 +338,14 @@ export async function contributeToGoal(id: number, amount: number): Promise<Goal
   return request(`/api/v1/goals/${id}/contribute`, { method: 'PATCH', body: JSON.stringify({ amount }) });
 }
 
+export async function updateGoal(id: number, payload: { name?: string; icon?: string; target_amount?: number; deadline?: string | null }): Promise<Goal> {
+  return request(`/api/v1/goals/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export async function deleteGoal(id: number): Promise<void> {
+  return request(`/api/v1/goals/${id}`, { method: 'DELETE' });
+}
+
 // ---- Admin: Users ----
 
 export type Role = 'user' | 'admin';
@@ -288,7 +354,7 @@ export type AccountStatus = 'active' | 'locked';
 export interface AdminUser {
   id: number;
   full_name: string;
-  email: string;
+  email: string | null;
   role: Role;
   status: AccountStatus;
   created_at: string;

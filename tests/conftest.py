@@ -6,11 +6,20 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from src.config import get_settings
 from src.db import models  # noqa: F401  (registers all model classes on Base.metadata)
 from src.db.base import Base, get_db
 from src.db.models import Category, Role, TxType, User
 from src.main import app
 from src.services.auth import get_current_user
+
+
+@pytest.fixture(autouse=True)
+def isolate_test_delivery_settings(monkeypatch):
+    """Never let tests send real email/SMS based on a developer's local .env."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "app_env", "test")
+    monkeypatch.setattr(settings, "otp_debug", True)
 
 
 def make_test_session_factory():

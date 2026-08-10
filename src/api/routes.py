@@ -1,9 +1,8 @@
 import re
 import time
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,19 +93,10 @@ async def chat(
             for m in reversed(history_rows)
         ]
 
-        # Fresh per request (never baked into the cached agent's static system prompt,
-        # which would go stale) — without this the model has no way to resolve "hôm
-        # nay"/"tháng này" and silently guesses a wrong date from its training data.
-        today_note = SystemMessage(
-            content=f"Hôm nay là ngày {date.today().isoformat()} (định dạng YYYY-MM-DD). "
-            "Dùng ngày này để tính 'hôm nay', 'hôm qua', 'tháng này', 'tháng trước'... khi "
-            "người dùng không nêu rõ ngày/tháng cụ thể."
-        )
-
+        # Today's date/time is injected fresh on every call via graph.py's
+        # build_runtime_prompt (Vietnam-timezone-aware), not baked in here.
         agent = get_agent(uid)
-        result = await agent.ainvoke(
-            {"messages": [today_note, *history_messages, HumanMessage(content=request.message)]}
-        )
+        result = await agent.ainvoke({"messages": [*history_messages, HumanMessage(content=request.message)]})
         messages = result["messages"]
 
         response_text = next(

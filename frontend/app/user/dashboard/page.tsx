@@ -17,6 +17,10 @@ const monthLabel = (ym: string) => {
   const [y, m] = ym.split('-');
   return `Tháng ${Number(m)}/${y}`;
 };
+const currentPeriod = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
 
 // ---- deterministic city-skyline silhouette (no external image, seeded so SSR/CSR match) ----
 function seededRand(seed: number) {
@@ -106,7 +110,7 @@ export default function Dashboard() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
-  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+  const [period, setPeriod] = useState(currentPeriod);
   const [showPeriodMenu, setShowPeriodMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -124,6 +128,10 @@ export default function Dashboard() {
         setTransactions(tx);
         setCategories(cats);
         setGoals(goalList);
+        const newestTransactionPeriod = tx
+          .map(item => item.tx_date.slice(0, 7))
+          .sort((a, b) => b.localeCompare(a))[0];
+        if (newestTransactionPeriod) setPeriod(newestTransactionPeriod);
       } catch {
         setError('Không thể tải dữ liệu tổng quan. Vui lòng kiểm tra kết nối tới máy chủ.');
       } finally {

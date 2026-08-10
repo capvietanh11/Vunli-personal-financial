@@ -7,7 +7,11 @@ import { type Category, type OcrScanResult, confirmOcrScan, listCategories, prev
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const formatAmountInput = (n: number) => (n ? n.toLocaleString('vi-VN') : '');
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+};
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 type Stage = 'upload' | 'scanning' | 'review' | 'confirming' | 'done';
@@ -30,7 +34,14 @@ export default function Ocr() {
   const [fileMeta, setFileMeta] = useState<{ name: string; sizeMb: string } | null>(null);
   const [scanResult, setScanResult] = useState<OcrScanResult | null>(null);
   const [form, setForm] = useState<ReviewForm>({ description: '', tx_date: todayIso(), amount: '', category_id: null });
-  const [saved, setSaved] = useState<{ description: string; amount: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: number; description: string; amount: string } | null>(null);
+
+  const parsedTransactionDate = form.tx_date ? new Date(`${form.tx_date}T00:00:00`) : null;
+  const today = new Date(`${todayIso()}T00:00:00`);
+  const dateDiffDays = parsedTransactionDate
+    ? Math.round((parsedTransactionDate.getTime() - today.getTime()) / 86_400_000)
+    : 0;
+  const unusualDate = Boolean(parsedTransactionDate && (dateDiffDays > 1 || dateDiffDays < -366));
 
   useEffect(() => {
     listCategories('chi').then(setCategories).catch(() => {});
@@ -42,6 +53,7 @@ export default function Ocr() {
     setStage('upload');
     setError('');
     setScanResult(null);
+    setSaved(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
     setFileMeta(null);
@@ -88,7 +100,7 @@ export default function Ocr() {
         amount,
         category_id: form.category_id,
       });
-      setSaved({ description: tx.description, amount: Math.abs(tx.amount).toLocaleString('vi-VN') + 'đ' });
+      setSaved({ id: tx.id, description: tx.description, amount: Math.abs(tx.amount).toLocaleString('vi-VN') + 'đ' });
       setStage('done');
     } catch {
       setError('Không thể lưu giao dịch. Vui lòng thử lại.');
@@ -194,7 +206,10 @@ export default function Ocr() {
                   <div>
                     <label className="block text-xs font-medium text-slate-500 mb-1">Ngày giao dịch</label>
                     <input type="date" value={form.tx_date} onChange={e => setForm(f => ({ ...f, tx_date: e.target.value }))}
-                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+                      className={`w-full px-3 py-2.5 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${unusualDate ? 'border-amber-400' : 'border-slate-200'}`} />
+                    {unusualDate && (
+                      <p className="mt-1.5 text-xs leading-5 text-amber-600">⚠ Ngày OCR nhận được khá xa ngày hiện tại. Hãy kiểm tra lại ngày in trên hóa đơn trước khi lưu.</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-500 mb-1">Tổng tiền (VND)</label>
@@ -241,7 +256,10 @@ export default function Ocr() {
           <p className="text-sm text-slate-500 mb-5">Hóa đơn <strong className="text-slate-900">{saved.amount}</strong> tại <strong className="text-slate-900">{saved.description}</strong> đã được thêm vào danh sách giao dịch.</p>
           <div className="flex gap-3 justify-center">
             <button onClick={reset} className="px-5 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Scan tiếp</button>
-            <button onClick={() => router.push('/user/transactions')} className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">Xem giao dịch</button>
+            <button onClick={() => {
+              sessionStorage.setItem('finmate:highlightTransactionId', String(saved.id));
+              router.push('/user/transactions');
+            }} className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">Xem giao dịch</button>
           </div>
         </div>
       )}

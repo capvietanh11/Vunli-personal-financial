@@ -79,6 +79,16 @@ async def test_budget_flow(client):
     assert data[0]["spent"] == 200000
     assert data[0]["category_name"] == "Ăn uống"
 
+    budget_id = data[0]["id"]
+    r = await client.put(f"/api/v1/budgets/{budget_id}", json={"limit_amount": 1500000})
+    assert r.status_code == 200
+    assert r.json()["limit_amount"] == 1500000
+    assert r.json()["spent"] == 200000
+
+    r = await client.delete(f"/api/v1/budgets/{budget_id}")
+    assert r.status_code == 204
+    assert (await client.get("/api/v1/budgets", params={"period": "2025-08"})).json() == []
+
 
 @pytest.mark.asyncio
 async def test_goal_flow(client):
@@ -93,3 +103,16 @@ async def test_goal_flow(client):
 
     r = await client.get("/api/v1/goals")
     assert len(r.json()) == 1
+
+    r = await client.put(
+        f"/api/v1/goals/{goal_id}",
+        json={"name": "Mua xe máy", "target_amount": 2000000, "deadline": "2026-12-31"},
+    )
+    assert r.status_code == 200
+    assert r.json()["name"] == "Mua xe máy"
+    assert r.json()["target_amount"] == 2000000
+    assert r.json()["saved_amount"] == 200000
+
+    r = await client.delete(f"/api/v1/goals/{goal_id}")
+    assert r.status_code == 204
+    assert (await client.get("/api/v1/goals")).json() == []

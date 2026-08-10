@@ -14,7 +14,13 @@ const formatDate = (iso: string) => {
   return `${d}/${m}/${y}`;
 };
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
+const todayIso = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+};
 const STATUS_LABEL: Record<string, string> = { hoan_thanh: 'hoàn thành', cho_xu_ly: 'chờ xử lý' };
+const TRANSACTIONS_PER_PAGE = 7;
 
 interface TxModalProps {
   categories: Category[];
@@ -29,7 +35,7 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
   const [form, setForm] = useState({
     amount: transaction ? Math.abs(transaction.amount).toLocaleString('vi-VN') : '',
     desc: transaction?.description ?? '',
-    date: transaction?.tx_date ?? new Date().toISOString().slice(0, 10),
+    date: transaction?.tx_date ?? todayIso(),
     categoryId: transaction?.category_id ? String(transaction.category_id) : '',
     method: transaction?.payment_method ?? '',
     note: transaction?.note ?? '',
@@ -203,6 +209,7 @@ export default function Transactions() {
   const [showAdd, setShowAdd] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
 
   const categoriesById = Object.fromEntries(categories.map(c => [c.id, c]));
 
@@ -216,6 +223,17 @@ export default function Transactions() {
       ]);
       setTxList(tx);
       setCategories(cats);
+      const pendingHighlight = sessionStorage.getItem('finmate:highlightTransactionId');
+      if (pendingHighlight) {
+        const transactionId = Number(pendingHighlight);
+        const index = tx.findIndex(item => item.id === transactionId);
+        if (index >= 0) {
+          setPage(Math.floor(index / TRANSACTIONS_PER_PAGE) + 1);
+          setHighlightedId(transactionId);
+          window.setTimeout(() => setHighlightedId(null), 5000);
+        }
+        sessionStorage.removeItem('finmate:highlightTransactionId');
+      }
     } catch {
       setError('Không thể tải giao dịch. Vui lòng kiểm tra kết nối tới máy chủ.');
     } finally {
@@ -232,7 +250,7 @@ export default function Transactions() {
       (!catFilter || catName === catFilter);
   });
 
-  const perPage = 7;
+  const perPage = TRANSACTIONS_PER_PAGE;
   const totalPages = Math.ceil(filtered.length / perPage) || 1;
   const paged = filtered.slice((page - 1) * perPage, page * perPage);
   const categoryNames = Array.from(new Set(categories.map(c => c.name)));
@@ -312,7 +330,7 @@ export default function Transactions() {
               </thead>
               <tbody>
                 {paged.map(tx => (
-                  <tr key={tx.id} className="border-b border-slate-100 hover:bg-slate-50 transition-fast">
+                  <tr key={tx.id} className={`border-b border-slate-100 transition-all ${highlightedId === tx.id ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300' : 'hover:bg-slate-50'}`}>
                     <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">{formatDate(tx.tx_date)}</td>
                     <td className="py-3.5 px-4 font-medium text-slate-900">{tx.description}</td>
                     <td className="py-3.5 px-4">

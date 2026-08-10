@@ -26,7 +26,7 @@ export default function Settings() {
     apiGetMe()
       .then(user => {
         setMe(user);
-        setProfileForm({ full_name: user.full_name, email: user.email, phone: user.phone ?? '' });
+        setProfileForm({ full_name: user.full_name, email: user.email ?? '', phone: user.phone ?? '' });
       })
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
@@ -36,13 +36,13 @@ export default function Settings() {
     setProfileError('');
     setProfileSaved(false);
     if (!profileForm.full_name.trim()) { setProfileError('Vui lòng nhập họ và tên.'); return; }
-    if (!profileForm.email.includes('@')) { setProfileError('Email không hợp lệ.'); return; }
+    if (profileForm.email && !profileForm.email.includes('@')) { setProfileError('Email không hợp lệ.'); return; }
 
     setProfileSaving(true);
     try {
       const updated = await apiUpdateProfile({
         full_name: profileForm.full_name,
-        email: profileForm.email,
+        email: profileForm.email || undefined,
         phone: profileForm.phone || undefined,
       });
       setMe(updated);
@@ -130,6 +130,34 @@ export default function Settings() {
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
         <h3 className="font-semibold text-slate-900 mb-4">Bảo mật</h3>
+        {me?.auth_provider === 'google' ? (
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.6h3.3c1.9-1.8 2.9-4.4 2.9-7.5Z" />
+                  <path fill="#34A853" d="M12 22c2.7 0 5-.9 6.7-2.3l-3.3-2.6c-.9.6-2.1 1-3.4 1a5.9 5.9 0 0 1-5.5-4.1H3.1v2.6A10 10 0 0 0 12 22Z" />
+                  <path fill="#FBBC05" d="M6.5 14a6 6 0 0 1 0-3.9V7.4H3.1a10 10 0 0 0 0 9.2L6.5 14Z" />
+                  <path fill="#EA4335" d="M12 5.9c1.5 0 2.9.5 4 1.5l3-3A10 10 0 0 0 3.1 7.4l3.4 2.7A5.9 5.9 0 0 1 12 5.9Z" />
+                </svg>
+              </div>
+              <div>
+                <p className="font-semibold text-slate-900">Tài khoản được bảo vệ bởi Google</p>
+                <p className="mt-1 text-sm leading-6 text-slate-600">
+                  Bạn đăng nhập FinMate bằng Google. FinMate không lưu mật khẩu Google, vì vậy mật khẩu không thể thay đổi tại đây.
+                </p>
+                <a
+                  href="https://myaccount.google.com/security"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
+                >
+                  Quản lý bảo mật Google <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="space-y-3">
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">Mật khẩu hiện tại</label>
@@ -153,6 +181,7 @@ export default function Settings() {
             {pwSaving ? 'Đang đổi...' : 'Đổi mật khẩu'}
           </button>
         </div>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">

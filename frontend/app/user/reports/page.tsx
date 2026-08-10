@@ -7,13 +7,17 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { type Category, type Transaction, listCategories, listTransactions } from '@/lib/api';
 import { groupByMonth, groupExpensesByCategory, monthShortLabel, pctChange } from '@/lib/analytics';
 
-const CURRENT_PERIOD = new Date().toISOString().slice(0, 7);
+const currentCalendarPeriod = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 
 export default function Reports() {
   const router = useRouter();
-  const [period, setPeriod] = useState<'week' | 'month' | 'custom'>('month');
+  const [rangeMode, setRangeMode] = useState<'week' | 'month' | 'custom'>('month');
+  const [selectedPeriod, setSelectedPeriod] = useState(currentCalendarPeriod);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,6 +34,10 @@ export default function Reports() {
         ]);
         setTransactions(tx);
         setCategories(cats);
+        const newestTransactionPeriod = tx
+          .map(item => item.tx_date.slice(0, 7))
+          .sort((a, b) => b.localeCompare(a))[0];
+        if (newestTransactionPeriod) setSelectedPeriod(newestTransactionPeriod);
       } catch {
         setError('Không thể tải báo cáo. Vui lòng kiểm tra kết nối tới máy chủ.');
       } finally {
@@ -40,10 +48,10 @@ export default function Reports() {
 
   const categoriesById = Object.fromEntries(categories.map(c => [c.id, c]));
   const monthBuckets = groupByMonth(transactions);
-  const currentIdx = monthBuckets.findIndex(b => b.month === CURRENT_PERIOD);
+  const currentIdx = monthBuckets.findIndex(b => b.month === selectedPeriod);
   const prevBucket = currentIdx > 0 ? monthBuckets[currentIdx - 1] : null;
 
-  const currentMonthTx = transactions.filter(tx => tx.tx_date.startsWith(CURRENT_PERIOD));
+  const currentMonthTx = transactions.filter(tx => tx.tx_date.startsWith(selectedPeriod));
   const totalIncome = currentMonthTx.filter(tx => tx.amount > 0).reduce((s, tx) => s + tx.amount, 0);
   const totalExpense = currentMonthTx.filter(tx => tx.amount < 0).reduce((s, tx) => s + Math.abs(tx.amount), 0);
   const balance = totalIncome - totalExpense;
@@ -56,15 +64,15 @@ export default function Reports() {
   const expenseChange = pctChange(totalExpense, prevExpense);
 
   const summaryCards: { label: string; value: number; prevValue: number; color: string; icon: LucideIcon; pct?: boolean }[] = [
-    { label: `Thu nhập T${CURRENT_PERIOD.split('-')[1]}`, value: totalIncome, prevValue: prevIncome, color: '#10b981', icon: Wallet },
-    { label: `Chi tiêu T${CURRENT_PERIOD.split('-')[1]}`, value: totalExpense, prevValue: prevExpense, color: '#ef4444', icon: TrendingDown },
-    { label: `Tiết kiệm T${CURRENT_PERIOD.split('-')[1]}`, value: balance, prevValue: prevBalance, color: '#3b82f6', icon: PiggyBank },
+    { label: `Thu nhập T${selectedPeriod.split('-')[1]}/${selectedPeriod.split('-')[0]}`, value: totalIncome, prevValue: prevIncome, color: '#10b981', icon: Wallet },
+    { label: `Chi tiêu T${selectedPeriod.split('-')[1]}/${selectedPeriod.split('-')[0]}`, value: totalExpense, prevValue: prevExpense, color: '#ef4444', icon: TrendingDown },
+    { label: `Tiết kiệm T${selectedPeriod.split('-')[1]}/${selectedPeriod.split('-')[0]}`, value: balance, prevValue: prevBalance, color: '#3b82f6', icon: PiggyBank },
     { label: 'Tỉ lệ tiết kiệm', value: savingsRate, prevValue: prevSavingsRate, color: '#8b5cf6', icon: PieChartIcon, pct: true },
   ];
 
   const chartData = monthBuckets.slice(-6).map(b => ({ month: monthShortLabel(b.month), income: b.income, expense: b.expense }));
 
-  const currentCatTotals = groupExpensesByCategory(transactions, categories, CURRENT_PERIOD);
+  const currentCatTotals = groupExpensesByCategory(transactions, categories, selectedPeriod);
   const prevCatTotals = prevBucket ? groupExpensesByCategory(transactions, categories, prevBucket.month) : [];
   const prevByName = Object.fromEntries(prevCatTotals.map(c => [c.name, c.value]));
   const catData = currentCatTotals.map(c => ({ ...c, prev: prevByName[c.name] ?? 0 }));
@@ -90,8 +98,8 @@ export default function Reports() {
         <div className="flex gap-2.5 items-center flex-wrap">
           <div className="flex rounded-xl overflow-hidden border border-slate-200 bg-white">
             {(['week', 'month', 'custom'] as const).map(p => (
-              <button key={p} onClick={() => setPeriod(p)}
-                className={`px-3 py-2 text-xs font-semibold transition-all ${period === p ? 'bg-emerald-500 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
+              <button key={p} onClick={() => setRangeMode(p)}
+                className={`px-3 py-2 text-xs font-semibold transition-all ${rangeMode === p ? 'bg-emerald-500 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
                 {p === 'week' ? 'Tuần' : p === 'month' ? 'Tháng' : 'Tùy chỉnh'}
               </button>
             ))}
