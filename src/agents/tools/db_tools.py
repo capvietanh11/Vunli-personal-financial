@@ -5,7 +5,7 @@ from langchain_core.tools import BaseTool, tool
 from sqlalchemy import func, select
 
 from src.db.base import AsyncSessionLocal
-from src.db.models import Budget, Category, Goal, Transaction, TxType
+from src.db.models import Budget, Category, Goal, OverallBudget, Transaction, TxType
 from src.services.analytics import income_expense_totals, recent_monthly_averages, spending_by_category
 from src.services.period import period_bounds
 
@@ -101,7 +101,8 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
     @tool
     async def get_budget_status(period: str = "") -> str:
-        """Lấy tình trạng ngân sách theo từng danh mục: đã chi bao nhiêu so với hạn mức.
+        """Lấy tình trạng ngân sách theo từng danh mục VÀ ngân sách tổng (nếu có): đã chi
+        bao nhiêu so với hạn mức.
 
         Args:
             period: Tháng cần xem, định dạng "YYYY-MM". Để trống để tự động dùng tháng ngân
@@ -117,9 +118,21 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                     .limit(1)
                 )
             if not resolved_period:
+                resolved_period = await session.scalar(
+                    select(OverallBudget.period)
+                    .where(OverallBudget.user_id == user_id)
+                    .order_by(OverallBudget.period.desc())
+                    .limit(1)
+                )
+            if not resolved_period:
                 return "Người dùng chưa thiết lập ngân sách nào."
 
             start, end = period_bounds(resolved_period)
+            overall = await session.scalar(
+                select(OverallBudget).where(
+                    OverallBudget.user_id == user_id, OverallBudget.period == resolved_period
+                )
+            )
             rows = (
                 await session.execute(
                     select(Budget, Category.name)
@@ -129,6 +142,17 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             ).all()
 
             lines = []
+            if overall is not None:
+                total_spent = await session.scalar(
+                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                        Transaction.user_id == user_id,
+                        Transaction.type == TxType.chi,
+                        Transaction.tx_date.between(start, end),
+                    )
+                )
+                pct = round(total_spent / overall.limit_amount * 100) if overall.limit_amount else 0
+                lines.append(f"[Ngân sách TỔNG]: đã chi {total_spent:,}đ / hạn mức {overall.limit_amount:,}đ ({pct}%)")
+
             for budget, cat_name in rows:
                 spent = await session.scalar(
                     select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
@@ -258,4 +282,58 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             )
         return "\n".join(lines)
 
-    return [get_transactions, get_spending_summary, get_budget_status, forecast_spending, get_goals]
+    @tool
+    async def suggest_budget_amount(category: str = "") -> str:
+        """Gợi ý một mức hạn mức ngân sách hợp lý, tính từ chi tiêu THẬT trung bình của
+        người dùng trong tối đa 3 tháng gần nhất có dữ liệu (không tính tháng hiện tại vì
+        chưa kết thúc) — KHÔNG phải con số tự đoán.
+
+        Dùng công cụ này khi người dùng hỏi kiểu "nên đặt ngân sách ăn uống bao nhiêu",
+        "gợi ý ngân sách tổng cho tôi", trước khi gọi `propose_budget_update` hoặc
+        `propose_overall_budget_update`. Sau khi có gợi ý, PHẢI hỏi người dùng xác nhận
+        trước khi tạo đề xuất — không tự ý áp dụng gợi ý.
+
+        Args:
+            category: Tên danh mục chi tiêu cần gợi ý (ví dụ "Ăn uống"). Để trống để gợi ý
+                mức ngân sách TỔNG (toàn bộ chi tiêu, không theo danh mục).
+        """
+        current_period = date.today().strftime("%Y-%m")
+        async with AsyncSessionLocal() as session:
+            months_used, _avg_income, avg_expense_by_category = await recent_monthly_averages(
+                session, user_id, exclude_period=current_period
+            )
+
+            if not months_used:
+                return "Chưa có đủ lịch sử chi tiêu (cần ít nhất 1 tháng dữ liệu đã hoàn thành) để gợi ý ngân sách."
+
+            if category:
+                chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+                matched = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
+                if matched is None:
+                    return f"Không tìm thấy danh mục chi tiêu '{category}'."
+                avg = avg_expense_by_category.get(matched.name)
+                if not avg:
+                    return f"Chưa có lịch sử chi tiêu cho danh mục '{matched.name}' để gợi ý ngân sách."
+                suggested = ((avg + 49_999) // 50_000) * 50_000
+                return (
+                    f"Trung bình {len(months_used)} tháng gần nhất, bạn chi {avg:,}đ cho {matched.name}. "
+                    f"Gợi ý đặt hạn mức khoảng {suggested:,}đ/tháng (làm tròn lên từ mức chi trung bình thật)."
+                )
+
+            avg_total = sum(avg_expense_by_category.values())
+            if not avg_total:
+                return "Chưa có lịch sử chi tiêu để gợi ý ngân sách tổng."
+            suggested = ((avg_total + 49_999) // 50_000) * 50_000
+            return (
+                f"Trung bình {len(months_used)} tháng gần nhất, tổng chi tiêu thật của bạn là {avg_total:,}đ/tháng. "
+                f"Gợi ý đặt ngân sách tổng khoảng {suggested:,}đ/tháng (làm tròn lên từ mức chi trung bình thật)."
+            )
+
+    return [
+        get_transactions,
+        get_spending_summary,
+        get_budget_status,
+        forecast_spending,
+        get_goals,
+        suggest_budget_amount,
+    ]

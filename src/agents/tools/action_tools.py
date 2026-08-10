@@ -5,7 +5,7 @@ from langchain_core.tools import BaseTool, tool
 from sqlalchemy import select
 
 from src.db.base import AsyncSessionLocal
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, TxType
+from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, OverallBudget, TxType
 
 
 def build_action_tools(user_id: int) -> list[BaseTool]:
@@ -73,6 +73,56 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
 
         return (
             f"Đã tạo đề xuất #{proposal.id}: cập nhật ngân sách {category.name} tháng {period} "
+            f"từ {old_display} thành {new_display}. Lý do: {reason}. "
+            "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì thay đổi."
+        )
+
+    @tool
+    async def propose_overall_budget_update(period: str, new_limit_amount: int, reason: str) -> str:
+        """Đề xuất tạo hoặc cập nhật hạn mức NGÂN SÁCH TỔNG (tổng chi tiêu cả tháng, không
+        theo danh mục cụ thể nào).
+
+        KHÔNG áp dụng thay đổi ngay — chỉ tạo một đề xuất đang chờ người dùng phê duyệt
+        trong giao diện chat. Dùng công cụ này khi người dùng muốn giới hạn TỔNG chi tiêu
+        tháng (ví dụ "đặt ngân sách tổng 10 triệu/tháng"). Nếu người dùng muốn giới hạn MỘT
+        danh mục cụ thể (ăn uống, di chuyển...), dùng `propose_budget_update` thay vì công
+        cụ này.
+
+        Args:
+            period: Tháng áp dụng, định dạng "YYYY-MM".
+            new_limit_amount: Hạn mức tổng đề xuất (VND nguyên, dương).
+            reason: Lý do đề xuất, giải thích ngắn gọn cho người dùng.
+        """
+        async with AsyncSessionLocal() as session:
+            existing = await session.scalar(
+                select(OverallBudget).where(OverallBudget.user_id == user_id, OverallBudget.period == period)
+            )
+            old_display = f"{existing.limit_amount:,}đ" if existing else "Không giới hạn"
+            new_display = f"{new_limit_amount:,}đ"
+
+            proposal = AuditLog(
+                user_id=user_id,
+                action="Cập nhật ngân sách tổng",
+                old_value=old_display,
+                new_value=new_display,
+                source=ActionSource.ai_agent,
+                approval=ApprovalStatus.pending,
+                result="pending",
+                action_payload=json.dumps(
+                    {
+                        "type": "update_overall_budget",
+                        "period": period,
+                        "new_limit_amount": new_limit_amount,
+                        "reason": reason,
+                    }
+                ),
+            )
+            session.add(proposal)
+            await session.commit()
+            await session.refresh(proposal)
+
+        return (
+            f"Đã tạo đề xuất #{proposal.id}: cập nhật ngân sách tổng tháng {period} "
             f"từ {old_display} thành {new_display}. Lý do: {reason}. "
             "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì thay đổi."
         )
@@ -220,4 +270,4 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì được ghi nhận."
         )
 
-    return [propose_budget_update, propose_create_goal, propose_create_transaction]
+    return [propose_budget_update, propose_overall_budget_update, propose_create_goal, propose_create_transaction]

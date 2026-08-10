@@ -8,7 +8,7 @@ from src.db.base import get_db
 from src.db.models import Category, Transaction, TxSource, TxType, User
 from src.models.schemas import OcrConfirmRequest, OcrScanResult, TransactionOut
 from src.services.auth import get_current_user
-from src.services.notifications import evaluate_budget_notification
+from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 from src.services.ocr import scan_receipt
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,10 @@ async def confirm_ocr_scan(
     await db.commit()
     await db.refresh(tx)
 
-    if tx.type == TxType.chi and tx.category_id is not None:
-        await evaluate_budget_notification(db, user.id, tx.category_id, tx.tx_date.strftime("%Y-%m"))
+    if tx.type == TxType.chi:
+        period = tx.tx_date.strftime("%Y-%m")
+        if tx.category_id is not None:
+            await evaluate_budget_notification(db, user.id, tx.category_id, period)
+        await evaluate_overall_budget_notification(db, user.id, period)
 
     return tx

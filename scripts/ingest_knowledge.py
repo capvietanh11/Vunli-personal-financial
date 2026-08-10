@@ -16,7 +16,7 @@ from langchain_chroma import Chroma  # noqa: E402
 from langchain_core.documents import Document  # noqa: E402
 
 from src.config import get_settings  # noqa: E402
-from src.services.knowledge_base import COLLECTION_NAME, _embeddings  # noqa: E402
+from src.services.knowledge_base import COLLECTION_NAME, _embeddings, embedding_api_key_configured  # noqa: E402
 
 
 def _load_docs(knowledge_dir: Path) -> list[Document]:
@@ -34,7 +34,7 @@ def main() -> None:
     knowledge_dir = Path(settings.knowledge_base_dir)
     persist_dir = Path(settings.chroma_persist_dir)
 
-    if not settings.google_api_key:
+    if not embedding_api_key_configured():
         print("GOOGLE_API_KEY chưa được cấu hình trong .env — không thể tạo embeddings. Dừng.")
         raise SystemExit(1)
 

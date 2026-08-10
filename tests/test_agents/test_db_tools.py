@@ -117,6 +117,21 @@ async def test_get_budget_status_computes_spent(seeded_session_factory):
 
 
 @pytest.mark.asyncio
+async def test_get_budget_status_includes_overall_budget(seeded_session_factory):
+    from src.db.models import OverallBudget
+
+    async with seeded_session_factory() as session:
+        session.add(OverallBudget(user_id=1, period="2025-08", limit_amount=5_000_000))
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_budget_status").ainvoke({})
+    assert "TỔNG" in result
+    assert "5,000,000" in result
+    assert "Ăn uống" in result  # still includes the per-category line too
+
+
+@pytest.mark.asyncio
 async def test_get_goals_computes_progress(seeded_session_factory):
     tools = build_finance_db_tools(user_id=1)
     result = await _tool(tools, "get_goals").ainvoke({})
@@ -211,3 +226,63 @@ async def test_forecast_spending_notes_trend_driver(seeded_session_factory):
     result = await _tool(tools, "forecast_spending").ainvoke({})
     assert "thấp hơn mức chi TB gần đây" in result
     assert "55%" in result
+
+
+@pytest.mark.asyncio
+async def test_suggest_budget_amount_insufficient_history(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "suggest_budget_amount").ainvoke({"category": "Ăn uống"})
+    assert "chưa có đủ lịch sử" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_suggest_budget_amount_rounds_up_category_average(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        # A completed prior month (July) gives recent_monthly_averages a real baseline
+        # that excludes the still-in-progress August.
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 7, 10), description="Ăn nhiều",
+                type=TxType.chi, amount=-320000,
+            )
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "suggest_budget_amount").ainvoke({"category": "Ăn uống"})
+    assert "320,000" in result  # the real average, stated plainly
+    assert "350,000" in result  # rounded up to the nearest 50,000
+
+
+@pytest.mark.asyncio
+async def test_suggest_budget_amount_unknown_category(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 7, 10), description="x",
+                type=TxType.chi, amount=-100000,
+            )
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "suggest_budget_amount").ainvoke({"category": "Không tồn tại"})
+    assert "Không tìm thấy danh mục" in result
+
+
+@pytest.mark.asyncio
+async def test_suggest_budget_amount_overall(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 7, 10), description="Ăn nhiều",
+                type=TxType.chi, amount=-320000,
+            )
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "suggest_budget_amount").ainvoke({})
+    assert "tổng" in result.lower()
+    assert "320,000" in result
+    assert "350,000" in result

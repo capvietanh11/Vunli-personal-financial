@@ -11,10 +11,9 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from src.config import get_settings
 from src.db.models import Category
 from src.models.schemas import CsvImportRow
-from src.services.llm import get_llm
+from src.services.llm import get_llm, llm_api_key_configured
 
 logger = logging.getLogger(__name__)
 
@@ -58,10 +57,7 @@ async def suggest_categories(
     if not candidates:
         return {}
 
-    settings = get_settings()
-    if settings.llm_provider == "google" and not settings.google_api_key:
-        return {}
-    if settings.llm_provider == "openai" and not settings.openai_api_key:
+    if not llm_api_key_configured():
         return {}
 
     try:

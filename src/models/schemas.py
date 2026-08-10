@@ -42,7 +42,56 @@ class ChartData(BaseModel):
     data: list[ChartPoint]
 
 
+class DashboardCategoryStat(BaseModel):
+    name: str
+    amount: int
+
+
+class DashboardBudgetStat(BaseModel):
+    total: int
+    over_limit: int
+
+
+class DashboardGoalStat(BaseModel):
+    count: int
+    total_saved: int
+    total_target: int
+
+
+class DashboardSummary(BaseModel):
+    period: str
+    income: int
+    expense: int
+    balance: int
+    savings_rate: float | None = None
+    top_category: DashboardCategoryStat | None = None
+    budget: DashboardBudgetStat
+    goals: DashboardGoalStat
+
+
+class BudgetCard(BaseModel):
+    category: str
+    icon: str
+    color: str
+    period: str
+    spent: int
+    limit: int
+    remaining: int
+    days_left: int
+
+
+class WebCitation(BaseModel):
+    title: str
+    url: str
+    cited_text: str | None = None
+    source_tier: Literal["official", "academic", "nonprofit", "standard"] = "standard"
+
+
 class ChatResponse(BaseModel):
+    citations: list[WebCitation] = Field(
+        default_factory=list,
+        description="Web citations returned by Gemini Google Search grounding for this chat turn",
+    )
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
     proposal_ids: list[int] = Field(
@@ -54,6 +103,18 @@ class ChatResponse(BaseModel):
     chart_data: ChartData | None = Field(
         default=None,
         description="Đặt khi agent gọi request_chart — số liệu tính thẳng từ DB, frontend vẽ biểu đồ trực tiếp",
+    )
+    dashboard_data: DashboardSummary | None = Field(
+        default=None,
+        description="Đặt khi agent gọi request_dashboard_summary — tổng quan tài chính thu gọn, số liệu tính thẳng từ DB",
+    )
+    budget_card: BudgetCard | None = Field(
+        default=None,
+        description="Đặt khi agent gọi request_budget_card — thẻ ngân sách một danh mục, số liệu tính thẳng từ DB",
+    )
+    suggested_replies: list[str] = Field(
+        default_factory=list,
+        description="Đặt khi agent gọi suggest_replies — gợi ý câu tiếp theo hiển thị dạng nút bấm",
     )
 
 
@@ -134,6 +195,23 @@ class BudgetOut(BaseModel):
     period: str
     limit_amount: int
     spent: int = Field(..., description="Tổng chi tiêu thực tế trong kỳ, tính từ transactions")
+
+
+class OverallBudgetCreate(BaseModel):
+    period: str = Field(..., pattern=r"^\d{4}-\d{2}$", description='"YYYY-MM"')
+    limit_amount: int = Field(..., gt=0)
+
+
+class OverallBudgetUpdate(BaseModel):
+    limit_amount: int = Field(..., gt=0)
+
+
+class OverallBudgetOut(BaseModel):
+    id: int
+    user_id: int
+    period: str
+    limit_amount: int
+    spent: int = Field(..., description="Tổng chi tiêu thực tế toàn bộ danh mục trong kỳ")
 
 
 class GoalCreate(BaseModel):
@@ -453,3 +531,24 @@ class OcrConfirmRequest(BaseModel):
     amount: int = Field(..., gt=0)
     category_id: int | None = None
     note: str | None = None
+
+
+# ---- AI usage (per-user) ----
+
+
+class UsageByDay(BaseModel):
+    day: str
+    calls: int
+    tokens: int
+
+
+class UsageSummaryOut(BaseModel):
+    period: str = Field(..., description='Tháng đang tính, "YYYY-MM"')
+    model_name: str
+    calls_this_month: int
+    tokens_this_month: int
+    calls_total: int
+    tokens_total: int
+    success_rate_this_month: float
+    avg_latency_ms_this_month: float | None
+    by_day: list[UsageByDay] = Field(..., description="Từng ngày trong tháng, từ ngày 1 tới hôm nay")

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, Target } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { type ChartData, type Proposal, type UserInputRequest, approveProposal, clearChatHistory, getProposal, listChatHistory, rejectProposal, sendChatMessage } from '@/lib/api';
+import { type BudgetCard, type ChartData, type DashboardSummary, type Proposal, type UserInputRequest, type WebCitation, approveProposal, clearChatHistory, getProposal, listChatHistory, rejectProposal, sendChatMessage } from '@/lib/api';
+import { useConfirm } from '@/components/ConfirmDialog';
 
 interface Message {
   id: number;
@@ -12,6 +13,10 @@ interface Message {
   proposalId?: number;
   userInputRequest?: UserInputRequest;
   chartData?: ChartData;
+  dashboardData?: DashboardSummary;
+  budgetCard?: BudgetCard;
+  suggestedReplies?: string[];
+  citations?: WebCitation[];
 }
 
 const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
@@ -63,6 +68,104 @@ function MiniChart({ chart }: { chart: ChartData }) {
           <Bar dataKey="expense" name="Chi tiêu" fill="#f87171" radius={[4, 4, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
+    </div>
+  );
+}
+
+function MiniDashboard({ data }: { data: DashboardSummary }) {
+  const overBudget = data.budget.over_limit > 0;
+  const goalsPct = data.goals.total_target > 0 ? Math.round((data.goals.total_saved / data.goals.total_target) * 100) : null;
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+      <p className="text-xs font-semibold text-slate-900 mb-3">Tổng quan tháng {data.period}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-xl bg-emerald-50 p-2.5">
+          <p className="text-[10px] text-emerald-700 font-medium mb-0.5">Thu nhập</p>
+          <p className="text-sm font-bold text-emerald-700 font-mono">{fmtVnd(data.income)}</p>
+        </div>
+        <div className="rounded-xl bg-red-50 p-2.5">
+          <p className="text-[10px] text-red-600 font-medium mb-0.5">Chi tiêu</p>
+          <p className="text-sm font-bold text-red-600 font-mono">{fmtVnd(data.expense)}</p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Số dư</p>
+          <p className={`text-sm font-bold font-mono ${data.balance >= 0 ? 'text-slate-900' : 'text-red-600'}`}>{fmtVnd(data.balance)}</p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Tỉ lệ tiết kiệm</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{data.savings_rate !== null ? `${data.savings_rate}%` : '—'}</p>
+        </div>
+      </div>
+      {(data.top_category || data.budget.total > 0 || data.goals.count > 0) && (
+        <div className="mt-2.5 pt-2.5 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+          {data.top_category && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex-shrink-0">Chi nhiều nhất</span>
+              <span className="font-medium text-slate-800 truncate">{data.top_category.name} · {fmtVnd(data.top_category.amount)}</span>
+            </div>
+          )}
+          {data.budget.total > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex-shrink-0">Ngân sách</span>
+              <span className={`font-medium ${overBudget ? 'text-red-600' : 'text-slate-800'}`}>
+                {overBudget ? `${data.budget.over_limit}/${data.budget.total} vượt hạn mức` : `${data.budget.total} danh mục trong tầm kiểm soát`}
+              </span>
+            </div>
+          )}
+          {data.goals.count > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex-shrink-0">Mục tiêu tiết kiệm</span>
+              <span className="font-medium text-slate-800">{data.goals.count} mục tiêu · {goalsPct}%</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniBudgetCard({ card }: { card: BudgetCard }) {
+  const overLimit = card.remaining < 0;
+  const pct = card.limit > 0 ? Math.min(100, Math.round((card.spent / card.limit) * 100)) : 0;
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[320px]">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-full flex items-center justify-center text-lg flex-shrink-0" style={{ background: `${card.color}1a` }}>
+          {card.icon || '💰'}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-slate-900 truncate">{card.category}</p>
+          <p className="text-xs text-slate-500">Đã chi {fmtVnd(card.spent)}/{fmtVnd(card.limit)}</p>
+        </div>
+      </div>
+      <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-full rounded-full ${overLimit ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Còn lại</p>
+          <p className={`text-sm font-bold font-mono ${overLimit ? 'text-red-600' : 'text-slate-900'}`}>{fmtVnd(card.remaining)}</p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Chi cho</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{card.days_left} ngày nữa</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SuggestionChips({ suggestions, onPick }: { suggestions: string[]; onPick: (text: string) => void }) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {suggestions.map(s => (
+        <button key={s} onClick={() => onPick(s)}
+          className="px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
+          {s}
+        </button>
+      ))}
     </div>
   );
 }
@@ -355,6 +458,7 @@ export default function AiChat() {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { confirm, ConfirmDialog } = useConfirm();
 
   useEffect(() => {
     listChatHistory()
@@ -372,7 +476,7 @@ export default function AiChat() {
   }, [messages, loading, historyLoading]);
 
   const handleClearHistory = async () => {
-    if (!window.confirm('Xóa toàn bộ lịch sử trò chuyện với FinMate AI?')) return;
+    if (!(await confirm('Xóa toàn bộ lịch sử trò chuyện với FinMate AI?'))) return;
     try {
       await clearChatHistory();
     } catch {
@@ -388,7 +492,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { response, proposal_ids, user_input_request, chart_data } = await sendChatMessage(text);
+      const { response, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, suggested_replies, citations } = await sendChatMessage(text);
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
@@ -396,6 +500,10 @@ export default function AiChat() {
         proposalId: proposal_ids.length > 0 ? proposal_ids[0] : undefined,
         userInputRequest: user_input_request ?? undefined,
         chartData: chart_data ?? undefined,
+        dashboardData: dashboard_data ?? undefined,
+        budgetCard: budget_card ?? undefined,
+        suggestedReplies: suggested_replies.length > 0 ? suggested_replies : undefined,
+        citations: citations.length > 0 ? citations : undefined,
       };
       setMessages(m => [...m, aiMsg]);
     } catch {
@@ -460,6 +568,25 @@ export default function AiChat() {
                 <MiniUserInput req={msg.userInputRequest} onAnswer={sendMessage} />
               )}
               {msg.chartData && <MiniChart chart={msg.chartData} />}
+              {msg.dashboardData && <MiniDashboard data={msg.dashboardData} />}
+              {msg.budgetCard && <MiniBudgetCard card={msg.budgetCard} />}
+              {msg.suggestedReplies && !loading && msg.id === messages[messages.length - 1].id && (
+                <SuggestionChips suggestions={msg.suggestedReplies} onPick={sendMessage} />
+              )}
+              {msg.citations && msg.citations.length > 0 && (
+                <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 max-w-xl">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 mb-2">Nguon web da kiem chung</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {msg.citations.map(citation => (
+                      <a key={citation.url} href={citation.url} target="_blank" rel="noreferrer"
+                        title={citation.cited_text ?? citation.title}
+                        className="max-w-full truncate rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
+                        {citation.source_tier === 'official' ? 'Chinh thuc: ' : ''}{citation.title}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>
@@ -496,6 +623,7 @@ export default function AiChat() {
       </div>
 
       {activeProposalId !== null && <HITLModal proposalId={activeProposalId} onClose={() => setActiveProposalId(null)} />}
+      {ConfirmDialog}
     </div>
   );
 }

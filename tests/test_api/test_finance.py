@@ -91,6 +91,39 @@ async def test_budget_flow(client):
 
 
 @pytest.mark.asyncio
+async def test_overall_budget_flow(client):
+    r = await client.get("/api/v1/budgets/overall", params={"period": "2025-08"})
+    assert r.status_code == 200
+    assert r.json() is None
+
+    await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-05", "description": "Ăn trưa", "type": "chi", "category_id": 1, "amount": -200000},
+    )
+
+    r = await client.put("/api/v1/budgets/overall", json={"period": "2025-08", "limit_amount": 5_000_000})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["limit_amount"] == 5_000_000
+    assert body["spent"] == 200000
+    overall_id = body["id"]
+
+    # Upsert: same period again updates in place instead of creating a second row.
+    r = await client.put("/api/v1/budgets/overall", json={"period": "2025-08", "limit_amount": 6_000_000})
+    assert r.status_code == 200
+    assert r.json()["id"] == overall_id
+    assert r.json()["limit_amount"] == 6_000_000
+
+    r = await client.get("/api/v1/budgets/overall", params={"period": "2025-08"})
+    assert r.status_code == 200
+    assert r.json()["limit_amount"] == 6_000_000
+
+    r = await client.delete(f"/api/v1/budgets/overall/{overall_id}")
+    assert r.status_code == 204
+    assert (await client.get("/api/v1/budgets/overall", params={"period": "2025-08"})).json() is None
+
+
+@pytest.mark.asyncio
 async def test_goal_flow(client):
     r = await client.post("/api/v1/goals", json={"name": "Mua xe", "target_amount": 1000000})
     assert r.status_code == 201

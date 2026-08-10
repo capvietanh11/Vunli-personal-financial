@@ -1,0 +1,64 @@
+from datetime import date, datetime, time, timedelta
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.config import get_settings
+from src.db.base import get_db
+from src.db.models import AgentLog, AgentStatus, User
+from src.models.schemas import UsageByDay, UsageSummaryOut
+from src.services.auth import get_current_user
+from src.services.period import period_bounds
+
+router = APIRouter()
+
+
+@router.get("/usage/summary", response_model=UsageSummaryOut)
+async def get_usage_summary(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """AI usage for the current user only — every number here is a real SQL
+    aggregate over their own agent_logs rows, not an estimate."""
+    settings = get_settings()
+    today = date.today()
+    period = today.strftime("%Y-%m")
+    month_start, _month_end = period_bounds(period)
+    month_start_dt = datetime.combine(month_start, time.min)
+
+    calls_total = await db.scalar(select(func.count(AgentLog.id)).where(AgentLog.user_id == user.id)) or 0
+    tokens_total = await db.scalar(
+        select(func.coalesce(func.sum(AgentLog.tokens), 0)).where(AgentLog.user_id == user.id)
+    ) or 0
+
+    month_logs = (
+        await db.scalars(
+            select(AgentLog).where(AgentLog.user_id == user.id, AgentLog.created_at >= month_start_dt)
+        )
+    ).all()
+
+    calls_this_month = len(month_logs)
+    tokens_this_month = sum(log.tokens or 0 for log in month_logs)
+    success_this_month = sum(1 for log in month_logs if log.status == AgentStatus.success)
+    latencies = [log.latency_ms for log in month_logs if log.latency_ms is not None]
+
+    by_day: dict[str, dict[str, int]] = {}
+    day = month_start
+    while day <= today:
+        by_day[day.isoformat()] = {"calls": 0, "tokens": 0}
+        day += timedelta(days=1)
+    for log in month_logs:
+        key = log.created_at.date().isoformat()
+        if key in by_day:
+            by_day[key]["calls"] += 1
+            by_day[key]["tokens"] += log.tokens or 0
+
+    return UsageSummaryOut(
+        period=period,
+        model_name=settings.model_name,
+        calls_this_month=calls_this_month,
+        tokens_this_month=tokens_this_month,
+        calls_total=calls_total,
+        tokens_total=tokens_total,
+        success_rate_this_month=round((success_this_month / calls_this_month) * 100, 1) if calls_this_month else 0.0,
+        avg_latency_ms_this_month=round(sum(latencies) / len(latencies), 0) if latencies else None,
+        by_day=[UsageByDay(day=k, calls=v["calls"], tokens=v["tokens"]) for k, v in by_day.items()],
+    )

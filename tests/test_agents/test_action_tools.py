@@ -5,7 +5,18 @@ import pytest_asyncio
 from sqlalchemy import select
 
 from src.agents.tools.action_tools import build_action_tools
-from src.db.models import ApprovalStatus, AuditLog, Budget, Category, Goal, Role, Transaction, TxType, User
+from src.db.models import (
+    ApprovalStatus,
+    AuditLog,
+    Budget,
+    Category,
+    Goal,
+    OverallBudget,
+    Role,
+    Transaction,
+    TxType,
+    User,
+)
 from tests.conftest import make_test_session_factory
 
 
@@ -69,6 +80,34 @@ async def test_propose_budget_update_unknown_category(seeded_session_factory):
 
     async with seeded_session_factory() as session:
         assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_overall_budget_update_creates_pending_proposal(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_overall_budget_update")
+
+    result = await propose.ainvoke(
+        {"period": "2025-08", "new_limit_amount": 10_000_000, "reason": "muốn tiết kiệm hơn"}
+    )
+    assert "đề xuất #" in result
+    assert "Không giới hạn" in result
+    assert "10,000,000đ" in result
+
+    async with seeded_session_factory() as session:
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        assert proposal.action == "Cập nhật ngân sách tổng"
+        assert proposal.approval == ApprovalStatus.pending
+        payload = json.loads(proposal.action_payload)
+        assert payload == {
+            "type": "update_overall_budget",
+            "period": "2025-08",
+            "new_limit_amount": 10_000_000,
+            "reason": "muốn tiết kiệm hơn",
+        }
+
+        # Nothing actually applied yet — no OverallBudget row should exist.
+        assert (await session.execute(select(OverallBudget))).scalars().first() is None
 
 
 @pytest.mark.asyncio

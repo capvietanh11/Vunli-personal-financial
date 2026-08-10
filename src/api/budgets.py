@@ -3,8 +3,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import Budget, Category, Transaction, TxType, User
-from src.models.schemas import BudgetCreate, BudgetOut, BudgetUpdate
+from src.db.models import Budget, Category, OverallBudget, Transaction, TxType, User
+from src.models.schemas import BudgetCreate, BudgetOut, BudgetUpdate, OverallBudgetCreate, OverallBudgetOut
+from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
 from src.services.period import period_bounds
 
@@ -90,6 +91,53 @@ async def create_budget(
         limit_amount=budget.limit_amount,
         spent=0,
     )
+
+
+async def _overall_budget_out(db: AsyncSession, overall: OverallBudget) -> OverallBudgetOut:
+    _income, expense = await income_expense_totals(db, overall.user_id, overall.period)
+    return OverallBudgetOut(
+        id=overall.id, user_id=overall.user_id, period=overall.period,
+        limit_amount=overall.limit_amount, spent=expense,
+    )
+
+
+# NOTE: these /budgets/overall routes must stay registered before the dynamic
+# /budgets/{budget_id} routes below — otherwise FastAPI matches "overall" against
+# {budget_id}: int first and 422s instead of falling through to these handlers.
+@router.get("/budgets/overall", response_model=OverallBudgetOut | None)
+async def get_overall_budget(period: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    overall = await db.scalar(select(OverallBudget).where(OverallBudget.user_id == user.id, OverallBudget.period == period))
+    if overall is None:
+        return None
+    return await _overall_budget_out(db, overall)
+
+
+@router.put("/budgets/overall", response_model=OverallBudgetOut)
+async def upsert_overall_budget(
+    payload: OverallBudgetCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    overall = await db.scalar(
+        select(OverallBudget).where(OverallBudget.user_id == user.id, OverallBudget.period == payload.period)
+    )
+    if overall is None:
+        overall = OverallBudget(user_id=user.id, period=payload.period, limit_amount=payload.limit_amount)
+        db.add(overall)
+    else:
+        overall.limit_amount = payload.limit_amount
+    await db.commit()
+    await db.refresh(overall)
+    return await _overall_budget_out(db, overall)
+
+
+@router.delete("/budgets/overall/{overall_budget_id}", status_code=204)
+async def delete_overall_budget(
+    overall_budget_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    overall = await db.get(OverallBudget, overall_budget_id)
+    if overall is None or overall.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ngân sách tổng")
+    await db.delete(overall)
+    await db.commit()
 
 
 @router.put("/budgets/{budget_id}", response_model=BudgetOut)

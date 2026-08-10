@@ -179,6 +179,22 @@ class Budget(Base):
     category: Mapped[Category] = relationship(back_populates="budgets")
 
 
+class OverallBudget(Base):
+    """A total spending cap for one month, independent of any per-category Budget —
+    tracks the user's whole month, not a single category."""
+
+    __tablename__ = "overall_budgets"
+    __table_args__ = (UniqueConstraint("user_id", "period", name="uq_overall_budget_user_period"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    period: Mapped[str] = mapped_column(String(7))  # "YYYY-MM"
+    limit_amount: Mapped[int] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    user: Mapped[User] = relationship()
+
+
 class Goal(Base):
     __tablename__ = "goals"
 

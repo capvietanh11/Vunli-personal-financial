@@ -13,6 +13,7 @@ from src.db.models import (
     Budget,
     Category,
     Goal,
+    OverallBudget,
     Role,
     Transaction,
     TxSource,
@@ -21,7 +22,7 @@ from src.db.models import (
 )
 from src.models.schemas import ProposalOut
 from src.services.auth import get_current_user
-from src.services.notifications import evaluate_budget_notification
+from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 
 router = APIRouter()
 
@@ -100,6 +101,20 @@ async def approve_proposal(
                     limit_amount=payload["new_limit_amount"],
                 )
             )
+    elif payload["type"] == "update_overall_budget":
+        existing = await db.scalar(
+            select(OverallBudget).where(
+                OverallBudget.user_id == proposal.user_id, OverallBudget.period == payload["period"]
+            )
+        )
+        if existing is not None:
+            existing.limit_amount = payload["new_limit_amount"]
+        else:
+            db.add(
+                OverallBudget(
+                    user_id=proposal.user_id, period=payload["period"], limit_amount=payload["new_limit_amount"]
+                )
+            )
     elif payload["type"] == "create_goal":
         db.add(
             Goal(
@@ -131,9 +146,11 @@ async def approve_proposal(
     await db.commit()
     await db.refresh(proposal)
 
-    if payload["type"] == "create_transaction" and payload["tx_type"] == "chi" and payload["category_id"] is not None:
+    if payload["type"] == "create_transaction" and payload["tx_type"] == "chi":
         period = date.fromisoformat(payload["tx_date"]).strftime("%Y-%m")
-        await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
+        if payload["category_id"] is not None:
+            await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
+        await evaluate_overall_budget_notification(db, proposal.user_id, period)
 
     return await _to_proposal_out(db, proposal)
 

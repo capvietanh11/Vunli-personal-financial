@@ -3,7 +3,17 @@ import json
 import pytest
 from sqlalchemy import select
 
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Goal, Notification, Transaction, TxSource
+from src.db.models import (
+    ActionSource,
+    ApprovalStatus,
+    AuditLog,
+    Budget,
+    Goal,
+    Notification,
+    OverallBudget,
+    Transaction,
+    TxSource,
+)
 
 
 async def _seed_pending_transaction_proposal(session_factory, **payload_overrides) -> int:
@@ -51,6 +61,33 @@ async def _seed_pending_proposal(session_factory, **overrides) -> int:
             action="Cập nhật ngân sách",
             old_value="Không giới hạn",
             new_value="300,000đ",
+            source=ActionSource.ai_agent,
+            approval=ApprovalStatus.pending,
+            result="pending",
+            action_payload=json.dumps(payload),
+            **overrides,
+        )
+        session.add(proposal)
+        await session.commit()
+        await session.refresh(proposal)
+        return proposal.id
+
+
+async def _seed_pending_overall_budget_proposal(session_factory, **overrides) -> int:
+    payload = {
+        "type": "update_overall_budget",
+        "period": "2025-08",
+        "new_limit_amount": 10_000_000,
+        "reason": "test",
+    }
+    payload.update(overrides.pop("payload", {}))
+
+    async with session_factory() as session:
+        proposal = AuditLog(
+            user_id=1,
+            action="Cập nhật ngân sách tổng",
+            old_value="Không giới hạn",
+            new_value="10,000,000đ",
             source=ActionSource.ai_agent,
             approval=ApprovalStatus.pending,
             result="pending",
@@ -176,6 +213,54 @@ async def test_get_unknown_proposal_404(client_with_db):
 
 
 @pytest.mark.asyncio
+async def test_approve_overall_budget_proposal_creates_overall_budget(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_overall_budget_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+    assert r.json()["approval"] == "approved"
+
+    async with session_factory() as session:
+        overall = (await session.execute(select(OverallBudget))).scalar_one()
+        assert overall.limit_amount == 10_000_000
+        assert overall.period == "2025-08"
+        assert overall.user_id == 1
+
+
+@pytest.mark.asyncio
+async def test_approve_overall_budget_proposal_updates_existing(client_with_db):
+    client, session_factory = client_with_db
+
+    async with session_factory() as session:
+        session.add(OverallBudget(user_id=1, period="2025-08", limit_amount=5_000_000))
+        await session.commit()
+
+    proposal_id = await _seed_pending_overall_budget_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        overalls = (await session.execute(select(OverallBudget))).scalars().all()
+        assert len(overalls) == 1
+        assert overalls[0].limit_amount == 10_000_000
+
+
+@pytest.mark.asyncio
+async def test_reject_overall_budget_proposal_does_not_touch_overall_budget(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_overall_budget_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/reject")
+    assert r.status_code == 200
+    assert r.json()["approval"] == "rejected"
+
+    async with session_factory() as session:
+        assert (await session.execute(select(OverallBudget))).scalars().first() is None
+
+
+@pytest.mark.asyncio
 async def test_get_goal_proposal_has_no_category(client_with_db):
     client, session_factory = client_with_db
     proposal_id = await _seed_pending_goal_proposal(session_factory)
@@ -297,3 +382,23 @@ async def test_approve_transaction_proposal_triggers_budget_notification(client_
         notification = (await session.execute(select(Notification))).scalar_one()
         assert notification.type == "budget_warning"
         assert notification.ref_type == "budget"
+
+
+@pytest.mark.asyncio
+async def test_approve_transaction_proposal_triggers_overall_budget_notification(client_with_db):
+    client, session_factory = client_with_db
+
+    async with session_factory() as session:
+        session.add(OverallBudget(user_id=1, period="2025-08", limit_amount=100_000))
+        await session.commit()
+
+    # No category on the transaction — still counts toward the overall total.
+    proposal_id = await _seed_pending_transaction_proposal(session_factory, category_id=None, amount=-90000)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        notification = (await session.execute(select(Notification))).scalar_one()
+        assert notification.type == "budget_warning"
+        assert notification.ref_type == "overall_budget"

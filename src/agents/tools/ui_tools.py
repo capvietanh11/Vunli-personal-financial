@@ -1,9 +1,12 @@
+from datetime import date
+
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.db.base import AsyncSessionLocal
-from src.db.models import Transaction
-from src.services.analytics import spending_by_category
+from src.db.models import Budget, Category, Goal, Transaction, TxType
+from src.services.analytics import income_expense_totals, spending_by_category
+from src.services.period import period_bounds
 
 
 @tool
@@ -32,6 +35,23 @@ def request_user_input(input_type: str, prompt: str, options: list[str] | None =
     if input_type not in ("date", "choice", "amount", "confirm"):
         return f"input_type '{input_type}' không hợp lệ. Dùng 'date', 'choice', 'amount', hoặc 'confirm'."
     return "Đã hiển thị giao diện nhập liệu cho người dùng trong khung chat."
+
+
+@tool
+def suggest_replies(suggestions: list[str]) -> str:
+    """Gợi ý 2-4 câu tiếp theo ngắn gọn, đúng ngữ cảnh nội dung vừa trao đổi, hiển thị dưới
+    dạng nút bấm để người dùng chọn nhanh thay vì phải tự gõ — ví dụ sau khi trả lời về ngân
+    sách một danh mục, gợi ý 'Nhắc khi gần hết ngân sách', 'Thêm ngân sách mục khác'.
+
+    Chỉ gọi công cụ này khi có gợi ý THẬT SỰ liên quan trực tiếp tới nội dung vừa trả lời —
+    không gọi cho lời chào chung chung, và không bịa gợi ý không liên quan tới cuộc trò chuyện.
+    Mỗi gợi ý PHẢI là một câu người dùng có thể bấm để gửi thẳng làm tin nhắn tiếp theo (viết
+    ở ngôi thứ nhất, ngắn gọn, tối đa khoảng 6 từ nếu có thể).
+
+    Args:
+        suggestions: Danh sách 2-4 gợi ý ngắn gọn.
+    """
+    return "Đã hiển thị các gợi ý tiếp theo cho người dùng."
 
 
 def build_chart_tools(user_id: int) -> list[BaseTool]:
@@ -124,3 +144,140 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
             )
 
     return [request_chart]
+
+
+def build_dashboard_tools(user_id: int) -> list[BaseTool]:
+    """Tool that renders a compact financial overview widget in the chat UI — every
+    number computed here from the DB the same way the full /user/dashboard page is,
+    stashed as the ToolMessage's artifact so the model can't restate a drifted figure."""
+
+    @tool(response_format="content_and_artifact")
+    async def request_dashboard_summary(period: str = "") -> tuple[str, dict]:
+        """Hiển thị một widget tổng quan tài chính thu gọn ngay trong khung chat: thu/chi/số
+        dư, tỉ lệ tiết kiệm, danh mục chi nhiều nhất, tình trạng ngân sách, và tiến độ mục tiêu
+        tiết kiệm — tất cả tính thẳng từ dữ liệu thật của người dùng.
+
+        Dùng công cụ này khi người dùng hỏi tổng quan kiểu "tình hình tài chính tháng này thế
+        nào", "cho tôi xem tổng quan/dashboard", thay vì liệt kê từng con số rời rạc bằng văn
+        bản dài dòng. Nếu người dùng chỉ hỏi MỘT khía cạnh cụ thể (chỉ ngân sách, chỉ mục
+        tiêu, chỉ biểu đồ), dùng công cụ chuyên biệt tương ứng thay vì công cụ này.
+
+        Args:
+            period: Tháng cần xem, định dạng "YYYY-MM". Để trống để dùng tháng hiện tại.
+        """
+        resolved_period = period or date.today().strftime("%Y-%m")
+        async with AsyncSessionLocal() as session:
+            income, expense = await income_expense_totals(session, user_id, resolved_period)
+            balance = income - expense
+            savings_rate = round((income - expense) / income * 100, 1) if income > 0 else None
+
+            breakdown = await spending_by_category(session, user_id, resolved_period)
+            top_category = {"name": breakdown[0][0], "amount": breakdown[0][1]} if breakdown else None
+
+            start, end = period_bounds(resolved_period)
+            budgets = (
+                await session.execute(select(Budget).where(Budget.user_id == user_id, Budget.period == resolved_period))
+            ).scalars().all()
+            over_limit = 0
+            for b in budgets:
+                spent = await session.scalar(
+                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                        Transaction.user_id == user_id,
+                        Transaction.category_id == b.category_id,
+                        Transaction.type == TxType.chi,
+                        Transaction.tx_date.between(start, end),
+                    )
+                )
+                if b.limit_amount and spent > b.limit_amount:
+                    over_limit += 1
+
+            goals = (await session.execute(select(Goal).where(Goal.user_id == user_id))).scalars().all()
+
+        artifact = {
+            "period": resolved_period,
+            "income": income,
+            "expense": expense,
+            "balance": balance,
+            "savings_rate": savings_rate,
+            "top_category": top_category,
+            "budget": {"total": len(budgets), "over_limit": over_limit},
+            "goals": {
+                "count": len(goals),
+                "total_saved": sum(g.saved_amount for g in goals),
+                "total_target": sum(g.target_amount for g in goals),
+            },
+        }
+        content = (
+            f"Đã hiển thị tổng quan tài chính tháng {resolved_period}: thu {income:,}đ, chi {expense:,}đ, "
+            f"số dư {balance:,}đ."
+        )
+        return content, artifact
+
+    return [request_dashboard_summary]
+
+
+def build_budget_card_tools(user_id: int) -> list[BaseTool]:
+    """Tool that renders a single-category budget status card in the chat UI — computed
+    from the DB the same way /user/budget is, stashed as the ToolMessage's artifact."""
+
+    @tool(response_format="content_and_artifact")
+    async def request_budget_card(category: str, period: str = "") -> tuple[str, dict]:
+        """Hiển thị một thẻ ngân sách thu gọn ngay trong khung chat cho MỘT danh mục cụ thể:
+        đã chi bao nhiêu / hạn mức, còn lại bao nhiêu, còn bao nhiêu ngày trong kỳ.
+
+        Dùng công cụ này khi người dùng hỏi về ngân sách của MỘT danh mục cụ thể (ví dụ "ngân
+        sách ăn uống thế nào", "tôi còn bao nhiêu tiền cho mua sắm tháng này") — thay vì trả
+        lời bằng văn bản. Nếu người dùng hỏi về nhiều danh mục hoặc toàn bộ ngân sách cùng lúc,
+        dùng `get_budget_status` thay vì công cụ này.
+
+        Args:
+            category: Tên danh mục chi tiêu cần xem (ví dụ "Ăn uống").
+            period: Tháng cần xem, định dạng "YYYY-MM". Để trống để dùng tháng hiện tại.
+        """
+        resolved_period = period or date.today().strftime("%Y-%m")
+        async with AsyncSessionLocal() as session:
+            # Matched in Python, not SQL — SQLite's LOWER() doesn't fold Vietnamese
+            # diacritics, so func.lower() would silently never match here.
+            chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+            cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
+            if cat is None:
+                return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}
+
+            budget = await session.scalar(
+                select(Budget).where(
+                    Budget.user_id == user_id, Budget.category_id == cat.id, Budget.period == resolved_period
+                )
+            )
+            if budget is None:
+                return f"Chưa có ngân sách cho danh mục '{cat.name}' trong tháng {resolved_period}.", {}
+
+            start, end = period_bounds(resolved_period)
+            spent = await session.scalar(
+                select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                    Transaction.user_id == user_id,
+                    Transaction.category_id == cat.id,
+                    Transaction.type == TxType.chi,
+                    Transaction.tx_date.between(start, end),
+                )
+            )
+
+        remaining = budget.limit_amount - spent
+        days_left = max(0, (end - date.today()).days)
+
+        artifact = {
+            "category": cat.name,
+            "icon": cat.icon,
+            "color": cat.color,
+            "period": resolved_period,
+            "spent": spent,
+            "limit": budget.limit_amount,
+            "remaining": remaining,
+            "days_left": days_left,
+        }
+        content = (
+            f"Đã hiển thị thẻ ngân sách '{cat.name}' tháng {resolved_period}: đã chi {spent:,}đ / "
+            f"hạn mức {budget.limit_amount:,}đ, còn lại {remaining:,}đ."
+        )
+        return content, artifact
+
+    return [request_budget_card]

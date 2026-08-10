@@ -66,6 +66,103 @@ class _FakeChartAgent:
         }
 
 
+class _FakeDashboardAgent:
+    """Simulates a turn where the agent called request_dashboard_summary — the frontend
+    should get the real numbers from the ToolMessage's artifact, never anything the
+    model said in its reply text."""
+
+    async def ainvoke(self, payload):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Đã hiển thị tổng quan tài chính tháng 2025-07: thu 15,000,000đ, chi 8,500,000đ, số dư 6,500,000đ.",
+                    name="request_dashboard_summary",
+                    tool_call_id="call_dash_1",
+                    artifact={
+                        "period": "2025-07",
+                        "income": 15_000_000,
+                        "expense": 8_500_000,
+                        "balance": 6_500_000,
+                        "savings_rate": 43.3,
+                        "top_category": {"name": "Ăn uống", "amount": 3_000_000},
+                        "budget": {"total": 4, "over_limit": 1},
+                        "goals": {"count": 2, "total_saved": 5_000_000, "total_target": 20_000_000},
+                    },
+                ),
+                AIMessage(content="Đây là tổng quan tài chính tháng 7 của bạn."),
+            ]
+        }
+
+
+class _FakeBudgetCardAgent:
+    """Simulates a turn where the agent called request_budget_card AND suggest_replies —
+    the frontend should get real numbers from the artifact, and suggestions straight off
+    the tool call args, never anything the model said in its reply text."""
+
+    async def ainvoke(self, payload):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Đã hiển thị thẻ ngân sách 'Ăn uống' tháng 2025-07: đã chi 0đ / hạn mức 2,000,000đ, còn lại 2,000,000đ.",
+                    name="request_budget_card",
+                    tool_call_id="call_budget_1",
+                    artifact={
+                        "category": "Ăn uống",
+                        "icon": "🍔",
+                        "color": "#f59e0b",
+                        "period": "2025-07",
+                        "spent": 0,
+                        "limit": 2_000_000,
+                        "remaining": 2_000_000,
+                        "days_left": 21,
+                    },
+                ),
+                AIMessage(
+                    content="Ngân sách Ăn uống của bạn còn nguyên 2.000.000đ.",
+                    tool_calls=[
+                        {
+                            "name": "suggest_replies",
+                            "args": {"suggestions": ["Nhắc khi gần hết ngân sách", "Thêm ngân sách mục khác"]},
+                            "id": "call_suggest_1",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+            ]
+        }
+
+
+class _FakeWebResearchAgent:
+    """Returns the web tool artifact so the API must expose structured citations."""
+
+    async def ainvoke(self, payload):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Grounded web evidence is available.",
+                    name="research_web",
+                    tool_call_id="call_web_1",
+                    artifact={
+                        "citations": [
+                            {
+                                "title": "State Bank",
+                                "url": "https://www.sbv.gov.vn/example",
+                                "cited_text": "Interest-rate information",
+                                "source_tier": "official",
+                            }
+                        ],
+                        "cache_status": "miss",
+                        "search_queries": ["interest rate Vietnam"],
+                    },
+                ),
+                AIMessage(content="Day la thong tin da duoc kiem chung tren web."),
+            ]
+        }
+
+
 class _FakeProposalAgent:
     """Simulates a turn where a propose_* tool created a pending HITL proposal —
     same '#<id>' text pattern the real tools embed for _extract_proposal_ids."""
@@ -265,6 +362,87 @@ async def test_chat_no_chart_data_by_default(client, monkeypatch):
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
     assert r.json()["chart_data"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_dashboard_data(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeDashboardAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Tình hình tài chính tháng này thế nào?"})
+    assert r.status_code == 200
+    dashboard = r.json()["dashboard_data"]
+    assert dashboard["period"] == "2025-07"
+    assert dashboard["balance"] == 6_500_000
+    assert dashboard["top_category"] == {"name": "Ăn uống", "amount": 3_000_000}
+    assert dashboard["budget"] == {"total": 4, "over_limit": 1}
+    assert dashboard["goals"] == {"count": 2, "total_saved": 5_000_000, "total_target": 20_000_000}
+
+
+@pytest.mark.asyncio
+async def test_chat_no_dashboard_data_by_default(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+
+    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    assert r.status_code == 200
+    assert r.json()["dashboard_data"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_budget_card_and_suggested_replies(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeBudgetCardAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Ngân sách ăn uống thế nào?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["budget_card"] == {
+        "category": "Ăn uống",
+        "icon": "🍔",
+        "color": "#f59e0b",
+        "period": "2025-07",
+        "spent": 0,
+        "limit": 2_000_000,
+        "remaining": 2_000_000,
+        "days_left": 21,
+    }
+    assert body["suggested_replies"] == ["Nhắc khi gần hết ngân sách", "Thêm ngân sách mục khác"]
+
+
+@pytest.mark.asyncio
+async def test_chat_no_budget_card_or_suggestions_by_default(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+
+    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["budget_card"] is None
+    assert body["suggested_replies"] == []
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_web_citations(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeWebResearchAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Lai suat hien nay nhu the nao?"})
+
+    assert r.status_code == 200
+    assert r.json()["citations"] == [
+        {
+            "title": "State Bank",
+            "url": "https://www.sbv.gov.vn/example",
+            "cited_text": "Interest-rate information",
+            "source_tier": "official",
+        }
+    ]
 
 
 @pytest.mark.asyncio

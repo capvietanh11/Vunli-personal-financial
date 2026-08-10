@@ -6,14 +6,18 @@ from src.db.base import get_db
 from src.db.models import Transaction, TxType, User
 from src.models.schemas import TransactionCreate, TransactionOut, TransactionUpdate
 from src.services.auth import get_current_user
-from src.services.notifications import evaluate_budget_notification
+from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 
 router = APIRouter()
 
 
 async def _check_budget_notification(db: AsyncSession, tx: Transaction) -> None:
-    if tx.type == TxType.chi and tx.category_id is not None:
-        await evaluate_budget_notification(db, tx.user_id, tx.category_id, tx.tx_date.strftime("%Y-%m"))
+    if tx.type != TxType.chi:
+        return
+    period = tx.tx_date.strftime("%Y-%m")
+    if tx.category_id is not None:
+        await evaluate_budget_notification(db, tx.user_id, tx.category_id, period)
+    await evaluate_overall_budget_notification(db, tx.user_id, period)
 
 
 async def _get_owned_transaction(db: AsyncSession, tx_id: int, user_id: int) -> Transaction:

@@ -8,7 +8,7 @@ from src.models.schemas import CsvImportConfirmRequest, CsvImportPreview, CsvImp
 from src.services.auth import get_current_user
 from src.services.categorization import suggest_categories
 from src.services.csv_import import parse_csv_preview
-from src.services.notifications import evaluate_budget_notification
+from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 
 router = APIRouter()
 
@@ -47,6 +47,7 @@ async def confirm_csv_import(
     payload: CsvImportConfirmRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     touched_budgets: set[tuple[int, str]] = set()
+    touched_periods: set[str] = set()
     for row in payload.rows:
         signed_amount = -abs(row.amount) if row.type == TxType.chi else abs(row.amount)
         db.add(
@@ -61,11 +62,15 @@ async def confirm_csv_import(
                 source=TxSource.csv_import,
             )
         )
-        if row.type == TxType.chi and row.category_id is not None:
-            touched_budgets.add((row.category_id, row.tx_date.strftime("%Y-%m")))
+        if row.type == TxType.chi:
+            touched_periods.add(row.tx_date.strftime("%Y-%m"))
+            if row.category_id is not None:
+                touched_budgets.add((row.category_id, row.tx_date.strftime("%Y-%m")))
     await db.commit()
 
     for category_id, period in touched_budgets:
         await evaluate_budget_notification(db, user.id, category_id, period)
+    for period in touched_periods:
+        await evaluate_overall_budget_notification(db, user.id, period)
 
     return CsvImportResult(imported=len(payload.rows))

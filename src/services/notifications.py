@@ -17,6 +17,7 @@ from src.db.models import (
     Notification,
     NotificationSeverity,
     NotificationType,
+    OverallBudget,
     Transaction,
     TxType,
 )
@@ -98,6 +99,43 @@ async def evaluate_budget_notification(db: AsyncSession, user_id: int, category_
             severity=NotificationSeverity.danger if tier == "exceeded" else NotificationSeverity.warning,
             ref_type="budget",
             ref_id=budget.id,
+        )
+    )
+    await db.commit()
+
+
+async def evaluate_overall_budget_notification(db: AsyncSession, user_id: int, period: str) -> None:
+    overall = await db.scalar(
+        select(OverallBudget).where(OverallBudget.user_id == user_id, OverallBudget.period == period)
+    )
+    if overall is None or overall.limit_amount <= 0:
+        return
+
+    start, end = period_bounds(period)
+    spent = await db.scalar(
+        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+            Transaction.user_id == user_id,
+            Transaction.type == TxType.chi,
+            Transaction.tx_date.between(start, end),
+        )
+    )
+    pct = round((spent / overall.limit_amount) * 100)
+    tier = _budget_tier(pct)
+    if tier is None:
+        return
+
+    if await _last_tier(db, user_id, "overall_budget", overall.id) == tier:
+        return
+
+    db.add(
+        Notification(
+            user_id=user_id,
+            type=_TIER_TYPE[tier],
+            title=f"Ngân sách tổng {'đã vượt hạn mức' if tier == 'exceeded' else 'sắp vượt hạn mức'}",
+            body=f"Đã chi {spent:,}đ / {overall.limit_amount:,}đ ({pct}%) tổng chi tiêu tháng {period}.",
+            severity=NotificationSeverity.danger if tier == "exceeded" else NotificationSeverity.warning,
+            ref_type="overall_budget",
+            ref_id=overall.id,
         )
     )
     await db.commit()

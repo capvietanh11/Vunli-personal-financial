@@ -5,7 +5,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import get_settings
 from src.db.base import get_db
 from src.db.models import AgentLog, AgentStatus, ApprovalStatus, AuditLog, Category, Transaction, User
 from src.models.schemas import (
@@ -23,6 +22,7 @@ from src.models.schemas import (
 )
 from src.services.auth import require_admin
 from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_data
+from src.services.llm import llm_api_key_configured, resolved_llm_model_name
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
@@ -115,8 +115,6 @@ async def delete_category(category_id: int, db: AsyncSession = Depends(get_db)):
 
 @router.get("/stats", response_model=AdminStatsOut)
 async def get_stats(db: AsyncSession = Depends(get_db)):
-    settings = get_settings()
-
     total_users = await db.scalar(select(func.count(User.id))) or 0
     total_transactions = await db.scalar(select(func.count(Transaction.id))) or 0
     total_agent_calls = await db.scalar(select(func.count(AgentLog.id))) or 0
@@ -142,7 +140,7 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
             if log.status == AgentStatus.error:
                 by_day[day_key]["errors"] += 1
 
-    key_configured = bool(settings.google_api_key if settings.llm_provider == "google" else settings.openai_api_key)
+    key_configured = llm_api_key_configured()
 
     return AdminStatsOut(
         total_users=total_users,
@@ -155,7 +153,7 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
         calls_by_day=[AgentCallsByDay(day=k, calls=v["calls"], errors=v["errors"]) for k, v in by_day.items()],
         api_status="online",
         ai_model_status="online" if key_configured else "missing_api_key",
-        ai_model_name=settings.model_name,
+        ai_model_name=resolved_llm_model_name(),
         database_status="online",
     )
 

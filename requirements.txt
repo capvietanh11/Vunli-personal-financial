@@ -10,6 +10,8 @@ python-multipart>=0.0.20  # required by FastAPI for multipart/form file uploads 
 langchain>=0.3.0
 langchain-openai>=0.3.0
 langchain-google-genai>=2.0.0
+# Used directly for Gemini Google Search grounding in the web RAG service.
+google-genai>=2.16.0
 langgraph>=0.2.0
 
 # Database

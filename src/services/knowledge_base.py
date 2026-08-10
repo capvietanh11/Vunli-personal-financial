@@ -18,10 +18,37 @@ COLLECTION_NAME = "finance_knowledge"
 
 
 def _embeddings():
+    settings = get_settings()
+    if settings.embedding_provider in {"openai", "openai_compatible"}:
+        from langchain_openai import OpenAIEmbeddings
+
+        is_compatible = settings.embedding_provider == "openai_compatible"
+        model_name = settings.embedding_model_name
+        if is_compatible and settings.openai_compatible_embedding_model:
+            model_name = settings.openai_compatible_embedding_model
+        kwargs = {
+            "model": model_name,
+            "api_key": settings.openai_compatible_api_key if is_compatible else settings.openai_api_key,
+        }
+        if is_compatible:
+            kwargs["base_url"] = settings.openai_compatible_base_url
+        if settings.embedding_dimensions is not None:
+            kwargs["dimensions"] = settings.embedding_dimensions
+        return OpenAIEmbeddings(**kwargs)
+
     from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-    settings = get_settings()
     return GoogleGenerativeAIEmbeddings(model=settings.embedding_model_name, google_api_key=settings.google_api_key)
+
+
+def embedding_api_key_configured() -> bool:
+    """Whether the configured embedding provider has a usable API key."""
+    settings = get_settings()
+    if settings.embedding_provider == "openai":
+        return bool(settings.openai_api_key)
+    if settings.embedding_provider == "openai_compatible":
+        return bool(settings.openai_compatible_api_key and settings.openai_compatible_base_url)
+    return bool(settings.google_api_key)
 
 
 @lru_cache
@@ -29,7 +56,7 @@ def _get_vectorstore():
     import os
 
     settings = get_settings()
-    if not settings.google_api_key or not os.path.isdir(settings.chroma_persist_dir):
+    if not embedding_api_key_configured() or not os.path.isdir(settings.chroma_persist_dir):
         return None
 
     from langchain_chroma import Chroma

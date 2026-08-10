@@ -65,6 +65,42 @@ async def test_staying_in_same_tier_does_not_duplicate(client_with_db):
 
 
 @pytest.mark.asyncio
+async def test_overall_budget_crossing_90pct_creates_warning(client_with_db):
+    client, _ = client_with_db
+    await client.put("/api/v1/budgets/overall", json={"period": "2025-08", "limit_amount": 100_000})
+
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Ăn trưa", "type": "chi", "category_id": 1, "amount": -95_000},
+    )
+    assert r.status_code == 201
+
+    r = await client.get("/api/v1/notifications")
+    assert r.status_code == 200
+    assert len(r.json()) == 1
+    assert r.json()[0]["type"] == "budget_warning"
+
+
+@pytest.mark.asyncio
+async def test_overall_budget_fires_even_without_category(client_with_db):
+    client, _ = client_with_db
+    await client.put("/api/v1/budgets/overall", json={"period": "2025-08", "limit_amount": 100_000})
+
+    # No category_id — still counts toward the overall total, unlike per-category alerts.
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Chưa phân loại", "type": "chi", "amount": -150_000},
+    )
+    assert r.status_code == 201
+
+    r = await client.get("/api/v1/notifications")
+    body = r.json()
+    assert len(body) == 1
+    assert body[0]["type"] == "budget_exceeded"
+    assert body[0]["ref_type"] == "overall_budget"
+
+
+@pytest.mark.asyncio
 async def test_no_budget_no_notification(client_with_db):
     client, _ = client_with_db
     r = await client.post(

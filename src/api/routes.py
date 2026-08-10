@@ -10,8 +10,18 @@ from src.agents.graph import get_agent
 from src.config import get_settings
 from src.db.base import get_db
 from src.db.models import AgentLog, AgentStatus, ChatMessage, ChatRole, User
-from src.models.schemas import ChartData, ChatMessageOut, ChatRequest, ChatResponse, UserInputRequest
+from src.models.schemas import (
+    BudgetCard,
+    ChartData,
+    ChatMessageOut,
+    ChatRequest,
+    ChatResponse,
+    DashboardSummary,
+    UserInputRequest,
+    WebCitation,
+)
 from src.services.auth import get_current_user
+from src.services.llm import llm_api_key_configured, resolved_llm_model_name
 
 router = APIRouter()
 
@@ -70,12 +80,60 @@ def _extract_chart_data(messages: list) -> ChartData | None:
     return None
 
 
+def _extract_dashboard_data(messages: list) -> DashboardSummary | None:
+    """If the agent called request_dashboard_summary this turn, read the numbers off the
+    ToolMessage's artifact — computed server-side straight from the DB — same as charts."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "request_dashboard_summary" and m.artifact:
+            return DashboardSummary(**m.artifact)
+    return None
+
+
+def _extract_budget_card(messages: list) -> BudgetCard | None:
+    """If the agent called request_budget_card this turn, read the numbers off the
+    ToolMessage's artifact — computed server-side straight from the DB, same as charts."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "request_budget_card" and m.artifact:
+            return BudgetCard(**m.artifact)
+    return None
+
+
+def _extract_suggested_replies(messages: list) -> list[str]:
+    """If the agent called suggest_replies this turn, read the args straight off the tool
+    call — these are just navigation text, not computed data, so no artifact is needed."""
+    for m in messages:
+        if isinstance(m, AIMessage) and m.tool_calls:
+            for tc in m.tool_calls:
+                if tc["name"] == "suggest_replies":
+                    raw = tc["args"].get("suggestions", []) or []
+                    return [s.strip() for s in raw if isinstance(s, str) and s.strip()][:4]
+    return []
+
+
+def _extract_web_citations(messages: list) -> list[WebCitation]:
+    """Read citations from the web-research tool artifact, not model prose."""
+    citations = []
+    seen_urls: set[str] = set()
+    for message in messages:
+        if not isinstance(message, ToolMessage) or message.name != "research_web" or not message.artifact:
+            continue
+        for raw_citation in message.artifact.get("citations", []):
+            try:
+                citation = WebCitation(**raw_citation)
+            except Exception:
+                continue
+            if citation.url in seen_urls:
+                continue
+            seen_urls.add(citation.url)
+            citations.append(citation)
+    return citations
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ) -> ChatResponse:
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
-    settings = get_settings()
     uid = user.id
     started = time.perf_counter()
 
@@ -107,6 +165,10 @@ async def chat(
         proposal_ids = _extract_proposal_ids(tool_trace)
         user_input_request = _extract_user_input_request(messages)
         chart_data = _extract_chart_data(messages)
+        dashboard_data = _extract_dashboard_data(messages)
+        budget_card = _extract_budget_card(messages)
+        suggested_replies = _extract_suggested_replies(messages)
+        citations = _extract_web_citations(messages)
         tokens = sum(
             m.usage_metadata.get("total_tokens", 0)
             for m in messages
@@ -126,7 +188,7 @@ async def chat(
             AgentLog(
                 user_id=uid,
                 request_type="chat",
-                model=settings.model_name,
+                model=resolved_llm_model_name(),
                 tool_calls="; ".join(tool_trace) or None,
                 tokens=tokens or None,
                 latency_ms=int((time.perf_counter() - started) * 1000),
@@ -141,13 +203,17 @@ async def chat(
             proposal_ids=proposal_ids,
             user_input_request=user_input_request,
             chart_data=chart_data,
+            dashboard_data=dashboard_data,
+            budget_card=budget_card,
+            suggested_replies=suggested_replies,
+            citations=citations,
         )
     except Exception as e:
         db.add(
             AgentLog(
                 user_id=uid,
                 request_type="chat",
-                model=settings.model_name,
+                model=resolved_llm_model_name(),
                 latency_ms=int((time.perf_counter() - started) * 1000),
                 status=AgentStatus.error,
                 error_message=str(e),
@@ -180,12 +246,10 @@ async def clear_chat_history(db: AsyncSession = Depends(get_db), user: User = De
 async def agent_status():
     """Kiểm tra trạng thái agent."""
     settings = get_settings()
-    key_configured = bool(
-        settings.google_api_key if settings.llm_provider == "google" else settings.openai_api_key
-    )
+    key_configured = llm_api_key_configured()
     return {
         "status": "ready" if key_configured else "missing_api_key",
         "agent": "LangGraph ReAct Agent",
         "provider": settings.llm_provider,
-        "model": settings.model_name,
+        "model": resolved_llm_model_name(),
     }

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bot, Lightbulb } from 'lucide-react';
 import { type Goal, contributeToGoal, createGoal, deleteGoal, listGoals, updateGoal } from '@/lib/api';
+import { useConfirm } from '@/components/ConfirmDialog';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
@@ -114,6 +115,7 @@ export default function Goals() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [contributingGoal, setContributingGoal] = useState<Goal | null>(null);
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const loadData = async () => {
     setLoading(true);
@@ -130,7 +132,7 @@ export default function Goals() {
   useEffect(() => { loadData(); }, []);
 
   const handleDelete = async (goal: Goal) => {
-    if (!window.confirm(`Xóa mục tiêu "${goal.name}"?`)) return;
+    if (!(await confirm(`Xóa mục tiêu "${goal.name}"?`))) return;
     try {
       await deleteGoal(goal.id);
       await loadData();
@@ -235,6 +237,7 @@ export default function Goals() {
       {showCreate && <CreateGoalModal onClose={() => setShowCreate(false)} onSaved={loadData} />}
       {editingGoal && <CreateGoalModal goal={editingGoal} onClose={() => setEditingGoal(null)} onSaved={loadData} />}
       {contributingGoal && <ContributeModal goal={contributingGoal} onClose={() => setContributingGoal(null)} onSaved={loadData} />}
+      {ConfirmDialog}
     </div>
   );
 }

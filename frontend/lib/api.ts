@@ -158,12 +158,45 @@ export interface ChartData {
   data: ChartPoint[];
 }
 
+export interface WebCitation {
+  title: string;
+  url: string;
+  cited_text: string | null;
+  source_tier: 'official' | 'academic' | 'nonprofit' | 'standard';
+}
+
+export interface DashboardSummary {
+  period: string;
+  income: number;
+  expense: number;
+  balance: number;
+  savings_rate: number | null;
+  top_category: { name: string; amount: number } | null;
+  budget: { total: number; over_limit: number };
+  goals: { count: number; total_saved: number; total_target: number };
+}
+
+export interface BudgetCard {
+  category: string;
+  icon: string;
+  color: string;
+  period: string;
+  spent: number;
+  limit: number;
+  remaining: number;
+  days_left: number;
+}
+
 export interface ChatResponse {
   response: string;
   analysis: string;
   proposal_ids: number[];
   user_input_request: UserInputRequest | null;
   chart_data: ChartData | null;
+  dashboard_data: DashboardSummary | null;
+  budget_card: BudgetCard | null;
+  suggested_replies: string[];
+  citations: WebCitation[];
 }
 
 export async function sendChatMessage(message: string): Promise<ChatResponse> {
@@ -306,6 +339,26 @@ export async function updateBudget(id: number, limitAmount: number): Promise<Bud
 
 export async function deleteBudget(id: number): Promise<void> {
   return request(`/api/v1/budgets/${id}`, { method: 'DELETE' });
+}
+
+export interface OverallBudget {
+  id: number;
+  user_id: number;
+  period: string;
+  limit_amount: number;
+  spent: number;
+}
+
+export async function getOverallBudget(period: string): Promise<OverallBudget | null> {
+  return request(`/api/v1/budgets/overall${toQueryString({ period })}`);
+}
+
+export async function upsertOverallBudget(period: string, limitAmount: number): Promise<OverallBudget> {
+  return request('/api/v1/budgets/overall', { method: 'PUT', body: JSON.stringify({ period, limit_amount: limitAmount }) });
+}
+
+export async function deleteOverallBudget(id: number): Promise<void> {
+  return request(`/api/v1/budgets/overall/${id}`, { method: 'DELETE' });
 }
 
 // ---- Goals ----
@@ -513,6 +566,30 @@ export async function markNotificationRead(id: number): Promise<Notification> {
 
 export async function markAllNotificationsRead(): Promise<void> {
   return request('/api/v1/notifications/read-all', { method: 'PATCH' });
+}
+
+// ---- AI usage ----
+
+export interface UsageByDay {
+  day: string;
+  calls: number;
+  tokens: number;
+}
+
+export interface UsageSummary {
+  period: string;
+  model_name: string;
+  calls_this_month: number;
+  tokens_this_month: number;
+  calls_total: number;
+  tokens_total: number;
+  success_rate_this_month: number;
+  avg_latency_ms_this_month: number | null;
+  by_day: UsageByDay[];
+}
+
+export async function getUsageSummary(): Promise<UsageSummary> {
+  return request('/api/v1/usage/summary');
 }
 
 // ---- CSV Import ----

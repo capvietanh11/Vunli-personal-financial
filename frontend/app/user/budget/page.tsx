@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { type Budget, type Category, createBudget, deleteBudget, listBudgets, listCategories, updateBudget } from '@/lib/api';
+import { type Budget, type Category, type OverallBudget, createBudget, deleteBudget, deleteOverallBudget, getOverallBudget, listBudgets, listCategories, updateBudget, upsertOverallBudget } from '@/lib/api';
+import { useConfirm } from '@/components/ConfirmDialog';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
@@ -80,14 +81,64 @@ function CreateBudgetModal({
   );
 }
 
+function OverallBudgetModal({
+  period, overall, onClose, onSaved,
+}: { period: string; overall: OverallBudget | null; onClose: () => void; onSaved: () => void }) {
+  const [amount, setAmount] = useState(overall ? overall.limit_amount.toLocaleString('vi-VN') : '');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSave = async () => {
+    const parsed = parseAmount(amount);
+    if (!parsed) { setError('Vui lòng nhập một mức ngân sách hợp lệ.'); return; }
+
+    setSubmitting(true);
+    try {
+      await upsertOverallBudget(period, parsed);
+      onSaved();
+      onClose();
+    } catch {
+      setError('Không thể lưu ngân sách tổng. Vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+      <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
+        <h3 className="font-semibold text-lg text-slate-900 mb-1">Ngân sách tổng {periodLabel(period)}</h3>
+        <p className="text-xs text-slate-400 mb-4">Giới hạn tổng chi tiêu cả tháng, không theo danh mục nào.</p>
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Hạn mức tổng (VND)</label>
+          <input type="text" value={amount} onChange={e => setAmount(e.target.value)}
+            placeholder="VD: 10.000.000"
+            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+        </div>
+        {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
+        <div className="flex gap-3 mt-5">
+          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Hủy</button>
+          <button onClick={handleSave} disabled={submitting}
+            className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+            {submitting ? 'Đang lưu...' : 'Lưu'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Budget() {
   const [month, setMonth] = useState(currentPeriod);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [overallBudget, setOverallBudget] = useState<OverallBudget | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
+  const [editingOverall, setEditingOverall] = useState(false);
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const categoryIcon = (categoryId: number) => categories.find(c => c.id === categoryId)?.icon ?? '📦';
 
@@ -95,9 +146,10 @@ export default function Budget() {
     setLoading(true);
     setError('');
     try {
-      const [budgetList, catList] = await Promise.all([listBudgets(month), listCategories()]);
+      const [budgetList, catList, overall] = await Promise.all([listBudgets(month), listCategories(), getOverallBudget(month)]);
       setBudgets(budgetList);
       setCategories(catList);
+      setOverallBudget(overall);
     } catch {
       setError('Không thể tải ngân sách. Vui lòng kiểm tra kết nối tới máy chủ.');
     } finally {
@@ -107,8 +159,18 @@ export default function Budget() {
 
   useEffect(() => { loadData(); }, [month]);
 
+  const handleDeleteOverall = async () => {
+    if (!overallBudget || !(await confirm(`Xóa ngân sách tổng ${periodLabel(month)}?`))) return;
+    try {
+      await deleteOverallBudget(overallBudget.id);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xóa ngân sách tổng.');
+    }
+  };
+
   const handleDelete = async (budget: Budget) => {
-    if (!window.confirm(`Xóa ngân sách ${budget.category_name} ${periodLabel(budget.period)}?`)) return;
+    if (!(await confirm(`Xóa ngân sách ${budget.category_name} ${periodLabel(budget.period)}?`))) return;
     try {
       await deleteBudget(budget.id);
       await loadData();
@@ -142,6 +204,46 @@ export default function Budget() {
 
       {error && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
+      )}
+
+      {!loading && (
+        overallBudget ? (
+          (() => {
+            const pct = overallBudget.limit_amount ? Math.round((overallBudget.spent / overallBudget.limit_amount) * 100) : 0;
+            const st = statusColor(pct);
+            return (
+              <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-5">
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <p className="text-sm text-slate-500">Ngân sách tổng {periodLabel(month)}</p>
+                    <p className="text-2xl font-semibold text-slate-900 mt-0.5">{fmt(overallBudget.spent)} <span className="text-lg text-slate-400 font-sans font-normal">/ {fmt(overallBudget.limit_amount)}</span></p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-sm font-bold font-mono px-3 py-1 rounded-full ${st.badge}`}>{pct}% đã dùng</span>
+                    <button onClick={() => setEditingOverall(true)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700">✎</button>
+                    <button onClick={handleDeleteOverall} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600">×</button>
+                  </div>
+                </div>
+                <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
+                  <div className={`h-3 rounded-full transition-fast ${st.bar}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+                </div>
+                <div className="flex justify-between text-xs text-slate-400 mt-2">
+                  <span>Đã chi: {fmt(overallBudget.spent)}</span>
+                  <span>Còn lại: {fmt(Math.abs(overallBudget.limit_amount - overallBudget.spent))}</span>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <button onClick={() => setEditingOverall(true)}
+            className="w-full flex items-center justify-between px-5 py-4 rounded-2xl border border-dashed border-slate-300 bg-white hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Chưa đặt ngân sách tổng cho {periodLabel(month)}</p>
+              <p className="text-xs text-slate-400 mt-0.5">Đặt một giới hạn chi tiêu tổng cho cả tháng, không theo danh mục</p>
+            </div>
+            <span className="text-sm font-semibold text-emerald-600 flex-shrink-0">+ Đặt ngay</span>
+          </button>
+        )
       )}
 
       {loading ? (
@@ -246,6 +348,10 @@ export default function Budget() {
       {editingBudget && (
         <CreateBudgetModal categories={categories} period={month} budget={editingBudget} onClose={() => setEditingBudget(null)} onSaved={loadData} />
       )}
+      {editingOverall && (
+        <OverallBudgetModal period={month} overall={overallBudget} onClose={() => setEditingOverall(false)} onSaved={loadData} />
+      )}
+      {ConfirmDialog}
     </div>
   );
 }

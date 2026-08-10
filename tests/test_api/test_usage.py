@@ -1,0 +1,90 @@
+from datetime import datetime
+
+import pytest
+
+from src.db.models import AgentLog, AgentStatus
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_empty(client_with_db):
+    client, _ = client_with_db
+    r = await client.get("/api/v1/usage/summary")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["calls_this_month"] == 0
+    assert body["tokens_this_month"] == 0
+    assert body["calls_total"] == 0
+    assert body["tokens_total"] == 0
+    assert body["success_rate_this_month"] == 0.0
+    assert body["avg_latency_ms_this_month"] is None
+    # by_day spans from the 1st of the month through today, all zeroed
+    assert len(body["by_day"]) >= 1
+    assert all(d["calls"] == 0 for d in body["by_day"])
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_counts_this_month_only(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        # "this month" — default created_at (server_default=func.now()) lands today.
+        session.add(AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success, latency_ms=1000, tokens=500))
+        session.add(AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success, latency_ms=2000, tokens=300))
+        # explicitly outside this month — must count toward totals but not the monthly figures.
+        session.add(AgentLog(
+            user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success,
+            latency_ms=1500, tokens=9000, created_at=datetime(2020, 1, 15),
+        ))
+        await session.commit()
+
+    r = await client.get("/api/v1/usage/summary")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["calls_this_month"] == 2
+    assert body["tokens_this_month"] == 800
+    assert body["avg_latency_ms_this_month"] == 1500  # (1000 + 2000) / 2
+    assert body["success_rate_this_month"] == 100.0
+    assert body["calls_total"] == 3
+    assert body["tokens_total"] == 9800
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_success_rate_counts_errors(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success, tokens=100))
+        session.add(AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success, tokens=100))
+        session.add(AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.error, error_message="boom"))
+        await session.commit()
+
+    r = await client.get("/api/v1/usage/summary")
+    body = r.json()
+    assert body["calls_this_month"] == 3
+    assert body["success_rate_this_month"] == pytest.approx(66.7, abs=0.1)
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_scoped_to_current_user_only(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        from src.db.models import Role, User
+
+        other = User(full_name="Other", email="other@finmate.vn", password_hash="x", role=Role.user)
+        session.add(other)
+        await session.commit()
+        await session.refresh(other)
+
+        session.add(AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success, tokens=100))
+        session.add(AgentLog(user_id=other.id, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success, tokens=99999))
+        await session.commit()
+
+    r = await client.get("/api/v1/usage/summary")
+    body = r.json()
+    assert body["calls_this_month"] == 1
+    assert body["tokens_this_month"] == 100
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_requires_auth(auth_client):
+    client, _ = auth_client
+    r = await client.get("/api/v1/usage/summary")
+    assert r.status_code == 401

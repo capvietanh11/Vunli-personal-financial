@@ -14,6 +14,7 @@ from src.api.ocr import router as ocr_router
 from src.api.proposals import router as proposals_router
 from src.api.routes import router
 from src.api.transactions import router as transactions_router
+from src.api.usage import router as usage_router
 from src.config import get_settings
 
 
@@ -51,6 +52,7 @@ app.include_router(budgets_router, prefix="/api/v1", tags=["budgets"])
 app.include_router(goals_router, prefix="/api/v1", tags=["goals"])
 app.include_router(notifications_router, prefix="/api/v1", tags=["notifications"])
 app.include_router(proposals_router, prefix="/api/v1", tags=["proposals"])
+app.include_router(usage_router, prefix="/api/v1", tags=["usage"])
 app.include_router(admin_router, prefix="/api/v1", tags=["admin"])
 
 
