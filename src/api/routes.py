@@ -1,8 +1,9 @@
 import re
 import time
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +11,7 @@ from src.agents.graph import get_agent
 from src.config import get_settings
 from src.db.base import get_db
 from src.db.models import AgentLog, AgentStatus, ChatMessage, ChatRole, User
-from src.models.schemas import ChatMessageOut, ChatRequest, ChatResponse
+from src.models.schemas import ChartData, ChatMessageOut, ChatRequest, ChatResponse, UserInputRequest
 from src.services.auth import get_current_user
 
 router = APIRouter()
@@ -44,6 +45,32 @@ def _extract_proposal_ids(tool_trace: list[str]) -> list[int]:
     return ids
 
 
+def _extract_user_input_request(messages: list) -> UserInputRequest | None:
+    """If the agent called request_user_input this turn, read the args straight off
+    the tool call (not the tool's return text) so the frontend can render a real
+    interactive widget instead of the model's own free-text phrasing."""
+    for m in messages:
+        if isinstance(m, AIMessage) and m.tool_calls:
+            for tc in m.tool_calls:
+                if tc["name"] == "request_user_input":
+                    return UserInputRequest(
+                        input_type=tc["args"].get("input_type", "date"),
+                        prompt=tc["args"].get("prompt", ""),
+                        options=tc["args"].get("options"),
+                    )
+    return None
+
+
+def _extract_chart_data(messages: list) -> ChartData | None:
+    """If the agent called request_chart this turn, read the real numbers off the
+    ToolMessage's artifact — computed server-side straight from the DB — rather than
+    anything the model said, so the chart the frontend draws can't drift from reality."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "request_chart" and m.artifact:
+            return ChartData(**m.artifact)
+    return None
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
@@ -67,8 +94,19 @@ async def chat(
             for m in reversed(history_rows)
         ]
 
+        # Fresh per request (never baked into the cached agent's static system prompt,
+        # which would go stale) — without this the model has no way to resolve "hôm
+        # nay"/"tháng này" and silently guesses a wrong date from its training data.
+        today_note = SystemMessage(
+            content=f"Hôm nay là ngày {date.today().isoformat()} (định dạng YYYY-MM-DD). "
+            "Dùng ngày này để tính 'hôm nay', 'hôm qua', 'tháng này', 'tháng trước'... khi "
+            "người dùng không nêu rõ ngày/tháng cụ thể."
+        )
+
         agent = get_agent(uid)
-        result = await agent.ainvoke({"messages": [*history_messages, HumanMessage(content=request.message)]})
+        result = await agent.ainvoke(
+            {"messages": [today_note, *history_messages, HumanMessage(content=request.message)]}
+        )
         messages = result["messages"]
 
         response_text = next(
@@ -77,6 +115,8 @@ async def chat(
         )
         tool_trace = [f"{m.name}: {_extract_text(m.content)}" for m in messages if isinstance(m, ToolMessage)]
         proposal_ids = _extract_proposal_ids(tool_trace)
+        user_input_request = _extract_user_input_request(messages)
+        chart_data = _extract_chart_data(messages)
         tokens = sum(
             m.usage_metadata.get("total_tokens", 0)
             for m in messages
@@ -105,7 +145,13 @@ async def chat(
         )
         await db.commit()
 
-        return ChatResponse(response=response_text, analysis="; ".join(tool_trace), proposal_ids=proposal_ids)
+        return ChatResponse(
+            response=response_text,
+            analysis="; ".join(tool_trace),
+            proposal_ids=proposal_ids,
+            user_input_request=user_input_request,
+            chart_data=chart_data,
+        )
     except Exception as e:
         db.add(
             AgentLog(

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { BarChart3, Bot, ShieldCheck, Target, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import type { Role } from '@/lib/types';
 
@@ -54,14 +55,14 @@ export default function LoginPage() {
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4">
-            {[
-              { icon: '📊', label: 'Báo cáo thông minh', desc: 'Phân tích chi tiêu tự động' },
-              { icon: '🤖', label: 'FinMate AI', desc: 'Trợ lý tài chính 24/7' },
-              { icon: '🎯', label: 'Mục tiêu tiết kiệm', desc: 'Theo dõi tiến độ dễ dàng' },
-              { icon: '🔒', label: 'Bảo mật cao', desc: 'Mã hóa dữ liệu tuyệt đối' },
-            ].map(item => (
+            {([
+              { icon: BarChart3, label: 'Báo cáo thông minh', desc: 'Phân tích chi tiêu tự động' },
+              { icon: Bot, label: 'FinMate AI', desc: 'Trợ lý tài chính 24/7' },
+              { icon: Target, label: 'Mục tiêu tiết kiệm', desc: 'Theo dõi tiến độ dễ dàng' },
+              { icon: ShieldCheck, label: 'Bảo mật cao', desc: 'Mã hóa dữ liệu tuyệt đối' },
+            ] as { icon: LucideIcon; label: string; desc: string }[]).map(item => (
               <div key={item.label} className="bg-white/10 rounded-2xl p-4 border border-white/20">
-                <div className="text-2xl mb-2">{item.icon}</div>
+                <item.icon className="w-6 h-6 mb-2" />
                 <div className="font-semibold text-sm">{item.label}</div>
                 <div className="text-white/70 text-xs mt-1">{item.desc}</div>
               </div>

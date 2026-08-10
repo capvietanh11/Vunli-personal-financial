@@ -85,6 +85,12 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
         trong giao diện chat. Luôn nói rõ với người dùng rằng đây là đề xuất chờ duyệt,
         không phải mục tiêu đã được tạo.
 
+        BẮT BUỘC: nếu người dùng CHƯA tự nói rõ hạn hoàn thành (ngày/tháng cụ thể) và cũng
+        chưa nói là không cần hạn, TUYỆT ĐỐI KHÔNG gọi công cụ này ngay — phải gọi
+        `request_user_input` (input_type="date") trước để hỏi hạn qua lịch chọn ngày, rồi
+        DỪNG LẠI chờ câu trả lời ở lượt sau. Chỉ gọi `propose_create_goal` với deadline rỗng
+        khi người dùng đã chủ động xác nhận là không cần hạn.
+
         Args:
             name: Tên mục tiêu tiết kiệm (ví dụ: "Mua xe máy").
             target_amount: Số tiền mục tiêu cần đạt được (VND nguyên, dương).
@@ -132,4 +138,86 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             "chưa có gì được tạo."
         )
 
-    return [propose_budget_update, propose_create_goal]
+    @tool
+    async def propose_create_transaction(
+        tx_date: str, description: str, tx_type: str, amount: int, category_name: str = "", note: str = ""
+    ) -> str:
+        """Đề xuất ghi nhận một giao dịch thu/chi mới mà người dùng vừa mô tả bằng lời — ví dụ
+        "tôi vừa chi 50k ăn trưa", "hôm qua nhận lương 15 triệu". Đây là cách chính để người
+        dùng nhập giao dịch bằng ngôn ngữ tự nhiên, PHẢI dùng công cụ này ngay khi người dùng
+        mô tả một khoản thu/chi cụ thể — không được bảo họ tự vào form nhập tay.
+
+        KHÔNG ghi giao dịch ngay — chỉ tạo một đề xuất đang chờ người dùng phê duyệt trong
+        giao diện chat, giống các đề xuất khác. Luôn nói rõ với người dùng đây là đề xuất chờ
+        duyệt, không phải giao dịch đã được ghi nhận.
+
+        Args:
+            tx_date: Ngày giao dịch, định dạng "YYYY-MM-DD". Người dùng không nói rõ ngày thì
+                dùng ngày hôm nay.
+            description: Mô tả ngắn gọn giao dịch (ví dụ "Ăn trưa", "Lương tháng 8").
+            tx_type: "chi" cho khoản chi tiêu, "thu" cho khoản thu nhập.
+            amount: Số tiền giao dịch (VND nguyên, LUÔN dương — hệ thống tự áp dấu theo
+                tx_type, không tự trừ dấu âm cho khoản chi).
+            category_name: Tên danh mục phù hợp nhất với loại giao dịch (ví dụ "Ăn uống" cho
+                chi, "Lương" cho thu). Để trống nếu không rõ danh mục nào phù hợp.
+            note: Ghi chú thêm nếu người dùng có nhắc tới, để trống nếu không có.
+        """
+        if tx_type not in ("chi", "thu"):
+            return f"Loại giao dịch '{tx_type}' không hợp lệ. Phải là 'chi' hoặc 'thu'."
+        if amount <= 0:
+            return "Số tiền giao dịch phải lớn hơn 0. Không thể tạo đề xuất."
+        try:
+            parsed_date = date.fromisoformat(tx_date)
+        except ValueError:
+            return f"Định dạng ngày '{tx_date}' không hợp lệ. Vui lòng dùng định dạng YYYY-MM-DD."
+
+        # The sign is derived here from tx_type, never taken from the model — so a
+        # miscounted expense can't silently land as income (or vice versa).
+        signed_amount = amount if tx_type == "thu" else -amount
+
+        async with AsyncSessionLocal() as session:
+            category_id = None
+            category_note = ""
+            if category_name:
+                # Matched in Python for the same reason as propose_budget_update: SQLite's
+                # LOWER() is ASCII-only and mangles Vietnamese diacritics.
+                same_type_categories = (
+                    await session.scalars(select(Category).where(Category.type == TxType(tx_type)))
+                ).all()
+                matched = next((c for c in same_type_categories if c.name.lower() == category_name.lower()), None)
+                if matched:
+                    category_id = matched.id
+                else:
+                    category_note = f" (không tìm thấy danh mục '{category_name}', để chưa phân loại)"
+
+            proposal = AuditLog(
+                user_id=user_id,
+                action="Ghi nhận giao dịch",
+                old_value=None,
+                new_value=f"{description}: {signed_amount:+,}đ ({parsed_date.isoformat()})",
+                source=ActionSource.ai_agent,
+                approval=ApprovalStatus.pending,
+                result="pending",
+                action_payload=json.dumps(
+                    {
+                        "type": "create_transaction",
+                        "tx_date": parsed_date.isoformat(),
+                        "description": description,
+                        "tx_type": tx_type,
+                        "amount": signed_amount,
+                        "category_id": category_id,
+                        "note": note or None,
+                    }
+                ),
+            )
+            session.add(proposal)
+            await session.commit()
+            await session.refresh(proposal)
+
+        return (
+            f"Đã tạo đề xuất #{proposal.id}: ghi nhận giao dịch {tx_type} '{description}' "
+            f"{amount:,}đ ngày {parsed_date.isoformat()}{category_note}. "
+            "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì được ghi nhận."
+        )
+
+    return [propose_budget_update, propose_create_goal, propose_create_transaction]

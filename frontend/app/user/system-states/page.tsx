@@ -2,11 +2,16 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  AlertOctagon, AlertTriangle, Ban, BarChart3, Camera, CheckCircle2, Clock,
+  ClipboardList, HelpCircle, ImageOff, Inbox, XCircle, type LucideIcon,
+} from 'lucide-react';
 
-function StateCard({ title, children }: { title: string; children: React.ReactNode }) {
+function StateCard({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) {
   return (
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-      <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50">
+      <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50 flex items-center gap-1.5">
+        <Icon className="w-3.5 h-3.5 text-slate-400" />
         <span className="text-xs font-mono uppercase tracking-wide text-slate-400">{title}</span>
       </div>
       <div className="p-5">{children}</div>
@@ -33,7 +38,7 @@ function LoadingSkeleton() {
 function EmptyDashboard() {
   return (
     <div className="py-10 text-center">
-      <div className="w-20 h-20 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4 text-3xl">📊</div>
+      <div className="w-20 h-20 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4"><BarChart3 className="w-9 h-9 text-slate-400" /></div>
       <h3 className="font-semibold text-slate-900 mb-2">Chưa có dữ liệu</h3>
       <p className="text-sm text-slate-500 mb-4">Bắt đầu thêm giao dịch để xem tổng quan tài chính của bạn.</p>
       <div className="flex gap-2 justify-center">
@@ -48,7 +53,7 @@ function EmptyDashboard() {
 function ApiError() {
   return (
     <div className="p-5 rounded-2xl bg-red-50 border border-red-200 text-center">
-      <div className="text-3xl mb-3">❌</div>
+      <XCircle className="w-8 h-8 mb-3 mx-auto text-red-500" />
       <p className="font-semibold text-slate-900 mb-1">Lỗi kết nối máy chủ</p>
       <p className="text-sm text-slate-500 mb-3">Không thể tải dữ liệu. Vui lòng kiểm tra kết nối internet và thử lại.</p>
       <div className="flex gap-2 justify-center">
@@ -64,7 +69,7 @@ function AgentNoAccess() {
   return (
     <div className="p-5 rounded-2xl bg-red-50 border border-red-200">
       <div className="flex items-start gap-3">
-        <span className="text-2xl flex-shrink-0">🚫</span>
+        <Ban className="w-6 h-6 text-red-500 flex-shrink-0" />
         <div>
           <p className="font-semibold text-slate-900">FinMate AI không thể truy cập dữ liệu</p>
           <p className="text-sm text-slate-500 mt-1">AI chỉ có quyền xem dữ liệu của tài khoản đang đăng nhập. Không thể truy cập thông tin của người dùng khác.</p>
@@ -80,7 +85,7 @@ function AgentNoInfo() {
   return (
     <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200">
       <div className="flex items-start gap-3">
-        <span className="text-xl flex-shrink-0">🤔</span>
+        <HelpCircle className="w-5 h-5 text-amber-500 flex-shrink-0" />
         <div>
           <p className="font-semibold text-slate-900">FinMate AI cần thêm thông tin</p>
           <p className="text-sm text-slate-500 mt-1">Không đủ dữ liệu giao dịch để phân tích. Bạn cần thêm ít nhất 5 giao dịch để AI có thể đưa ra nhận xét chính xác.</p>
@@ -96,7 +101,7 @@ function CsvError() {
   return (
     <div className="space-y-2">
       <div className="p-4 rounded-2xl bg-red-50 border border-red-200">
-        <p className="font-semibold text-slate-900 text-sm mb-1">⚠️ File CSV có lỗi định dạng</p>
+        <p className="font-semibold text-slate-900 text-sm mb-1 flex items-center gap-1.5"><AlertTriangle className="w-4 h-4 text-red-500" />File CSV có lỗi định dạng</p>
         <div className="space-y-1">
           {[
             { row: 5, msg: "Dòng 5: Cột 'date' rỗng — ngày giao dịch bắt buộc" },
@@ -119,7 +124,7 @@ function CsvError() {
 function OcrError() {
   return (
     <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100 text-center">
-      <div className="text-3xl mb-3">🔍</div>
+      <ImageOff className="w-8 h-8 mb-3 mx-auto text-slate-400" />
       <p className="font-semibold text-slate-900 mb-1">Không thể nhận dạng hóa đơn</p>
       <p className="text-sm text-slate-500 mb-3">Hình ảnh không đủ rõ nét hoặc góc chụp không phù hợp. FinMate AI cần ảnh độ phân giải cao và ánh sáng tốt.</p>
       <div className="flex gap-2 justify-center">
@@ -135,7 +140,7 @@ function BudgetExceeded() {
   return (
     <div className="space-y-2">
       <div className="flex items-start gap-3 p-4 rounded-2xl bg-red-50 border border-red-200">
-        <span className="text-2xl flex-shrink-0">🚨</span>
+        <AlertOctagon className="w-6 h-6 text-red-500 flex-shrink-0" />
         <div className="flex-1">
           <p className="font-semibold text-slate-900">Vượt ngân sách Giải trí!</p>
           <p className="text-sm text-slate-500 mt-0.5">Bạn đã chi <strong className="text-red-600">550.000đ</strong>, vượt ngân sách <strong className="text-red-600">500.000đ</strong> (110%).</p>
@@ -143,7 +148,7 @@ function BudgetExceeded() {
         <button className="text-xs font-semibold text-red-600 border border-red-200 bg-transparent rounded-xl px-2.5 py-1.5 hover:bg-red-100 transition-fast flex-shrink-0">Xem</button>
       </div>
       <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-50 border border-amber-200">
-        <span className="text-2xl flex-shrink-0">⚠️</span>
+        <AlertTriangle className="w-6 h-6 text-amber-500 flex-shrink-0" />
         <div className="flex-1">
           <p className="font-semibold text-slate-900">Sắp vượt ngân sách Ăn uống</p>
           <p className="text-sm text-slate-500 mt-0.5">Đã dùng <strong className="text-amber-600">95%</strong> — còn lại 100.000đ trong tháng.</p>
@@ -191,7 +196,7 @@ export default function SystemStates() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <StateCard title="⏳ Loading — Skeleton screen">
+        <StateCard icon={Clock} title="Loading — Skeleton screen">
           <button onClick={() => { setLoadingDemo(true); setTimeout(() => setLoadingDemo(false), 2000); }}
             className="mb-3 text-xs px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition-fast">
             {loadingDemo ? 'Đang tải...' : 'Xem demo'}
@@ -201,39 +206,39 @@ export default function SystemStates() {
           )}
         </StateCard>
 
-        <StateCard title="📭 Empty — Chưa có giao dịch">
+        <StateCard icon={Inbox} title="Empty — Chưa có giao dịch">
           <EmptyDashboard />
         </StateCard>
 
-        <StateCard title="❌ Lỗi API — Mất kết nối">
+        <StateCard icon={XCircle} title="Lỗi API — Mất kết nối">
           <ApiError />
         </StateCard>
 
-        <StateCard title="🚫 Agent — Không có quyền truy cập">
+        <StateCard icon={Ban} title="Agent — Không có quyền truy cập">
           <AgentNoAccess />
         </StateCard>
 
-        <StateCard title="🤔 Agent — Thiếu dữ liệu phân tích">
+        <StateCard icon={HelpCircle} title="Agent — Thiếu dữ liệu phân tích">
           <AgentNoInfo />
         </StateCard>
 
-        <StateCard title="📋 CSV — Lỗi validation">
+        <StateCard icon={ClipboardList} title="CSV — Lỗi validation">
           <CsvError />
         </StateCard>
 
-        <StateCard title="📸 OCR — Không nhận dạng được">
+        <StateCard icon={Camera} title="OCR — Không nhận dạng được">
           <OcrError />
         </StateCard>
 
-        <StateCard title="🚨 Ngân sách — Cảnh báo vượt hạn">
+        <StateCard icon={AlertOctagon} title="Ngân sách — Cảnh báo vượt hạn">
           <BudgetExceeded />
         </StateCard>
 
-        <StateCard title="✅ HITL — Đề xuất đã được phê duyệt">
+        <StateCard icon={CheckCircle2} title="HITL — Đề xuất đã được phê duyệt">
           <ApprovalResult approved={true} />
         </StateCard>
 
-        <StateCard title="✗ HITL — Đề xuất đã bị từ chối">
+        <StateCard icon={XCircle} title="HITL — Đề xuất đã bị từ chối">
           <ApprovalResult approved={false} />
         </StateCard>
       </div>

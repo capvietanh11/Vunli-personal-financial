@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Camera, Info, Receipt, Sparkles } from 'lucide-react';
 import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan } from '@/lib/api';
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
@@ -104,7 +105,7 @@ export default function Ocr() {
       <p className="text-sm text-slate-500 -mt-3">Chụp hoặc tải lên hóa đơn để FinMate AI tự động nhận dạng giao dịch</p>
 
       <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-2">
-        <span className="text-amber-500 flex-shrink-0">ℹ️</span>
+        <Info className="w-4 h-4 text-amber-500 flex-shrink-0" />
         <p className="text-sm text-slate-500">
           <strong className="text-slate-900">FinMate sẽ không tự động lưu giao dịch cho đến khi bạn xác nhận.</strong> Bạn có thể chỉnh sửa thông tin trước khi lưu.
         </p>
@@ -128,7 +129,7 @@ export default function Ocr() {
           onClick={() => fileInputRef.current?.click()}>
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
             onChange={e => { const file = e.target.files?.[0]; if (file) handleFile(file); e.target.value = ''; }} />
-          <div className="text-5xl mb-4 opacity-80">📸</div>
+          <Camera className="w-10 h-10 mb-4 mx-auto text-slate-400" />
           <p className="font-semibold text-slate-900 mb-1">Kéo & thả hóa đơn vào đây</p>
           <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file (JPG, PNG, WEBP)</p>
           <button className="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-fast">
@@ -147,7 +148,7 @@ export default function Ocr() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={previewUrl} alt="Hóa đơn đã tải lên" className="max-h-56 max-w-full object-contain rounded-lg" />
               ) : (
-                <span className="text-6xl mb-3 opacity-80">🧾</span>
+                <Receipt className="w-12 h-12 mb-3 text-slate-300" />
               )}
               {fileMeta && (
                 <>
@@ -209,8 +210,8 @@ export default function Ocr() {
                         {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
                       </select>
                       {scanResult?.suggested_category_name && (
-                        <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-xs text-emerald-600 font-semibold flex items-center whitespace-nowrap">
-                          🤖 {Math.round(scanResult.confidence * 100)}%
+                        <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-xs text-emerald-600 font-semibold flex items-center gap-1 whitespace-nowrap">
+                          <Sparkles className="w-3.5 h-3.5" />{Math.round(scanResult.confidence * 100)}%
                         </div>
                       )}
                     </div>

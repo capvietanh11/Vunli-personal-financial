@@ -40,13 +40,21 @@ async def search_knowledge(query: str) -> str:
 
 
 @tool
-def calculate(expression: str) -> str:
-    """Tính toán biểu thức toán học an toàn (không dùng eval).
+def simulate(expression: str) -> str:
+    """Tính một biểu thức số học AN TOÀN, CHỈ dùng cho mô phỏng/giả định what-if do người dùng
+    tự đưa ra số liệu (ví dụ "nếu mỗi tháng tôi để dành 2 triệu thì 6 tháng nữa được bao
+    nhiêu?", "nếu tăng thu nhập 10% thì số dư cuối tháng là bao nhiêu?").
+
+    TUYỆT ĐỐI KHÔNG dùng công cụ này để tổng hợp/cộng dồn dữ liệu giao dịch thật — tự chọn
+    dòng nào để cộng rất dễ sai (bỏ sót giao dịch, sai khoảng thời gian). Với mọi câu hỏi về số
+    liệu thật của người dùng (tổng chi, tổng thu, số dư, so sánh danh mục...), PHẢI dùng
+    get_spending_summary hoặc get_budget_status — những công cụ đó tính sẵn bằng SQL.
 
     Hỗ trợ: +, -, *, /, //, %, ** và dấu ngoặc.
 
     Args:
-        expression: Biểu thức cần tính (ví dụ: "2 + 3 * 4")
+        expression: Biểu thức cần tính, chỉ gồm số liệu người dùng tự đưa ra
+            (ví dụ: "2000000 * 6")
 
     Returns:
         Kết quả tính toán

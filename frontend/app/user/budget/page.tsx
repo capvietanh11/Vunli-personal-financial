@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { type Budget, type Category, createBudget, listBudgets, listCategories } from '@/lib/api';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
@@ -71,7 +72,7 @@ function CreateBudgetModal({
 }
 
 export default function Budget() {
-  const [month, setMonth] = useState('2025-08');
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -153,7 +154,7 @@ export default function Budget() {
           {/* Warning */}
           {nearLimit.length > 0 && (
             <div className="flex items-start gap-3 p-4 rounded-2xl bg-white border border-amber-300 shadow-sm">
-              <span className="text-amber-500 text-lg flex-shrink-0">⚠️</span>
+              <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0" />
               <div>
                 <p className="text-sm font-semibold text-slate-900">Cảnh báo ngân sách</p>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -205,8 +206,9 @@ export default function Budget() {
                   </div>
 
                   {pct >= 100 && (
-                    <div className="mt-3 p-2 rounded-lg bg-red-50 border border-red-200">
-                      <p className="text-xs text-red-500">⚠️ Đã vượt {fmt(b.spent - b.limit_amount)}</p>
+                    <div className="mt-3 p-2 rounded-lg bg-red-50 border border-red-200 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
+                      <p className="text-xs text-red-500">Đã vượt {fmt(b.spent - b.limit_amount)}</p>
                     </div>
                   )}
                 </div>

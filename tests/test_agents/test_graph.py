@@ -1,15 +1,15 @@
 import pytest
 
 from src.agents.tools import finance_tools
-from src.agents.tools.finance_tools import calculate, search_knowledge
+from src.agents.tools.finance_tools import search_knowledge, simulate
 
 
-def test_calculate_tool_basic_arithmetic():
-    assert calculate.invoke("2 + 3 * 4") == "14"
+def test_simulate_tool_basic_arithmetic():
+    assert simulate.invoke("2 + 3 * 4") == "14"
 
 
-def test_calculate_tool_rejects_unsafe_expression():
-    result = calculate.invoke("__import__('os').system('echo hi')")
+def test_simulate_tool_rejects_unsafe_expression():
+    result = simulate.invoke("__import__('os').system('echo hi')")
     assert result.startswith("Lỗi tính toán")
 
 

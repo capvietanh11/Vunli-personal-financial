@@ -3,9 +3,20 @@ from datetime import date
 import pytest
 import pytest_asyncio
 
+from src.agents.tools import db_tools
 from src.agents.tools.db_tools import build_finance_db_tools
 from src.db.models import Budget, Category, Goal, Role, Transaction, TxType, User
 from tests.conftest import make_test_session_factory
+
+# forecast_spending reads date.today() internally — freeze it so "current period"/
+# "day of month" math is deterministic regardless of when the suite actually runs.
+FROZEN_TODAY = date(2025, 8, 15)
+
+
+class _FrozenDate(date):
+    @classmethod
+    def today(cls):
+        return FROZEN_TODAY
 
 
 @pytest_asyncio.fixture
@@ -30,6 +41,7 @@ async def seeded_session_factory(monkeypatch):
         await session.commit()
 
     monkeypatch.setattr("src.agents.tools.db_tools.AsyncSessionLocal", test_session_local)
+    monkeypatch.setattr(db_tools, "date", _FrozenDate)
     yield test_session_local
     await engine.dispose()
 
@@ -47,6 +59,55 @@ async def test_get_transactions_returns_real_row(seeded_session_factory):
 
 
 @pytest.mark.asyncio
+async def test_get_transactions_limit_is_capped_regardless_of_request(seeded_session_factory, monkeypatch):
+    from src.agents.tools import db_tools
+
+    monkeypatch.setattr(db_tools, "MAX_TRANSACTIONS_LIMIT", 2)
+    async with seeded_session_factory() as session:
+        for i in range(5):
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date(2025, 8, 1), description=f"tx{i}", type=TxType.chi, amount=-1000
+                )
+            )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transactions").ainvoke({"limit": 9999})
+    assert len(result.splitlines()) == 2
+
+
+@pytest.mark.asyncio
+async def test_get_spending_summary_totals(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(
+            Transaction(user_id=1, tx_date=date(2025, 8, 5), description="Lương", type=TxType.thu, amount=10_000_000)
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_spending_summary").ainvoke({"period": "2025-08"})
+    assert "10,000,000" in result
+    assert "65,000" in result  # the seeded Bún bò Huế expense
+    assert "9,935,000" in result  # balance = income - expense, computed in code
+
+
+@pytest.mark.asyncio
+async def test_get_spending_summary_group_by_category(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_spending_summary").ainvoke({"period": "2025-08", "group_by": "category"})
+    assert "Ăn uống" in result
+    assert "65,000" in result
+
+
+@pytest.mark.asyncio
+async def test_get_spending_summary_defaults_to_current_month(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_spending_summary").ainvoke({})
+    assert "Tháng" in result
+
+
+@pytest.mark.asyncio
 async def test_get_budget_status_computes_spent(seeded_session_factory):
     tools = build_finance_db_tools(user_id=1)
     result = await _tool(tools, "get_budget_status").ainvoke({})
@@ -61,3 +122,92 @@ async def test_get_goals_computes_progress(seeded_session_factory):
     result = await _tool(tools, "get_goals").ainvoke({})
     assert "Mua laptop" in result
     assert "60%" in result
+
+
+@pytest.mark.asyncio
+async def test_forecast_spending_projects_pace_and_flags_risk(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 8, 10), description="Ăn thêm",
+                type=TxType.chi, amount=-485000,
+            )
+        )
+        await session.commit()
+
+    # spent_so_far = 65,000 + 485,000 = 550,000 by day 15/31 -> projected ~1,136,667
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "forecast_spending").ainvoke({})
+    assert "Ăn uống" in result
+    assert "550,000đ" in result
+    assert "1,136,667đ" in result
+    assert "1,000,000đ" in result
+    assert "114%" in result
+    assert "CAO — dự kiến vượt hạn mức" in result
+
+
+@pytest.mark.asyncio
+async def test_forecast_spending_explicit_category_without_budget(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(Category(id=2, name="Giải trí", icon="🎬", color="#8b5cf6", type=TxType.chi, is_default=True))
+        session.add(
+            Transaction(
+                user_id=1, category_id=2, tx_date=date(2025, 8, 10), description="Xem phim",
+                type=TxType.chi, amount=-100000,
+            )
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "forecast_spending").ainvoke({"category": "Giải trí"})
+    assert "Giải trí" in result
+    assert "chưa có hạn mức để so sánh" in result
+    assert "rủi ro" not in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_forecast_spending_unknown_category(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "forecast_spending").ainvoke({"category": "Không tồn tại"})
+    assert "Không tìm thấy danh mục" in result
+
+
+@pytest.mark.asyncio
+async def test_forecast_spending_insufficient_data_early_month(seeded_session_factory, monkeypatch):
+    class _EarlyMonth(date):
+        @classmethod
+        def today(cls):
+            return date(2025, 8, 2)
+
+    monkeypatch.setattr(db_tools, "date", _EarlyMonth)
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "forecast_spending").ainvoke({})
+    assert "chưa đủ dữ liệu" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_forecast_spending_no_budgeted_categories(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=2)  # no budgets seeded for this user
+    result = await _tool(tools, "forecast_spending").ainvoke({})
+    assert "Chưa thiết lập ngân sách" in result
+
+
+@pytest.mark.asyncio
+async def test_forecast_spending_notes_trend_driver(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        # A prior completed month gives recent_monthly_averages a real baseline that
+        # excludes the still-in-progress August — August's own light spending should
+        # then read as notably below that baseline.
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 7, 10), description="Ăn nhiều",
+                type=TxType.chi, amount=-300000,
+            )
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "forecast_spending").ainvoke({})
+    assert "thấp hơn mức chi TB gần đây" in result
+    assert "55%" in result

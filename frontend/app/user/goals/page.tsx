@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Bot, Lightbulb } from 'lucide-react';
 import { type Goal, createGoal, listGoals } from '@/lib/api';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
@@ -111,7 +112,7 @@ export default function Goals() {
       {/* AI recommendation */}
       <div className="bg-white border border-emerald-100 rounded-2xl shadow-sm p-5">
         <div className="flex items-start gap-3">
-          <span className="text-xl flex-shrink-0">🤖</span>
+          <Bot className="w-5 h-5 text-emerald-600 flex-shrink-0" />
           <div>
             <p className="text-sm font-semibold text-slate-900 mb-1">FinMate AI gợi ý</p>
             <p className="text-sm text-slate-500 leading-relaxed">
@@ -156,9 +157,10 @@ export default function Goals() {
                   <p className="text-xs text-slate-400">Còn thiếu: <span className="font-semibold text-red-500">{fmt(remaining)}</span></p>
                 )}
 
-                <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-100">
+                <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-start gap-1.5">
+                  <Lightbulb className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" />
                   <p className="text-xs text-slate-500">
-                    💡 Cần tiết kiệm <strong className="text-slate-900">{fmt(Math.max(Math.ceil(remaining / 5), 0))}/tháng</strong> để đạt mục tiêu
+                    Cần tiết kiệm <strong className="text-slate-900">{fmt(Math.max(Math.ceil(remaining / 5), 0))}/tháng</strong> để đạt mục tiêu
                   </p>
                 </div>
               </div>

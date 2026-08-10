@@ -6,9 +6,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, Goal, Role, User
+from src.db.models import (
+    ActionSource,
+    ApprovalStatus,
+    AuditLog,
+    Budget,
+    Category,
+    Goal,
+    Role,
+    Transaction,
+    TxSource,
+    TxType,
+    User,
+)
 from src.models.schemas import ProposalOut
 from src.services.auth import get_current_user
+from src.services.notifications import evaluate_budget_notification
 
 router = APIRouter()
 
@@ -97,6 +110,19 @@ async def approve_proposal(
                 deadline=date.fromisoformat(payload["deadline"]) if payload.get("deadline") else None,
             )
         )
+    elif payload["type"] == "create_transaction":
+        db.add(
+            Transaction(
+                user_id=proposal.user_id,
+                category_id=payload["category_id"],
+                tx_date=date.fromisoformat(payload["tx_date"]),
+                description=payload["description"],
+                type=TxType(payload["tx_type"]),
+                amount=payload["amount"],
+                note=payload.get("note"),
+                source=TxSource.ai_agent,
+            )
+        )
     else:
         raise HTTPException(status_code=400, detail=f"Unknown proposal type: {payload['type']}")
 
@@ -104,6 +130,11 @@ async def approve_proposal(
     proposal.result = "success"
     await db.commit()
     await db.refresh(proposal)
+
+    if payload["type"] == "create_transaction" and payload["tx_type"] == "chi" and payload["category_id"] is not None:
+        period = date.fromisoformat(payload["tx_date"]).strftime("%Y-%m")
+        await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
+
     return await _to_proposal_out(db, proposal)
 
 

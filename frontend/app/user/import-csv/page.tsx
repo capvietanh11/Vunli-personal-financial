@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AlertTriangle, Check, CheckCircle2, ClipboardCheck, FileText, Sparkles, Upload, X, XCircle } from 'lucide-react';
 import {
   type Category, type CsvImportPreview, type CsvImportRow,
   confirmCsvImport, listCategories, previewCsvImport,
@@ -202,7 +203,7 @@ export default function ImportCSV() {
               onDrop={handleDrop}
               className={`block border-2 border-dashed rounded-2xl p-14 text-center cursor-pointer transition-fast ${dragging ? 'border-emerald-400 bg-emerald-50 scale-[1.01]' : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-slate-100'}`}>
               <input type="file" accept=".csv" onChange={handleFileInput} className="hidden" />
-              <div className="text-5xl mb-4 opacity-80">📂</div>
+              <Upload className="w-10 h-10 mb-4 mx-auto text-slate-400" />
               <p className="font-semibold text-slate-900 mb-1">Kéo & thả file CSV vào đây</p>
               <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file (tối đa 10MB)</p>
               <span className="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white inline-block">
@@ -211,7 +212,7 @@ export default function ImportCSV() {
             </label>
           ) : (
             <div className="bg-white border border-slate-100 rounded-2xl shadow-sm p-8 text-center">
-              <p className="font-semibold text-slate-900 mb-1">📄 {fileName}</p>
+              <p className="font-semibold text-slate-900 mb-1 flex items-center justify-center gap-1.5"><FileText className="w-4 h-4 text-slate-400" />{fileName}</p>
               <p className="text-xs text-slate-500 mb-4">Đang phân tích và kiểm tra dữ liệu...</p>
               <div className="max-w-sm mx-auto">
                 <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -234,17 +235,17 @@ export default function ImportCSV() {
             </div>
             <div className="bg-white rounded-2xl p-4 border border-emerald-300 shadow-sm text-center">
               <p className="text-2xl font-semibold text-emerald-600">{preview.valid_count}</p>
-              <p className="text-xs text-emerald-600 mt-0.5">✓ Hợp lệ</p>
+              <p className="text-xs text-emerald-600 mt-0.5 flex items-center justify-center gap-1"><CheckCircle2 className="w-3 h-3" />Hợp lệ</p>
             </div>
             <div className="bg-white rounded-2xl p-4 border border-red-300 shadow-sm text-center">
               <p className="text-2xl font-semibold text-red-500">{preview.invalid_count}</p>
-              <p className="text-xs text-red-500 mt-0.5">✗ Không hợp lệ</p>
+              <p className="text-xs text-red-500 mt-0.5 flex items-center justify-center gap-1"><XCircle className="w-3 h-3" />Không hợp lệ</p>
             </div>
           </div>
 
           {preview.invalid_count > 0 && (
             <div className="bg-red-50 border border-red-300 rounded-2xl p-4 flex items-start gap-3">
-              <span className="text-red-500 text-lg flex-shrink-0">⚠️</span>
+              <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-slate-900">{preview.invalid_count} giao dịch không hợp lệ sẽ không được import</p>
                 <p className="text-xs text-slate-500 mt-0.5">Các dòng được tô đỏ bên dưới. Sửa file CSV và tải lại nếu cần.</p>
@@ -257,7 +258,7 @@ export default function ImportCSV() {
 
           {validRows.some(r => r.suggested_category_id !== null) && (
             <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 flex items-start gap-3">
-              <span className="text-emerald-600 text-lg flex-shrink-0">✨</span>
+              <Sparkles className="w-5 h-5 text-emerald-600 flex-shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-slate-900">Danh mục được AI gợi ý cho các giao dịch không có danh mục khớp sẵn</p>
                 <p className="text-xs text-slate-500 mt-0.5">Kiểm tra và chỉnh lại ở cột "Danh mục" bên dưới nếu AI đoán sai — không có gì được lưu cho tới khi bạn xác nhận import.</p>
@@ -313,11 +314,11 @@ export default function ImportCSV() {
                               ))}
                             </select>
                             {categorySource(row) === 'matched' && (
-                              <span className="text-[10px] text-emerald-600">✓ Khớp chính xác</span>
+                              <span className="text-[10px] text-emerald-600 flex items-center gap-1"><Check className="w-2.5 h-2.5" />Khớp chính xác</span>
                             )}
                             {categorySource(row) === 'ai' && (
-                              <span className="text-[10px] text-emerald-600">
-                                ✨ AI gợi ý ({Math.round((row.suggestion_confidence ?? 0) * 100)}%)
+                              <span className="text-[10px] text-emerald-600 flex items-center gap-1">
+                                <Sparkles className="w-2.5 h-2.5" />AI gợi ý ({Math.round((row.suggestion_confidence ?? 0) * 100)}%)
                               </span>
                             )}
                           </div>
@@ -325,9 +326,9 @@ export default function ImportCSV() {
                       </td>
                       <td className="py-2.5 px-3">
                         {row.valid
-                          ? <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">✓ Hợp lệ</span>
+                          ? <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium inline-flex items-center gap-1"><Check className="w-3 h-3" />Hợp lệ</span>
                           : <div>
-                              <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-600 font-medium">✗ Lỗi</span>
+                              <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-600 font-medium inline-flex items-center gap-1"><X className="w-3 h-3" />Lỗi</span>
                               <p className="text-xs text-red-500 mt-0.5">{row.error}</p>
                             </div>
                         }
@@ -352,7 +353,7 @@ export default function ImportCSV() {
       {/* STAGE: CONFIRMING */}
       {stage === 'confirming' && preview && (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 max-w-lg mx-auto text-center">
-          <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4 text-3xl">📋</div>
+          <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4"><ClipboardCheck className="w-7 h-7 text-emerald-600" /></div>
           <h3 className="font-semibold text-xl text-slate-900 mb-2">Xác nhận import?</h3>
           <p className="text-sm text-slate-500 mb-1">
             Sẽ thêm <strong className="text-emerald-600">{preview.valid_count} giao dịch hợp lệ</strong> vào tài khoản.

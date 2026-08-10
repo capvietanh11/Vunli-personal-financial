@@ -5,7 +5,7 @@ import pytest_asyncio
 from sqlalchemy import select
 
 from src.agents.tools.action_tools import build_action_tools
-from src.db.models import ApprovalStatus, AuditLog, Budget, Category, Goal, Role, TxType, User
+from src.db.models import ApprovalStatus, AuditLog, Budget, Category, Goal, Role, Transaction, TxType, User
 from tests.conftest import make_test_session_factory
 
 
@@ -129,6 +129,122 @@ async def test_propose_create_goal_rejects_invalid_date(seeded_session_factory):
     propose = next(t for t in tools if t.name == "propose_create_goal")
 
     result = await propose.ainvoke({"name": "Mua xe máy", "target_amount": 1000, "deadline": "not-a-date"})
+    assert "không hợp lệ" in result
+
+    async with seeded_session_factory() as session:
+        assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_creates_pending_proposal(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    result = await propose.ainvoke(
+        {
+            "tx_date": "2025-08-05",
+            "description": "Ăn trưa",
+            "tx_type": "chi",
+            "amount": 50000,
+            "category_name": "Ăn uống",
+            "note": "quán gần công ty",
+        }
+    )
+    assert "đề xuất #" in result
+    assert "50,000đ" in result
+
+    async with seeded_session_factory() as session:
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        assert proposal.approval == ApprovalStatus.pending
+        assert proposal.result == "pending"
+        payload = json.loads(proposal.action_payload)
+        assert payload == {
+            "type": "create_transaction",
+            "tx_date": "2025-08-05",
+            "description": "Ăn trưa",
+            "tx_type": "chi",
+            "amount": -50000,  # sign applied server-side, never trusted from the model
+            "category_id": 1,
+            "note": "quán gần công ty",
+        }
+
+        # Nothing actually written yet — no Transaction row should exist.
+        assert (await session.execute(select(Transaction))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_income_is_positive(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    await propose.ainvoke(
+        {"tx_date": "2025-08-01", "description": "Lương tháng 8", "tx_type": "thu", "amount": 15_000_000}
+    )
+
+    async with seeded_session_factory() as session:
+        payload = json.loads((await session.execute(select(AuditLog))).scalar_one().action_payload)
+        assert payload["amount"] == 15_000_000
+        assert payload["category_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_unknown_category_still_proposes(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    result = await propose.ainvoke(
+        {
+            "tx_date": "2025-08-05",
+            "description": "Grab về nhà",
+            "tx_type": "chi",
+            "amount": 40000,
+            "category_name": "Không tồn tại",
+        }
+    )
+    assert "đề xuất #" in result
+    assert "không tìm thấy danh mục" in result.lower()
+
+    async with seeded_session_factory() as session:
+        payload = json.loads((await session.execute(select(AuditLog))).scalar_one().action_payload)
+        assert payload["category_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_rejects_non_positive_amount(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    result = await propose.ainvoke(
+        {"tx_date": "2025-08-05", "description": "x", "tx_type": "chi", "amount": 0}
+    )
+    assert "phải lớn hơn 0" in result
+
+    async with seeded_session_factory() as session:
+        assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_rejects_invalid_tx_type(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    result = await propose.ainvoke(
+        {"tx_date": "2025-08-05", "description": "x", "tx_type": "invalid", "amount": 1000}
+    )
+    assert "không hợp lệ" in result
+
+    async with seeded_session_factory() as session:
+        assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_rejects_invalid_date(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    result = await propose.ainvoke(
+        {"tx_date": "not-a-date", "description": "x", "tx_type": "chi", "amount": 1000}
+    )
     assert "không hợp lệ" in result
 
     async with seeded_session_factory() as session:

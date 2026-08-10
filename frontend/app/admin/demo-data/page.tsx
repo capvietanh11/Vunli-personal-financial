@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
+import { AlertTriangle, Check, CreditCard, Target, Trash2, Trophy, Users } from 'lucide-react';
 import { type DemoDataStatus, adminGetDemoDataStatus, adminResetDemoData, adminSeedDemoData } from '@/lib/api';
 
 export default function DemoData() {
@@ -60,7 +61,7 @@ export default function DemoData() {
       </div>
 
       <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-2">
-        <span className="text-amber-500 flex-shrink-0">⚠️</span>
+        <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
         <p className="text-sm text-slate-500">
           <strong className="text-slate-900">Chỉ dùng trong môi trường demo.</strong> Nạp dữ liệu sẽ tạo giao dịch/ngân sách/mục tiêu mẫu cho tài khoản demo. Xóa dữ liệu sẽ xóa vĩnh viễn toàn bộ giao dịch, ngân sách, mục tiêu và log của mọi người dùng.
         </p>
@@ -80,14 +81,14 @@ export default function DemoData() {
               <p className="text-xs text-slate-500 mt-0.5">Người dùng, danh mục, giao dịch, ngân sách và mục tiêu mẫu</p>
             </div>
             {status.seeded && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-mono uppercase tracking-wide flex-shrink-0">✓ Đã nạp</span>
+              <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-mono uppercase tracking-wide flex-shrink-0 inline-flex items-center gap-1"><Check className="w-3 h-3" />Đã nạp</span>
             )}
           </div>
           <div className="flex gap-3 text-xs text-slate-500 mb-4 flex-wrap">
-            <span>👤 {status.users} người dùng</span>
-            <span>💳 {status.transactions} giao dịch</span>
-            <span>🎯 {status.budgets} ngân sách</span>
-            <span>🏆 {status.goals} mục tiêu</span>
+            <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" />{status.users} người dùng</span>
+            <span className="flex items-center gap-1"><CreditCard className="w-3.5 h-3.5" />{status.transactions} giao dịch</span>
+            <span className="flex items-center gap-1"><Target className="w-3.5 h-3.5" />{status.budgets} ngân sách</span>
+            <span className="flex items-center gap-1"><Trophy className="w-3.5 h-3.5" />{status.goals} mục tiêu</span>
           </div>
           <button
             onClick={handleSeed}
@@ -116,7 +117,7 @@ export default function DemoData() {
       {confirmReset && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6 text-center">
-            <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-4 text-2xl">🗑️</div>
+            <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-4"><Trash2 className="w-6 h-6 text-red-500" /></div>
             <h3 className="font-semibold text-lg text-slate-900 mb-2">Xóa toàn bộ dữ liệu demo?</h3>
             <p className="text-sm text-slate-500 mb-5">Hành động này không thể hoàn tác. Tất cả giao dịch, ngân sách, mục tiêu và log sẽ bị xóa vĩnh viễn.</p>
             <div className="flex gap-3">

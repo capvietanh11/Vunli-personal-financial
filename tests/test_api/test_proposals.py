@@ -3,7 +3,36 @@ import json
 import pytest
 from sqlalchemy import select
 
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Goal
+from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Goal, Notification, Transaction, TxSource
+
+
+async def _seed_pending_transaction_proposal(session_factory, **payload_overrides) -> int:
+    payload = {
+        "type": "create_transaction",
+        "tx_date": "2025-08-05",
+        "description": "Ăn trưa",
+        "tx_type": "chi",
+        "amount": -50000,
+        "category_id": 1,
+        "note": None,
+    }
+    payload.update(payload_overrides)
+
+    async with session_factory() as session:
+        proposal = AuditLog(
+            user_id=1,
+            action="Ghi nhận giao dịch",
+            old_value=None,
+            new_value=f"{payload['description']}: {payload['amount']:+,}đ ({payload['tx_date']})",
+            source=ActionSource.ai_agent,
+            approval=ApprovalStatus.pending,
+            result="pending",
+            action_payload=json.dumps(payload),
+        )
+        session.add(proposal)
+        await session.commit()
+        await session.refresh(proposal)
+        return proposal.id
 
 
 async def _seed_pending_proposal(session_factory, **overrides) -> int:
@@ -201,3 +230,70 @@ async def test_reject_goal_proposal_does_not_create_goal(client_with_db):
 
     async with session_factory() as session:
         assert (await session.execute(select(Goal))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_approve_transaction_proposal_creates_transaction(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_transaction_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+    assert r.json()["approval"] == "approved"
+
+    async with session_factory() as session:
+        tx = (await session.execute(select(Transaction))).scalar_one()
+        assert tx.description == "Ăn trưa"
+        assert tx.amount == -50000
+        assert tx.category_id == 1
+        assert tx.user_id == 1
+        assert tx.source == TxSource.ai_agent
+        assert tx.tx_date.isoformat() == "2025-08-05"
+
+
+@pytest.mark.asyncio
+async def test_approve_transaction_proposal_without_category(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_transaction_proposal(
+        session_factory, category_id=None, description="Grab", amount=-40000
+    )
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        tx = (await session.execute(select(Transaction))).scalar_one()
+        assert tx.category_id is None
+
+
+@pytest.mark.asyncio
+async def test_reject_transaction_proposal_does_not_create_transaction(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_transaction_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/reject")
+    assert r.status_code == 200
+    assert r.json()["approval"] == "rejected"
+
+    async with session_factory() as session:
+        assert (await session.execute(select(Transaction))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_approve_transaction_proposal_triggers_budget_notification(client_with_db):
+    client, session_factory = client_with_db
+
+    async with session_factory() as session:
+        session.add(Budget(user_id=1, category_id=1, period="2025-08", limit_amount=100_000))
+        await session.commit()
+
+    # 90,000 of a 100,000 limit = 90% -> crosses the "warning" tier.
+    proposal_id = await _seed_pending_transaction_proposal(session_factory, amount=-90000)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        notification = (await session.execute(select(Notification))).scalar_one()
+        assert notification.type == "budget_warning"
+        assert notification.ref_type == "budget"

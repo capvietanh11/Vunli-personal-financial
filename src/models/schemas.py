@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,11 +21,38 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=5000, description="Tin nhắn từ user")
 
 
+class UserInputRequest(BaseModel):
+    input_type: Literal["date", "choice", "amount", "confirm"]
+    prompt: str
+    options: list[str] | None = None
+
+
+class ChartPoint(BaseModel):
+    label: str
+    value: int | None = None
+    income: int | None = None
+    expense: int | None = None
+    color: str | None = None
+
+
+class ChartData(BaseModel):
+    chart_type: Literal["pie", "bar"]
+    title: str
+    data: list[ChartPoint]
+
+
 class ChatResponse(BaseModel):
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
     proposal_ids: list[int] = Field(
         default_factory=list, description="Các đề xuất HITL (audit_logs, approval=pending) được tạo trong lượt này"
+    )
+    user_input_request: UserInputRequest | None = Field(
+        default=None, description="Đặt khi agent gọi request_user_input — frontend hiển thị widget tương ứng"
+    )
+    chart_data: ChartData | None = Field(
+        default=None,
+        description="Đặt khi agent gọi request_chart — số liệu tính thẳng từ DB, frontend vẽ biểu đồ trực tiếp",
     )
 
 

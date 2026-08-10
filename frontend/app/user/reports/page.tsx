@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Bot, MessageCircle, PieChart as PieChartIcon, PiggyBank, TrendingDown, Wallet, type LucideIcon } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { type Category, type Transaction, listCategories, listTransactions } from '@/lib/api';
 import { groupByMonth, groupExpensesByCategory, monthShortLabel, pctChange } from '@/lib/analytics';
 
-const CURRENT_PERIOD = '2025-08';
+const CURRENT_PERIOD = new Date().toISOString().slice(0, 7);
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 
@@ -54,11 +55,11 @@ export default function Reports() {
   const prevSavingsRate = prevIncome ? Math.round((prevBalance / prevIncome) * 100) : 0;
   const expenseChange = pctChange(totalExpense, prevExpense);
 
-  const summaryCards = [
-    { label: `Thu nhập T${CURRENT_PERIOD.split('-')[1]}`, value: totalIncome, prevValue: prevIncome, color: '#10b981', icon: '💰' },
-    { label: `Chi tiêu T${CURRENT_PERIOD.split('-')[1]}`, value: totalExpense, prevValue: prevExpense, color: '#ef4444', icon: '💸' },
-    { label: `Tiết kiệm T${CURRENT_PERIOD.split('-')[1]}`, value: balance, prevValue: prevBalance, color: '#3b82f6', icon: '🏦' },
-    { label: 'Tỉ lệ tiết kiệm', value: savingsRate, prevValue: prevSavingsRate, color: '#8b5cf6', icon: '📊', pct: true },
+  const summaryCards: { label: string; value: number; prevValue: number; color: string; icon: LucideIcon; pct?: boolean }[] = [
+    { label: `Thu nhập T${CURRENT_PERIOD.split('-')[1]}`, value: totalIncome, prevValue: prevIncome, color: '#10b981', icon: Wallet },
+    { label: `Chi tiêu T${CURRENT_PERIOD.split('-')[1]}`, value: totalExpense, prevValue: prevExpense, color: '#ef4444', icon: TrendingDown },
+    { label: `Tiết kiệm T${CURRENT_PERIOD.split('-')[1]}`, value: balance, prevValue: prevBalance, color: '#3b82f6', icon: PiggyBank },
+    { label: 'Tỉ lệ tiết kiệm', value: savingsRate, prevValue: prevSavingsRate, color: '#8b5cf6', icon: PieChartIcon, pct: true },
   ];
 
   const chartData = monthBuckets.slice(-6).map(b => ({ month: monthShortLabel(b.month), income: b.income, expense: b.expense }));
@@ -113,7 +114,7 @@ export default function Reports() {
           return (
             <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-lg">{c.icon}</span>
+                <c.icon className="w-5 h-5" style={{ color: c.color }} />
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${chg >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}`}>
                   {chg >= 0 ? '+' : ''}{chg}%
                 </span>
@@ -130,7 +131,7 @@ export default function Reports() {
       {/* AI Insight */}
       <div className="bg-gradient-to-r from-violet-50 to-purple-50 border border-violet-200 rounded-2xl p-5">
         <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center flex-shrink-0 text-lg">🤖</div>
+          <div className="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center flex-shrink-0"><Bot className="w-5 h-5 text-violet-600" /></div>
           <div className="flex-1">
             <p className="text-sm font-bold text-violet-900 mb-1">Nhận xét từ FinMate AI</p>
             <p className="text-sm text-violet-800 leading-relaxed">
@@ -140,8 +141,8 @@ export default function Reports() {
               ) : null}.
               {' '}Nếu duy trì tốc độ chi tiêu hiện tại, bạn dự kiến tiết kiệm được <strong>{fmt(balance)}</strong> cuối tháng.
             </p>
-            <button onClick={() => router.push('/user/ai-chat')} className="mt-3 text-xs font-semibold text-violet-700 border border-violet-300 bg-white rounded-lg px-3 py-1.5 hover:bg-violet-50 transition-colors">
-              💬 Hỏi FinMate AI để biết thêm
+            <button onClick={() => router.push('/user/ai-chat')} className="mt-3 text-xs font-semibold text-violet-700 border border-violet-300 bg-white rounded-lg px-3 py-1.5 hover:bg-violet-50 transition-colors flex items-center gap-1.5">
+              <MessageCircle className="w-3.5 h-3.5" />Hỏi FinMate AI để biết thêm
             </button>
           </div>
         </div>

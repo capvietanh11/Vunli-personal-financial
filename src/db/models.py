@@ -35,6 +35,7 @@ class TxSource(enum.StrEnum):
     manual = "manual"
     csv_import = "csv_import"
     ocr = "ocr"
+    ai_agent = "ai_agent"
 
 
 class ChatRole(enum.StrEnum):

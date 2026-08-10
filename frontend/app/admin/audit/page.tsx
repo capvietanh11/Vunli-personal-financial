@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
+import { Bot, Check, Clock, ClipboardList, X } from 'lucide-react';
 import { type AdminAuditLog, type AgentLog, adminListAgentLogs, adminListAuditLogs } from '@/lib/api';
 
 const formatTime = (iso: string) => {
@@ -53,10 +54,10 @@ export default function AuditLog() {
 
       {/* Tabs */}
       <div className="flex gap-1 p-1 bg-slate-100 rounded-lg w-fit border border-slate-100">
-        {[{ k: 'audit', label: '📋 Audit Log' }, { k: 'agent', label: '🤖 Agent Logs' }].map(t => (
+        {[{ k: 'audit', label: 'Audit Log', icon: ClipboardList }, { k: 'agent', label: 'Agent Logs', icon: Bot }].map(t => (
           <button key={t.k} onClick={() => { setTab(t.k as 'audit' | 'agent'); setStatusFilter(''); }}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-fast ${tab === t.k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>
-            {t.label}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-fast flex items-center gap-1.5 ${tab === t.k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>
+            <t.icon className="w-4 h-4" />{t.label}
           </button>
         ))}
       </div>
@@ -96,8 +97,8 @@ export default function AuditLog() {
                     <td className="py-3 px-4 text-xs text-slate-500 font-mono">{log.old_value ?? '—'}</td>
                     <td className="py-3 px-4 text-xs text-slate-900 font-mono">{log.new_value ?? '—'}</td>
                     <td className="py-3 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${log.approval === 'approved' ? 'bg-emerald-50 text-emerald-700' : log.approval === 'rejected' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}>
-                        {log.approval === 'approved' ? '✓ Phê duyệt' : log.approval === 'rejected' ? '✗ Từ chối' : '⏳ Đang chờ'}
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide inline-flex items-center gap-1 ${log.approval === 'approved' ? 'bg-emerald-50 text-emerald-700' : log.approval === 'rejected' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}>
+                        {log.approval === 'approved' ? <><Check className="w-3 h-3" />Phê duyệt</> : log.approval === 'rejected' ? <><X className="w-3 h-3" />Từ chối</> : <><Clock className="w-3 h-3" />Đang chờ</>}
                       </span>
                     </td>
                     <td className="py-3 px-4">
@@ -136,8 +137,8 @@ export default function AuditLog() {
                     <td className="py-3 px-4 text-xs font-mono text-slate-500">{formatLatency(log.latency_ms)}</td>
                     <td className="py-3 px-4 text-xs font-mono text-slate-500">{(log.tokens ?? 0).toLocaleString('vi-VN')}</td>
                     <td className="py-3 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${log.status === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>
-                        {log.status === 'success' ? '✓ OK' : '✗ Lỗi'}
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide inline-flex items-center gap-1 ${log.status === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>
+                        {log.status === 'success' ? <><Check className="w-3 h-3" />OK</> : <><X className="w-3 h-3" />Lỗi</>}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs text-red-600 font-mono">{log.error_message ?? '—'}</td>

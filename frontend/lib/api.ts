@@ -88,10 +88,32 @@ export async function apiGetMe(): Promise<AuthUser> {
 
 // ---- Chat ----
 
+export interface UserInputRequest {
+  input_type: 'date' | 'choice' | 'amount' | 'confirm';
+  prompt: string;
+  options: string[] | null;
+}
+
+export interface ChartPoint {
+  label: string;
+  value: number | null;
+  income: number | null;
+  expense: number | null;
+  color: string | null;
+}
+
+export interface ChartData {
+  chart_type: 'pie' | 'bar';
+  title: string;
+  data: ChartPoint[];
+}
+
 export interface ChatResponse {
   response: string;
   analysis: string;
   proposal_ids: number[];
+  user_input_request: UserInputRequest | null;
+  chart_data: ChartData | null;
 }
 
 export async function sendChatMessage(message: string): Promise<ChatResponse> {

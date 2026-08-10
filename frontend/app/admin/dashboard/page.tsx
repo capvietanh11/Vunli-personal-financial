@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Bot, CheckCircle2, CreditCard, Users, XCircle, Zap, type LucideIcon } from 'lucide-react';
 import { type AdminStats, type AgentLog, adminGetStats, adminListAgentLogs } from '@/lib/api';
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -37,13 +38,13 @@ export default function AdminDashboard() {
 
   const maxCalls = Math.max(...stats.calls_by_day.map(d => d.calls), 1);
 
-  const statCards = [
-    { label: 'Tổng người dùng', value: stats.total_users.toLocaleString('vi-VN'), icon: '👥', color: 'text-emerald-600' },
-    { label: 'Tổng giao dịch', value: stats.total_transactions.toLocaleString('vi-VN'), icon: '💳', color: 'text-emerald-600' },
-    { label: 'Lần gọi Agent', value: stats.total_agent_calls.toLocaleString('vi-VN'), icon: '🤖', color: 'text-violet-600', delta: `+${stats.agent_calls_today} hôm nay` },
-    { label: 'Tool success rate', value: `${stats.tool_success_rate}%`, icon: '✅', color: 'text-emerald-600' },
-    { label: 'Latency trung bình', value: formatLatency(stats.avg_latency_ms), icon: '⚡', color: 'text-amber-500' },
-    { label: 'Error rate', value: `${stats.error_rate}%`, icon: '❌', color: stats.error_rate > 10 ? 'text-red-600' : 'text-slate-500' },
+  const statCards: { label: string; value: string; icon: LucideIcon; color: string; delta?: string }[] = [
+    { label: 'Tổng người dùng', value: stats.total_users.toLocaleString('vi-VN'), icon: Users, color: 'text-emerald-600' },
+    { label: 'Tổng giao dịch', value: stats.total_transactions.toLocaleString('vi-VN'), icon: CreditCard, color: 'text-emerald-600' },
+    { label: 'Lần gọi Agent', value: stats.total_agent_calls.toLocaleString('vi-VN'), icon: Bot, color: 'text-violet-600', delta: `+${stats.agent_calls_today} hôm nay` },
+    { label: 'Tool success rate', value: `${stats.tool_success_rate}%`, icon: CheckCircle2, color: 'text-emerald-600' },
+    { label: 'Latency trung bình', value: formatLatency(stats.avg_latency_ms), icon: Zap, color: 'text-amber-500' },
+    { label: 'Error rate', value: `${stats.error_rate}%`, icon: XCircle, color: stats.error_rate > 10 ? 'text-red-600' : 'text-slate-500' },
   ];
 
   return (
@@ -62,7 +63,7 @@ export default function AdminDashboard() {
         {statCards.map(s => (
           <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4">
             <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center text-lg flex-shrink-0">{s.icon}</div>
+              <div className={`w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 ${s.color}`}><s.icon className="w-5 h-5" /></div>
               <div className="min-w-0">
                 <p className="text-xs text-slate-500 truncate">{s.label}</p>
                 <p className={`text-xl font-bold mt-0.5 ${s.color}`}>{s.value}</p>

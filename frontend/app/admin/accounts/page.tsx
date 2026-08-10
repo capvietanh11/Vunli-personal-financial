@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
+import { Lock, Unlock } from 'lucide-react';
 import { type AdminUser, adminListUsers, adminUpdateUserStatus } from '@/lib/api';
 
 const formatDate = (iso: string) => {
@@ -14,7 +15,7 @@ function ConfirmModal({ action, name, onClose, onConfirm }: { action: 'lock' | '
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
       <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6 text-center">
         <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-4 ${action === 'lock' ? 'bg-red-50' : 'bg-emerald-50'}`}>
-          <span className="text-2xl">{action === 'lock' ? '🔒' : '🔓'}</span>
+          {action === 'lock' ? <Lock className="w-6 h-6 text-red-500" /> : <Unlock className="w-6 h-6 text-emerald-600" />}
         </div>
         <h3 className="font-semibold text-lg text-slate-900 mb-2">
           {action === 'lock' ? 'Khóa tài khoản?' : 'Mở khóa tài khoản?'}
@@ -136,8 +137,8 @@ export default function Accounts() {
                       {acc.role !== 'admin' && (
                         <button
                           onClick={() => setModal({ id: acc.id, action: acc.status === 'active' ? 'lock' : 'unlock', name: acc.full_name })}
-                          className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-fast ${acc.status === 'active' ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
-                          {acc.status === 'active' ? '🔒 Khóa' : '🔓 Mở khóa'}
+                          className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-fast inline-flex items-center gap-1 ${acc.status === 'active' ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
+                          {acc.status === 'active' ? <><Lock className="w-3 h-3" />Khóa</> : <><Unlock className="w-3 h-3" />Mở khóa</>}
                         </button>
                       )}
                     </td>

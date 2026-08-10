@@ -1,21 +1,204 @@
 "use client";
 
-import { useEffect, useState } from 'react';
-import { type Proposal, approveProposal, clearChatHistory, getProposal, listChatHistory, rejectProposal, sendChatMessage } from '@/lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Bot, Check, Target } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { type ChartData, type Proposal, type UserInputRequest, approveProposal, clearChatHistory, getProposal, listChatHistory, rejectProposal, sendChatMessage } from '@/lib/api';
 
 interface Message {
   id: number;
   role: 'user' | 'ai';
   text: string;
   proposalId?: number;
+  userInputRequest?: UserInputRequest;
+  chartData?: ChartData;
 }
 
-const suggestions = [
-  'Tháng này tôi đã chi bao nhiêu tiền ăn?',
-  'Tôi còn bao nhiêu ngân sách?',
-  'Tìm các giao dịch Grab trên 100.000đ.',
-  'Tôi có thể tiết kiệm 2 triệu vào cuối tháng không?',
-];
+const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
+
+function MiniChart({ chart }: { chart: ChartData }) {
+  if (chart.chart_type === 'pie') {
+    return (
+      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[340px]">
+        <p className="text-xs font-semibold text-slate-900 mb-2">{chart.title}</p>
+        <ResponsiveContainer width="100%" height={160}>
+          <PieChart>
+            <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={3}>
+              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} />)}
+            </Pie>
+            <Tooltip formatter={(v) => fmtVnd(Number(v))} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="grid grid-cols-2 gap-1 mt-1">
+          {chart.data.map(d => (
+            <div key={d.label} className="flex items-center justify-between text-xs p-1 rounded-lg gap-1.5">
+              <span className="flex items-center gap-1.5 text-slate-600 truncate">
+                <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: d.color ?? '#94a3b8' }} />
+                {d.label}
+              </span>
+              <span className="font-mono font-semibold text-slate-700 flex-shrink-0">{fmtVnd(d.value ?? 0)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-xs font-semibold text-slate-900">{chart.title}</p>
+        <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-emerald-500" />Thu nhập</span>
+          <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-red-400" />Chi tiêu</span>
+        </div>
+      </div>
+      <ResponsiveContainer width="100%" height={180}>
+        <BarChart data={chart.data} barCategoryGap="30%">
+          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+          <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+          <YAxis tickFormatter={v => `${Number(v) / 1e6}tr`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={36} />
+          <Tooltip formatter={(v) => fmtVnd(Number(v))} />
+          <Bar dataKey="income" name="Thu nhập" fill="#10b981" radius={[4, 4, 0, 0]} />
+          <Bar dataKey="expense" name="Chi tiêu" fill="#f87171" radius={[4, 4, 0, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+const WEEKDAY_LABELS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function MiniDatePicker({ onSelect }: { onSelect: (isoDate: string) => void }) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const [viewDate, setViewDate] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selected, setSelected] = useState<Date | null>(null);
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const firstDayOfWeek = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const daysInPrevMonth = new Date(year, month, 0).getDate();
+
+  const cells: { day: number; inMonth: boolean; date: Date }[] = [];
+  for (let i = firstDayOfWeek - 1; i >= 0; i--) {
+    cells.push({ day: daysInPrevMonth - i, inMonth: false, date: new Date(year, month - 1, daysInPrevMonth - i) });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ day: d, inMonth: true, date: new Date(year, month, d) });
+  }
+  let trailing = 1;
+  while (cells.length % 7 !== 0) {
+    cells.push({ day: trailing, inMonth: false, date: new Date(year, month + 1, trailing) });
+    trailing++;
+  }
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[300px]">
+      <div className="flex items-center justify-between mb-3">
+        <button type="button" onClick={() => setViewDate(new Date(year, month - 1, 1))}
+          className="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-fast">‹</button>
+        <span className="text-sm font-semibold text-slate-900">Tháng {month + 1}/{year}</span>
+        <button type="button" onClick={() => setViewDate(new Date(year, month + 1, 1))}
+          className="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-fast">›</button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 mb-1">
+        {WEEKDAY_LABELS_VI.map(w => (
+          <div key={w} className="text-center text-[10px] font-semibold text-slate-400 py-1">{w}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((c, i) => {
+          const disabled = !c.inMonth || c.date < today;
+          const isSelected = selected !== null && c.date.toDateString() === selected.toDateString();
+          return (
+            <button key={i} type="button" disabled={disabled} onClick={() => setSelected(c.date)}
+              className={`h-8 rounded-full text-xs flex items-center justify-center transition-fast ${
+                isSelected
+                  ? 'bg-emerald-600 text-white font-semibold'
+                  : disabled
+                    ? 'text-slate-300 cursor-not-allowed'
+                    : 'text-slate-700 hover:bg-emerald-50'
+              }`}>
+              {c.day}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" disabled={!selected} onClick={() => selected && onSelect(toIsoDate(selected))}
+        className="mt-3 w-full py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-40 disabled:hover:bg-emerald-600">
+        Chọn ngày
+      </button>
+    </div>
+  );
+}
+
+function MiniChoiceInput({ options, onSelect }: { options: string[]; onSelect: (choice: string) => void }) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {options.map(opt => (
+        <button key={opt} type="button" onClick={() => onSelect(opt)}
+          className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition-fast">
+          {opt}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MiniAmountInput({ onSubmit }: { onSubmit: (text: string) => void }) {
+  const [value, setValue] = useState('');
+  const digits = value.replace(/[^\d]/g, '');
+  const amount = digits ? Number(digits) : 0;
+
+  return (
+    <div className="mt-2 flex gap-2">
+      <input type="text" inputMode="numeric" value={value} onChange={e => setValue(e.target.value)}
+        placeholder="Nhập số tiền (VND)"
+        className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast" />
+      <button type="button" disabled={!amount} onClick={() => onSubmit(`${amount.toLocaleString('vi-VN')}đ`)}
+        className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-40">
+        Gửi
+      </button>
+    </div>
+  );
+}
+
+function MiniConfirmInput({ onAnswer }: { onAnswer: (answer: string) => void }) {
+  return (
+    <div className="mt-2 flex gap-2">
+      <button type="button" onClick={() => onAnswer('Đồng ý')}
+        className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">
+        Đồng ý
+      </button>
+      <button type="button" onClick={() => onAnswer('Không')}
+        className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
+        Không
+      </button>
+    </div>
+  );
+}
+
+function MiniUserInput({ req, onAnswer }: { req: UserInputRequest; onAnswer: (text: string) => void }) {
+  switch (req.input_type) {
+    case 'date':
+      return <MiniDatePicker onSelect={iso => onAnswer(`Ngày đã chọn: ${iso}`)} />;
+    case 'choice':
+      return <MiniChoiceInput options={req.options ?? []} onSelect={onAnswer} />;
+    case 'amount':
+      return <MiniAmountInput onSubmit={onAnswer} />;
+    case 'confirm':
+      return <MiniConfirmInput onAnswer={onAnswer} />;
+  }
+}
 
 interface HITLModalProps {
   proposalId: number;
@@ -103,7 +286,7 @@ function HITLModal({ proposalId, onClose }: HITLModalProps) {
       <div className="bg-white rounded-2xl w-full max-w-md border border-slate-100 shadow-xl">
         <div className="px-6 py-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center">🤖</div>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
             <h3 className="font-semibold text-slate-900">Xác nhận đề xuất của FinMate AI</h3>
           </div>
         </div>
@@ -111,7 +294,10 @@ function HITLModal({ proposalId, onClose }: HITLModalProps) {
         <div className="p-6 space-y-4">
           <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
             <p className="text-xs font-mono text-slate-400 uppercase tracking-wide mb-2">Hành động đề xuất</p>
-            <p className="text-sm font-semibold text-slate-900">🎯 {proposal.action}{proposal.category_name ? `: ${proposal.category_name}` : ''}</p>
+            <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <Target className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              {proposal.action}{proposal.category_name ? `: ${proposal.category_name}` : ''}
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -128,14 +314,16 @@ function HITLModal({ proposalId, onClose }: HITLModalProps) {
           {error && <p className="text-red-500 text-xs">{error}</p>}
 
           <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200">
-            <span className="text-amber-500 flex-shrink-0">⚠️</span>
+            <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
             <p className="text-xs text-slate-500">Dữ liệu chỉ thay đổi sau khi bạn phê duyệt. FinMate AI không tự động thực hiện thay đổi.</p>
           </div>
         </div>
 
         <div className="flex gap-3 px-6 pb-5">
           <button onClick={() => decide(false)} disabled={deciding} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast disabled:opacity-60">Từ chối</button>
-          <button onClick={() => decide(true)} disabled={deciding} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">✓ Phê duyệt</button>
+          <button onClick={() => decide(true)} disabled={deciding} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60 flex items-center justify-center gap-1.5">
+            <Check className="w-4 h-4" />Phê duyệt
+          </button>
         </div>
       </div>
     </div>
@@ -166,6 +354,7 @@ export default function AiChat() {
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     listChatHistory()
@@ -177,6 +366,10 @@ export default function AiChat() {
       .catch(() => {})
       .finally(() => setHistoryLoading(false));
   }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading, historyLoading]);
 
   const handleClearHistory = async () => {
     if (!window.confirm('Xóa toàn bộ lịch sử trò chuyện với FinMate AI?')) return;
@@ -195,12 +388,14 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { response, proposal_ids } = await sendChatMessage(text);
+      const { response, proposal_ids, user_input_request, chart_data } = await sendChatMessage(text);
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
         text: response,
         proposalId: proposal_ids.length > 0 ? proposal_ids[0] : undefined,
+        userInputRequest: user_input_request ?? undefined,
+        chartData: chart_data ?? undefined,
       };
       setMessages(m => [...m, aiMsg]);
     } catch {
@@ -218,7 +413,7 @@ export default function AiChat() {
   return (
     <div className="flex flex-col h-full bg-slate-50">
       <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
-        <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center text-lg">🤖</div>
+        <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-5 h-5 text-emerald-600" /></div>
         <div className="flex-1">
           <h2 className="font-semibold text-slate-900">FinMate AI</h2>
           <p className="text-xs text-emerald-600 font-mono uppercase tracking-wide">● Đang hoạt động</p>
@@ -238,7 +433,7 @@ export default function AiChat() {
         {!historyLoading && messages.map(msg => (
           <div key={msg.id} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {msg.role === 'ai' && (
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-sm flex-shrink-0 mt-0.5">🤖</div>
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0 mt-0.5"><Bot className="w-4 h-4 text-emerald-600" /></div>
             )}
             <div className={`max-w-2xl ${msg.role === 'user' ? 'max-w-md' : ''}`}>
               <div className={`px-4 py-3 rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-100 rounded-tl-md'}`}>
@@ -249,8 +444,9 @@ export default function AiChat() {
                 )}
               </div>
               {msg.role === 'ai' && (
-                <p className="text-xs text-slate-400 mt-1 px-1">
-                  ⚠️ Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
+                <p className="text-xs text-slate-400 mt-1 px-1 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+                  Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
                 </p>
               )}
               {msg.proposalId !== undefined && (
@@ -260,6 +456,10 @@ export default function AiChat() {
                   Xem đề xuất
                 </button>
               )}
+              {msg.userInputRequest !== undefined && !loading && msg.id === messages[messages.length - 1].id && (
+                <MiniUserInput req={msg.userInputRequest} onAnswer={sendMessage} />
+              )}
+              {msg.chartData && <MiniChart chart={msg.chartData} />}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>
@@ -268,7 +468,7 @@ export default function AiChat() {
         ))}
         {loading && (
           <div className="flex gap-3 justify-start">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-sm">🤖</div>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
             <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-md px-4 py-3">
               <div className="flex gap-1 items-center h-5">
                 {[0, 1, 2].map(i => (
@@ -278,19 +478,8 @@ export default function AiChat() {
             </div>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
-
-      {/* Suggestions */}
-      {!historyLoading && messages.length <= 1 && (
-        <div className="px-5 pb-3 flex gap-2 flex-wrap">
-          {suggestions.map(s => (
-            <button key={s} onClick={() => sendMessage(s)}
-              className="text-xs px-3 py-1.5 rounded-full border border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:text-emerald-600 hover:bg-emerald-50 transition-fast">
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Input */}
       <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">

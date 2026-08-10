@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CreditCard, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   type Category, type Transaction, type TxType,
   createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
@@ -28,7 +29,7 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
   const [form, setForm] = useState({
     amount: transaction ? Math.abs(transaction.amount).toLocaleString('vi-VN') : '',
     desc: transaction?.description ?? '',
-    date: transaction?.tx_date ?? '2025-08-01',
+    date: transaction?.tx_date ?? new Date().toISOString().slice(0, 10),
     categoryId: transaction?.category_id ? String(transaction.category_id) : '',
     method: transaction?.payment_method ?? '',
     note: transaction?.note ?? '',
@@ -100,8 +101,9 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
             <div className="flex rounded-xl overflow-hidden border border-slate-200">
               {(['chi', 'thu'] as const).map(t => (
                 <button key={t} onClick={() => { setType(t); setForm(f => ({ ...f, categoryId: '' })); }}
-                  className={`flex-1 py-2.5 text-sm font-semibold transition-fast ${type === t ? (t === 'chi' ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white') : 'text-slate-500 hover:bg-slate-50'}`}>
-                  {t === 'chi' ? '💸 Chi tiêu' : '💰 Thu nhập'}
+                  className={`flex-1 py-2.5 text-sm font-semibold transition-fast flex items-center justify-center gap-1.5 ${type === t ? (t === 'chi' ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white') : 'text-slate-500 hover:bg-slate-50'}`}>
+                  {t === 'chi' ? <TrendingDown className="w-4 h-4" /> : <TrendingUp className="w-4 h-4" />}
+                  {t === 'chi' ? 'Chi tiêu' : 'Thu nhập'}
                 </button>
               ))}
             </div>
@@ -294,7 +296,7 @@ export default function Transactions() {
           <div className="py-20 text-center text-slate-400 text-sm">Đang tải giao dịch...</div>
         ) : paged.length === 0 ? (
           <div className="py-20 text-center">
-            <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4 text-2xl">💳</div>
+            <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4"><CreditCard className="w-7 h-7 text-slate-400" /></div>
             <p className="text-slate-900 font-medium">Không có giao dịch nào</p>
             <p className="text-slate-400 text-sm mt-1">Thử thay đổi bộ lọc hoặc thêm giao dịch mới</p>
           </div>

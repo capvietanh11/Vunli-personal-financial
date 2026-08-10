@@ -106,7 +106,7 @@ export default function Dashboard() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
-  const [period, setPeriod] = useState('2025-08');
+  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [showPeriodMenu, setShowPeriodMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
