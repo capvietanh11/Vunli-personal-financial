@@ -4,7 +4,6 @@ import hmac
 import secrets
 import smtplib
 from email.message import EmailMessage
-from urllib import parse, request
 
 from fastapi import HTTPException
 
@@ -22,17 +21,6 @@ def hash_otp(code: str) -> str:
 
 def verify_otp(code: str, expected_hash: str) -> bool:
     return hmac.compare_digest(hash_otp(code), expected_hash)
-
-
-def normalize_phone(phone: str) -> str:
-    value = "".join(ch for ch in phone if ch.isdigit() or ch == "+")
-    if value.startswith("0"):
-        value = "+84" + value[1:]
-    elif value.startswith("84"):
-        value = "+" + value
-    if not value.startswith("+") or not value[1:].isdigit() or not 10 <= len(value) <= 16:
-        raise HTTPException(status_code=422, detail="Số điện thoại không hợp lệ")
-    return value
 
 
 def mask_destination(destination: str) -> str:
@@ -59,32 +47,13 @@ def _send_email_sync(destination: str, code: str) -> None:
         smtp.send_message(message)
 
 
-def _send_twilio_sync(destination: str, code: str) -> None:
-    settings = get_settings()
-    if not all((settings.twilio_account_sid, settings.twilio_auth_token, settings.twilio_from_phone)):
-        raise RuntimeError("Twilio Messaging chưa được cấu hình")
-    url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Messages.json"
-    data = parse.urlencode({
-        "To": destination,
-        "From": settings.twilio_from_phone,
-        "Body": f"Ma OTP FinMate cua ban la {code}. Ma co hieu luc trong {settings.otp_expire_minutes} phut.",
-    }).encode()
-    req = request.Request(url, data=data, method="POST")
-    credentials = f"{settings.twilio_account_sid}:{settings.twilio_auth_token}".encode()
-    req.add_header("Authorization", "Basic " + __import__("base64").b64encode(credentials).decode())
-    req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    with request.urlopen(req, timeout=15):
-        pass
-
-
 async def deliver_otp(channel: str, destination: str, code: str) -> None:
     settings = get_settings()
     if settings.app_env != "production" and settings.otp_debug:
         return
     try:
-        if channel == "email":
-            await asyncio.to_thread(_send_email_sync, destination, code)
-        else:
-            await asyncio.to_thread(_send_twilio_sync, destination, code)
+        if channel != "email":
+            raise RuntimeError("Kênh OTP không được hỗ trợ")
+        await asyncio.to_thread(_send_email_sync, destination, code)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Không thể gửi OTP. Vui lòng thử lại sau.") from exc

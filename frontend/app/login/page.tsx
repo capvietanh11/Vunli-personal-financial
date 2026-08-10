@@ -64,7 +64,7 @@ export default function LoginPage() {
     setError("");
 
     if (!identifier.trim() || !password) {
-      setError("Vui lòng nhập đầy đủ email hoặc số điện thoại và mật khẩu.");
+      setError("Vui lòng nhập đầy đủ email và mật khẩu.");
       return;
     }
 
@@ -135,10 +135,10 @@ export default function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <label htmlFor="identifier" className="mb-2 block text-base font-medium text-slate-800">Email hoặc SĐT</label>
-                <input id="identifier" type="text" autoComplete="username" value={identifier} onChange={(event) => setIdentifier(event.target.value)}
+                <label htmlFor="identifier" className="mb-2 block text-base font-medium text-slate-800">Email</label>
+                <input id="identifier" type="email" autoComplete="email" value={identifier} onChange={(event) => setIdentifier(event.target.value)}
                   className="h-[52px] w-full rounded-xl border border-slate-200 px-4 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                  placeholder="ten@email.com hoặc 0901234567" />
+                  placeholder="ten@email.com" />
               </div>
 
               <div>
@@ -171,7 +171,7 @@ export default function LoginPage() {
             <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
               <span className="h-px flex-1 bg-slate-200" />HOẶC<span className="h-px flex-1 bg-slate-200" />
             </div>
-            <GoogleIdentityButton onCredential={handleGoogleLogin} disabled={loading} text="signin_with" />
+            <GoogleIdentityButton onCredential={handleGoogleLogin} disabled={loading} text="continue_with" />
 
             <div className="my-6 border-t border-slate-100" />
             <p className="text-center text-sm text-slate-500">

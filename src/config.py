@@ -42,26 +42,20 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=60 * 24 * 7, ge=1)  # 7 days
     auth_cookie_name: str = "access_token"
 
-    # Passwordless registration (Google + email OTP / phone + SMS OTP)
+    # Authentication (Google Identity Services + email password recovery)
     google_client_id: str = ""
     otp_expire_minutes: int = Field(default=5, ge=1, le=30)
     otp_resend_seconds: int = Field(default=60, ge=10, le=600)
     otp_max_attempts: int = Field(default=5, ge=1, le=10)
     otp_debug: bool = True  # debug OTP is returned only outside production
 
-    # Email delivery (SMTP). Required in production for Google registration OTP.
+    # Email delivery (SMTP). Used for email OTP and password recovery.
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_from_email: str = ""
     smtp_use_tls: bool = True
-
-    # SMS delivery via Twilio Messaging. Required in production for phone auth.
-    twilio_account_sid: str = ""
-    twilio_auth_token: str = ""
-    twilio_from_phone: str = ""
-
 
 @lru_cache
 def get_settings() -> Settings:
