@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -16,13 +18,20 @@ from src.api.routes import router
 from src.api.transactions import router as transactions_router
 from src.api.usage import router as usage_router
 from src.config import get_settings
+from src.services.scheduler import spending_pattern_scheduler_loop
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     print(f"Starting {settings.app_name} in {settings.app_env} mode")
+    scheduler_task = asyncio.create_task(
+        spending_pattern_scheduler_loop(settings.spending_pattern_check_interval_minutes * 60)
+    )
     yield
+    scheduler_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await scheduler_task
     print("Shutting down...")
 
 

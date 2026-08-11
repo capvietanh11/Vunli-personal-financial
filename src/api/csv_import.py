@@ -22,14 +22,14 @@ async def preview_csv_import(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Vui lòng tải lên file .csv")
+    if not file.filename or not file.filename.lower().endswith((".csv", ".xlsx", ".xls")):
+        raise HTTPException(status_code=400, detail="Vui lòng tải lên file .csv hoặc .xlsx")
 
     content = await file.read()
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="File vượt quá giới hạn 10MB")
 
-    rows = await parse_csv_preview(db, content)
+    rows = await parse_csv_preview(db, content, file.filename)
 
     if auto_categorize:
         categories = (await db.scalars(select(Category))).all()

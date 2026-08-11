@@ -1,10 +1,32 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, Check, Target } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Mic, Paperclip, Target } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { type BudgetCard, type ChartData, type DashboardSummary, type Proposal, type UserInputRequest, type WebCitation, approveProposal, clearChatHistory, getProposal, listChatHistory, rejectProposal, sendChatMessage } from '@/lib/api';
+import {
+  type BudgetCard, type Category, type ChartData, type CsvImportConfirmRow, type CsvImportPreview,
+  type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal, type UserInputRequest,
+  type WebCitation, approveProposal, clearChatHistory, confirmCsvImport, confirmOcrScan, getProposal,
+  listCategories, listChatHistory, previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage,
+} from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
+
+// Web Speech API isn't in TypeScript's default DOM lib — minimal shape for what we
+// actually use (Chrome/Edge only; feature-detected at runtime, never assumed present).
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { results: { [i: number]: { [j: number]: { transcript: string } }; length: number } }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+interface WindowWithSpeech extends Window {
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+}
 
 interface Message {
   id: number;
@@ -15,8 +37,11 @@ interface Message {
   chartData?: ChartData;
   dashboardData?: DashboardSummary;
   budgetCard?: BudgetCard;
+  goalSimulation?: GoalSimulation;
   suggestedReplies?: string[];
   citations?: WebCitation[];
+  ocrResult?: OcrScanResult;
+  csvPreview?: CsvImportPreview;
 }
 
 const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
@@ -157,9 +182,183 @@ function MiniBudgetCard({ card }: { card: BudgetCard }) {
   );
 }
 
+function MiniGoalSimulation({ data }: { data: GoalSimulation }) {
+  const positive = data.extra_monthly_savings >= 0;
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+      <p className="text-xs font-semibold text-slate-900 mb-2">Mô phỏng what-if</p>
+      <div className="grid grid-cols-2 gap-2 mb-3">
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Số dư hiện tại</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{fmtVnd(data.current_net)}/th</p>
+        </div>
+        <div className={`rounded-xl p-2.5 ${positive ? 'bg-emerald-50' : 'bg-red-50'}`}>
+          <p className={`text-[10px] font-medium mb-0.5 ${positive ? 'text-emerald-700' : 'text-red-600'}`}>Số dư mới</p>
+          <p className={`text-sm font-bold font-mono ${positive ? 'text-emerald-700' : 'text-red-600'}`}>{fmtVnd(data.new_net)}/th</p>
+        </div>
+      </div>
+      {data.projections.length > 0 && (
+        <div className="space-y-3">
+          {data.projections.map((p, i) => {
+            const pct = p.target_amount > 0 ? Math.min(100, Math.round((p.saved_amount / p.target_amount) * 100)) : 0;
+            return (
+              <div key={p.goal_name} className={i > 0 ? 'pt-3 border-t border-slate-100' : ''}>
+                <div className="flex items-center justify-between mb-1.5 gap-2">
+                  <span className="text-xs font-medium text-slate-800 truncate flex items-center gap-1.5">
+                    <span>{p.icon}</span>{p.goal_name}
+                  </span>
+                  <span className="text-[10px] text-slate-500 flex-shrink-0">
+                    {p.months_needed !== null ? `~${p.months_needed} tháng nữa` : 'chưa rút ngắn được'}
+                  </span>
+                </div>
+                <ResponsiveContainer width="100%" height={70}>
+                  <BarChart data={p.timeline} barCategoryGap="20%">
+                    <XAxis dataKey="month" tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                    <Tooltip formatter={(v) => fmtVnd(Number(v))} />
+                    <Bar dataKey="projected_saved" fill="#10b981" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+                <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mt-1.5">
+                  <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categories: Category[] }) {
+  const [form, setForm] = useState({
+    description: result.description || '',
+    tx_date: result.tx_date || todayIso(),
+    amount: result.amount ? result.amount.toLocaleString('vi-VN') : '',
+    category_id: result.suggested_category_id,
+  });
+  const [stage, setStage] = useState<'review' | 'saving' | 'done'>('review');
+  const [error, setError] = useState('');
+
+  const handleConfirm = async () => {
+    const amount = parseAmount(form.amount);
+    if (!form.description.trim() || !amount) { setError('Vui lòng nhập đầy đủ mô tả và số tiền.'); return; }
+    setStage('saving');
+    setError('');
+    try {
+      await confirmOcrScan({ tx_date: form.tx_date, description: form.description.trim(), type: 'chi', amount, category_id: form.category_id });
+      setStage('done');
+    } catch {
+      setError('Không thể lưu giao dịch. Vui lòng thử lại.');
+      setStage('review');
+    }
+  };
+
+  if (stage === 'done') {
+    return (
+      <div className="mt-2 flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 w-full max-w-[360px]">
+        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+        <p className="text-sm text-emerald-700 font-medium">Đã lưu giao dịch &quot;{form.description}&quot; ({fmtVnd(parseAmount(form.amount))}).</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px]">
+      <p className="text-xs font-semibold text-slate-900 mb-3">Thông tin nhận dạng từ hóa đơn</p>
+      <div className="space-y-2">
+        <input type="text" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+          placeholder="Mô tả giao dịch"
+          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+        <div className="grid grid-cols-2 gap-2">
+          <input type="date" value={form.tx_date} onChange={e => setForm(f => ({ ...f, tx_date: e.target.value }))}
+            className="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+          <input type="text" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
+            placeholder="Số tiền"
+            className="px-3 py-2 rounded-lg border border-slate-200 text-sm text-right font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+        </div>
+        <select value={form.category_id ?? ''} onChange={e => setForm(f => ({ ...f, category_id: e.target.value ? Number(e.target.value) : null }))}
+          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
+          <option value="">Chọn danh mục</option>
+          {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+        </select>
+      </div>
+      {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
+      <button onClick={handleConfirm} disabled={stage === 'saving'}
+        className="w-full mt-3 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+        {stage === 'saving' ? 'Đang lưu...' : 'Xác nhận lưu'}
+      </button>
+    </div>
+  );
+}
+
+function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
+  const [stage, setStage] = useState<'review' | 'saving' | 'done'>('review');
+  const [error, setError] = useState('');
+  const [imported, setImported] = useState(0);
+  const validRows = preview.rows.filter(r => r.valid);
+
+  const handleConfirm = async () => {
+    setStage('saving');
+    setError('');
+    try {
+      const rows: CsvImportConfirmRow[] = validRows.map(r => ({
+        tx_date: r.tx_date!, description: r.description!, type: r.type!, amount: r.amount!,
+        category_id: r.matched_category_id ?? r.suggested_category_id ?? null,
+      }));
+      const result = await confirmCsvImport(rows);
+      setImported(result.imported);
+      setStage('done');
+    } catch {
+      setError('Không thể import file. Vui lòng thử lại.');
+      setStage('review');
+    }
+  };
+
+  if (stage === 'done') {
+    return (
+      <div className="mt-2 flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 w-full max-w-[360px]">
+        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+        <p className="text-sm text-emerald-700 font-medium">Đã import {imported} giao dịch thành công.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px]">
+      <p className="text-xs font-semibold text-slate-900 mb-3">Xem trước file sao kê</p>
+      <div className="grid grid-cols-3 gap-2 mb-3">
+        <div className="text-center p-2 rounded-lg bg-slate-50"><p className="text-lg font-bold text-slate-900">{preview.total}</p><p className="text-[10px] text-slate-400">Tổng dòng</p></div>
+        <div className="text-center p-2 rounded-lg bg-emerald-50"><p className="text-lg font-bold text-emerald-600">{preview.valid_count}</p><p className="text-[10px] text-slate-400">Hợp lệ</p></div>
+        <div className="text-center p-2 rounded-lg bg-red-50"><p className="text-lg font-bold text-red-500">{preview.invalid_count}</p><p className="text-[10px] text-slate-400">Lỗi</p></div>
+      </div>
+      {validRows.length > 0 && (
+        <div className="max-h-40 overflow-y-auto space-y-1 mb-3">
+          {validRows.slice(0, 5).map(r => (
+            <div key={r.row_number} className="flex justify-between gap-2 text-xs px-2 py-1.5 rounded-lg bg-slate-50">
+              <span className="truncate text-slate-600">{r.description}</span>
+              <span className="font-mono font-medium text-slate-800 flex-shrink-0">{fmtVnd(Math.abs(r.amount ?? 0))}</span>
+            </div>
+          ))}
+          {validRows.length > 5 && <p className="text-[11px] text-slate-400 text-center pt-1">+ {validRows.length - 5} giao dịch khác</p>}
+        </div>
+      )}
+      {error && <p className="text-xs text-red-500 mb-2">{error}</p>}
+      <button onClick={handleConfirm} disabled={stage === 'saving' || validRows.length === 0}
+        className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+        {stage === 'saving' ? 'Đang import...' : `Xác nhận import ${validRows.length} giao dịch`}
+      </button>
+    </div>
+  );
+}
+
 function SuggestionChips({ suggestions, onPick }: { suggestions: string[]; onPick: (text: string) => void }) {
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5">
+    <div className="mt-2 flex flex-col items-end gap-1.5">
       {suggestions.map(s => (
         <button key={s} onClick={() => onPick(s)}
           className="px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
@@ -457,8 +656,53 @@ export default function AiChat() {
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [listening, setListening] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
+
+  useEffect(() => {
+    listCategories('chi').then(setCategories).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    // Chrome/Edge only — Firefox and Safari don't implement this, so the mic button
+    // only ever renders when it will actually work.
+    const SpeechRecognitionCtor = (window as WindowWithSpeech).webkitSpeechRecognition
+      || (window as WindowWithSpeech).SpeechRecognition;
+    if (!SpeechRecognitionCtor) return;
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = 'vi-VN';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      setInput(transcript);
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+
+    recognitionRef.current = recognition;
+    setSpeechSupported(true);
+  }, []);
+
+  const toggleListening = () => {
+    const recognition = recognitionRef.current;
+    if (!recognition) return;
+    if (listening) {
+      recognition.stop();
+      setListening(false);
+      return;
+    }
+    setInput('');
+    setListening(true);
+    recognition.start();
+  };
 
   useEffect(() => {
     listChatHistory()
@@ -492,7 +736,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { response, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, suggested_replies, citations } = await sendChatMessage(text);
+      const { response, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, suggested_replies, citations } = await sendChatMessage(text);
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
@@ -502,6 +746,7 @@ export default function AiChat() {
         chartData: chart_data ?? undefined,
         dashboardData: dashboard_data ?? undefined,
         budgetCard: budget_card ?? undefined,
+        goalSimulation: goal_simulation ?? undefined,
         suggestedReplies: suggested_replies.length > 0 ? suggested_replies : undefined,
         citations: citations.length > 0 ? citations : undefined,
       };
@@ -513,6 +758,49 @@ export default function AiChat() {
         text: 'Xin lỗi, FinMate AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
       };
       setMessages(m => [...m, errMsg]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // allow re-selecting the same file later
+    if (!file || loading) return;
+
+    const isStatement = /\.(csv|xlsx|xls)$/i.test(file.name);
+    const isImage = file.type.startsWith('image/');
+    if (!isStatement && !isImage) {
+      setMessages(m => [...m, {
+        id: Date.now(), role: 'ai',
+        text: 'Chỉ hỗ trợ ảnh hóa đơn (JPG/PNG/WEBP) hoặc file sao kê CSV/Excel (.csv, .xlsx).',
+      }]);
+      return;
+    }
+
+    setMessages(m => [...m, { id: Date.now(), role: 'user', text: `Đã đính kèm: ${file.name}` }]);
+    setLoading(true);
+    try {
+      if (isImage) {
+        const result = await previewOcrScan(file);
+        setMessages(m => [...m, {
+          id: Date.now() + 1, role: 'ai',
+          text: 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:',
+          ocrResult: result,
+        }]);
+      } else {
+        const preview = await previewCsvImport(file);
+        setMessages(m => [...m, {
+          id: Date.now() + 1, role: 'ai',
+          text: `Mình đã đọc file, có ${preview.valid_count}/${preview.total} dòng hợp lệ. Bạn xem qua rồi xác nhận nhé:`,
+          csvPreview: preview,
+        }]);
+      }
+    } catch (err) {
+      setMessages(m => [...m, {
+        id: Date.now() + 1, role: 'ai',
+        text: err instanceof Error ? err.message : 'Không thể đọc file. Vui lòng thử lại.',
+      }]);
     } finally {
       setLoading(false);
     }
@@ -570,20 +858,29 @@ export default function AiChat() {
               {msg.chartData && <MiniChart chart={msg.chartData} />}
               {msg.dashboardData && <MiniDashboard data={msg.dashboardData} />}
               {msg.budgetCard && <MiniBudgetCard card={msg.budgetCard} />}
-              {msg.suggestedReplies && !loading && msg.id === messages[messages.length - 1].id && (
-                <SuggestionChips suggestions={msg.suggestedReplies} onPick={sendMessage} />
-              )}
+              {msg.goalSimulation && <MiniGoalSimulation data={msg.goalSimulation} />}
+              {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
+              {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
               {msg.citations && msg.citations.length > 0 && (
                 <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 max-w-xl">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 mb-2">Nguon web da kiem chung</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 mb-2">Nguồn đã trích dẫn</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {msg.citations.map(citation => (
-                      <a key={citation.url} href={citation.url} target="_blank" rel="noreferrer"
-                        title={citation.cited_text ?? citation.title}
-                        className="max-w-full truncate rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
-                        {citation.source_tier === 'official' ? 'Chinh thuc: ' : ''}{citation.title}
-                      </a>
-                    ))}
+                    {msg.citations.map(citation => {
+                      const label = `${citation.source_tier === 'official' ? 'Chính thức: ' : citation.source_tier === 'internal' ? 'Tài liệu nội bộ: ' : ''}${citation.title}`;
+                      const pillClass = "max-w-full truncate rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-emerald-700 transition-fast";
+                      return citation.url ? (
+                        <a key={`${citation.title}-${citation.url}`} href={citation.url} target="_blank" rel="noreferrer"
+                          title={citation.cited_text ?? citation.title}
+                          className={`${pillClass} hover:bg-emerald-100`}>
+                          {label}
+                        </a>
+                      ) : (
+                        <span key={`${citation.title}-${citation.url}`} title={citation.cited_text ?? citation.title}
+                          className={`${pillClass} cursor-default`}>
+                          {label}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -593,6 +890,17 @@ export default function AiChat() {
             )}
           </div>
         ))}
+        {!historyLoading && (() => {
+          const lastMsg = messages[messages.length - 1];
+          if (!lastMsg || lastMsg.role !== 'ai' || !lastMsg.suggestedReplies || loading) return null;
+          return (
+            <div className="flex justify-end">
+              <div className="max-w-md">
+                <SuggestionChips suggestions={lastMsg.suggestedReplies} onPick={sendMessage} />
+              </div>
+            </div>
+          );
+        })()}
         {loading && (
           <div className="flex gap-3 justify-start">
             <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
@@ -611,6 +919,17 @@ export default function AiChat() {
       {/* Input */}
       <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">
         <div className="flex gap-2.5">
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls" className="hidden" onChange={handleFileSelected} />
+          <button onClick={() => fileInputRef.current?.click()} disabled={loading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel"
+            className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">
+            <Paperclip className="w-4 h-4" />
+          </button>
+          {speechSupported && (
+            <button onClick={toggleListening} disabled={loading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nhập bằng giọng nói (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
+              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-fast disabled:opacity-40 flex-shrink-0 ${listening ? 'border-red-300 bg-red-50 text-red-600 animate-pulse' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
+              <Mic className="w-4 h-4" />
+            </button>
+          )}
           <input type="text" value={input} onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
             placeholder="Hỏi FinMate AI về tài chính của bạn..."

@@ -81,6 +81,7 @@ class NotificationType(enum.StrEnum):
     budget_exceeded = "budget_exceeded"
     goal_milestone = "goal_milestone"
     goal_completed = "goal_completed"
+    spending_pattern_alert = "spending_pattern_alert"
 
 
 class NotificationSeverity(enum.StrEnum):

@@ -16,7 +16,6 @@ const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 
 export default function Reports() {
   const router = useRouter();
-  const [rangeMode, setRangeMode] = useState<'week' | 'month' | 'custom'>('month');
   const [selectedPeriod, setSelectedPeriod] = useState(currentCalendarPeriod);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -96,14 +95,8 @@ export default function Reports() {
           <p className="text-sm text-slate-400 mt-0.5">Phân tích thu chi theo thời gian</p>
         </div>
         <div className="flex gap-2.5 items-center flex-wrap">
-          <div className="flex rounded-xl overflow-hidden border border-slate-200 bg-white">
-            {(['week', 'month', 'custom'] as const).map(p => (
-              <button key={p} onClick={() => setRangeMode(p)}
-                className={`px-3 py-2 text-xs font-semibold transition-all ${rangeMode === p ? 'bg-emerald-500 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
-                {p === 'week' ? 'Tuần' : p === 'month' ? 'Tháng' : 'Tùy chỉnh'}
-              </button>
-            ))}
-          </div>
+          <input type="month" value={selectedPeriod} onChange={e => setSelectedPeriod(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
           <button className="flex items-center gap-2 px-4 py-2 rounded-xl text-slate-700 text-sm font-semibold bg-white border border-slate-200 hover:border-slate-300 transition-all">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Xuất báo cáo

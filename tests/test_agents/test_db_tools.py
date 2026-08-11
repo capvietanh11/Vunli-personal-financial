@@ -286,3 +286,31 @@ async def test_suggest_budget_amount_overall(seeded_session_factory):
     assert "tổng" in result.lower()
     assert "320,000" in result
     assert "350,000" in result
+
+
+@pytest.mark.asyncio
+async def test_get_spending_pattern_insufficient_history(seeded_session_factory):
+    # Fixture only seeds the current (frozen) month — no completed prior months.
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_spending_pattern").ainvoke({})
+    assert "chưa đủ dữ liệu" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_get_spending_pattern_flags_standout_bucket(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        for month in (6, 7):
+            for day, amount in ((3, -50_000), (10, -50_000), (18, -50_000), (25, -350_000)):
+                session.add(
+                    Transaction(
+                        user_id=1, category_id=1, tx_date=date(2025, month, day),
+                        description="x", type=TxType.chi, amount=amount,
+                    )
+                )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_spending_pattern").ainvoke({})
+    assert "22-cuối tháng" in result
+    assert "350,000" in result
+    assert "180" in result  # % above baseline

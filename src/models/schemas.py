@@ -80,11 +80,38 @@ class BudgetCard(BaseModel):
     days_left: int
 
 
+class GoalSimulationPoint(BaseModel):
+    month: str
+    projected_saved: int
+
+
+class GoalProjection(BaseModel):
+    goal_name: str
+    icon: str
+    target_amount: int
+    saved_amount: int
+    remaining: int
+    months_needed: int | None = Field(
+        default=None, description="Số tháng cần để đạt mục tiêu với kịch bản này, None nếu kịch bản không tạo thêm tiết kiệm"
+    )
+    timeline: list[GoalSimulationPoint]
+
+
+class GoalSimulation(BaseModel):
+    avg_income: int
+    avg_expense: int
+    current_net: int
+    extra_monthly_savings: int
+    new_net: int
+    horizon_months: int
+    projections: list[GoalProjection]
+
+
 class WebCitation(BaseModel):
     title: str
     url: str
     cited_text: str | None = None
-    source_tier: Literal["official", "academic", "nonprofit", "standard"] = "standard"
+    source_tier: Literal["official", "academic", "nonprofit", "standard", "internal"] = "standard"
 
 
 class ChatResponse(BaseModel):
@@ -111,6 +138,10 @@ class ChatResponse(BaseModel):
     budget_card: BudgetCard | None = Field(
         default=None,
         description="Đặt khi agent gọi request_budget_card — thẻ ngân sách một danh mục, số liệu tính thẳng từ DB",
+    )
+    goal_simulation: GoalSimulation | None = Field(
+        default=None,
+        description="Đặt khi agent gọi simulate_scenario — dự phóng what-if lên các mục tiêu tiết kiệm, số liệu tính thẳng từ DB",
     )
     suggested_replies: list[str] = Field(
         default_factory=list,

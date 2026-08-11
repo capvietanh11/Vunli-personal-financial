@@ -19,8 +19,8 @@ _SAFE_OPERATORS = {
 }
 
 
-@tool
-async def search_knowledge(query: str) -> str:
+@tool(response_format="content_and_artifact")
+async def search_knowledge(query: str) -> tuple[str, dict]:
     """Tra cứu tài liệu kiến thức tài chính cá nhân thật (RAG) để trả lời các câu hỏi tư vấn
     chung về lập ngân sách, tiết kiệm, trả nợ (KHÔNG phải để tra dữ liệu giao dịch/ngân sách
     riêng của người dùng — dùng get_transactions/get_budget_status/get_goals cho việc đó).
@@ -35,8 +35,14 @@ async def search_knowledge(query: str) -> str:
     """
     results = await search_knowledge_base(query, k=3)
     if not results:
-        return "Không tìm thấy tài liệu nào phù hợp trong cơ sở kiến thức cho câu hỏi này."
-    return "\n\n".join(f"[Nguồn: {title}]\n{content}" for title, content in results)
+        return "Không tìm thấy tài liệu nào phù hợp trong cơ sở kiến thức cho câu hỏi này.", {}
+
+    content = "\n\n".join(f"[Nguồn: {title}]\n{text}" for title, text in results)
+    citations = [
+        {"title": title, "url": "", "cited_text": None, "source_tier": "internal"}
+        for title, _text in results
+    ]
+    return content, {"citations": citations}
 
 
 @tool

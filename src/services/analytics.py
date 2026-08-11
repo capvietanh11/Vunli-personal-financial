@@ -4,6 +4,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import Category, Transaction, TxType
 from src.services.period import period_bounds
 
+WEEK_BUCKET_DAY_RANGES = ["1-7", "8-14", "15-21", "22-cuối tháng"]
+
+# A single month's clustering is easily coincidence (one big purchase) — require at
+# least this many completed months before trusting a day-of-month pattern.
+MIN_MONTHS_FOR_PATTERN = 2
+
+# A bucket must run at least this many % above the user's own per-bucket average to
+# be worth flagging as "your usual overspend window".
+PATTERN_THRESHOLD_PCT = 30
+
+
+def _week_bucket(day: int) -> int:
+    """Maps day-of-month (1-31) to one of 4 week buckets — day 22 onward all fold into
+    the last bucket so a 31-day month's extra days don't get their own sparse bucket."""
+    return min((day - 1) // 7, 3)
+
 
 async def income_expense_totals(session: AsyncSession, user_id: int, period: str) -> tuple[int, int]:
     """(total_income, total_expense) for one calendar month, both summed in SQL —
@@ -103,3 +119,58 @@ async def recent_monthly_averages(
     avg_income = round(income_total / n)
     avg_expense_by_category = {name: round(total / n) for name, total in expense_totals.items()}
     return months_with_data, avg_income, avg_expense_by_category
+
+
+async def detect_overspend_pattern(
+    session: AsyncSession, user_id: int, max_months: int = 3, exclude_period: str | None = None
+) -> dict | None:
+    """Buckets a user's own real chi transactions from recent completed months into 4
+    week-of-month windows and flags whichever one runs notably above their own
+    per-bucket baseline — a personalized, code-computed pattern derived straight from
+    their transaction history, not a guess and not a trained model.
+
+    `exclude_period` follows the same convention as `recent_monthly_averages`: pass
+    the caller's own idea of "today"'s month so an in-progress month doesn't skew it.
+
+    Returns None when there isn't enough history (< MIN_MONTHS_FOR_PATTERN completed
+    months) or no bucket stands out past PATTERN_THRESHOLD_PCT."""
+    rows = (
+        await session.execute(
+            select(Transaction.tx_date, Transaction.amount).where(
+                Transaction.user_id == user_id, Transaction.type == TxType.chi
+            )
+        )
+    ).all()
+
+    all_months = {tx_date.strftime("%Y-%m") for tx_date, _ in rows}
+    all_months.discard(exclude_period)
+    months_used = sorted(all_months)[-max_months:]
+    if len(months_used) < MIN_MONTHS_FOR_PATTERN:
+        return None
+    month_set = set(months_used)
+
+    bucket_totals = [0, 0, 0, 0]
+    for tx_date, amount in rows:
+        if tx_date.strftime("%Y-%m") not in month_set:
+            continue
+        bucket_totals[_week_bucket(tx_date.day)] += abs(amount)
+
+    n = len(months_used)
+    bucket_avgs = [round(total / n) for total in bucket_totals]
+    overall_avg = sum(bucket_avgs) / 4
+    if overall_avg <= 0:
+        return None
+
+    top_bucket = max(range(4), key=lambda b: bucket_avgs[b])
+    pct_above = round((bucket_avgs[top_bucket] - overall_avg) / overall_avg * 100)
+    if pct_above < PATTERN_THRESHOLD_PCT:
+        return None
+
+    return {
+        "months_used": months_used,
+        "bucket": top_bucket,
+        "day_range": WEEK_BUCKET_DAY_RANGES[top_bucket],
+        "avg_amount": bucket_avgs[top_bucket],
+        "baseline_avg": round(overall_avg),
+        "pct_above_baseline": pct_above,
+    }

@@ -104,3 +104,41 @@ async def test_simulate_scenario_increase_does_not_speed_up_goal(seeded_session_
     result = await _tool(tools).ainvoke({"changes": {"Ăn uống": 300000}})
     assert "giảm 300,000đ" in result
     assert "không rút ngắn được thời gian" in result
+
+
+@pytest.mark.asyncio
+async def test_simulate_scenario_artifact_has_goal_projection_timeline(seeded_session_factory):
+    from langchain_core.messages import ToolCall
+
+    tools = build_scenario_tools(user_id=1)
+    tool_call = ToolCall(
+        name="simulate_scenario",
+        args={"changes": {"Ăn uống": -500000}, "horizon_months": 4},
+        id="call_1",
+        type="tool_call",
+    )
+    tool_message = await _tool(tools).ainvoke(tool_call)
+
+    artifact = tool_message.artifact
+    assert artifact["extra_monthly_savings"] == 500000
+    assert artifact["horizon_months"] == 4
+    assert len(artifact["projections"]) == 1
+
+    projection = artifact["projections"][0]
+    assert projection["goal_name"] == "Mua laptop"
+    assert projection["remaining"] == 6_000_000
+    assert projection["months_needed"] == 12
+    assert len(projection["timeline"]) == 4
+    assert projection["timeline"][0] == {"month": "T+1", "projected_saved": 14_500_000}
+    # plateaus at target_amount once reached, even past months_needed
+    assert projection["timeline"][-1]["projected_saved"] <= projection["target_amount"]
+
+
+@pytest.mark.asyncio
+async def test_simulate_scenario_no_artifact_on_error_path(seeded_session_factory):
+    from langchain_core.messages import ToolCall
+
+    tools = build_scenario_tools(user_id=1)
+    tool_call = ToolCall(name="simulate_scenario", args={"changes": {}}, id="call_1", type="tool_call")
+    tool_message = await _tool(tools).ainvoke(tool_call)
+    assert tool_message.artifact == {}

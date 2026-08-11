@@ -5,6 +5,7 @@ pydantic>=2.10.0
 pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
 python-multipart>=0.0.20  # required by FastAPI for multipart/form file uploads (CSV import)
+openpyxl>=3.1.0  # reads .xlsx bank statements for CSV/Excel import (src/services/csv_import.py)
 
 # AI / LangChain
 langchain>=0.3.0

@@ -17,6 +17,7 @@ from src.models.schemas import (
     ChatRequest,
     ChatResponse,
     DashboardSummary,
+    GoalSimulation,
     UserInputRequest,
     WebCitation,
 )
@@ -98,6 +99,15 @@ def _extract_budget_card(messages: list) -> BudgetCard | None:
     return None
 
 
+def _extract_goal_simulation(messages: list) -> GoalSimulation | None:
+    """If the agent called simulate_scenario this turn, read the projection off the
+    ToolMessage's artifact — computed server-side straight from the DB, same as charts."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "simulate_scenario" and m.artifact:
+            return GoalSimulation(**m.artifact)
+    return None
+
+
 def _extract_suggested_replies(messages: list) -> list[str]:
     """If the agent called suggest_replies this turn, read the args straight off the tool
     call — these are just navigation text, not computed data, so no artifact is needed."""
@@ -110,21 +120,79 @@ def _extract_suggested_replies(messages: list) -> list[str]:
     return []
 
 
+# Fallback for when the model writes suggestions out as prose bullets instead of
+# actually calling suggest_replies (small/fast models don't always follow the tool-use
+# instruction reliably, and don't consistently use the "Gợi ý:" header the prompt asks
+# for either) — parsed out of the trailing bullet block so the frontend still gets
+# clickable chips instead of dead text, and the duplicate list is stripped from the
+# displayed message. Two patterns, tried in order:
+#  1. An explicit "Gợi ý:" / "Gợi ý tiếp theo:" header followed by bullets.
+#  2. Just a short trailing bullet list with no header at all.
+# A line length cap keeps #2 from swallowing a genuine informational bullet list (e.g.
+# "50% cho nhu cầu thiết yếu: tiền nhà, điện nước...") — real suggestions are short
+# action phrases, real content bullets run much longer.
+_SUGGESTION_HEADER_BLOCK_RE = re.compile(
+    r"(?:^|\n)[ \t]*[-*_]{0,3}[ \t]*Gợi ý(?:\s+tiếp theo)?[ \t]*:[ \t]*[-*_]{0,3}[ \t]*\n((?:[ \t]*[-*][ \t]*.+\n?)+)",
+    re.IGNORECASE,
+)
+_TRAILING_BULLETS_RE = re.compile(r"(?:^|\n)\n((?:[ \t]*[-*][ \t]*.+\n?){2,4})$")
+_BULLET_LINE_RE = re.compile(r"^[ \t]*[-*][ \t]*(.+?)[ \t]*$", re.MULTILINE)
+_MAX_SUGGESTION_LINE_LEN = 60
+
+
+def _parse_suggestion_bullets(block: str) -> list[str] | None:
+    """Cleaned bullet items, or None if any line looks like real content (too long)
+    rather than a short clickable suggestion phrase."""
+    items = []
+    for line in _BULLET_LINE_RE.findall(block):
+        item = line.strip().strip("[]").strip()
+        item = re.sub(r"^[*_]+|[*_]+$", "", item).strip()
+        if not item:
+            continue
+        if len(item) > _MAX_SUGGESTION_LINE_LEN:
+            return None
+        items.append(item)
+    return items or None
+
+
+def _extract_fallback_suggestions(text: str) -> tuple[str, list[str]]:
+    stripped = text.rstrip()
+
+    header_match = _SUGGESTION_HEADER_BLOCK_RE.search(stripped)
+    if header_match:
+        items = _parse_suggestion_bullets(header_match.group(1))
+        if items:
+            return stripped[: header_match.start()].rstrip(), items[:4]
+
+    trailing_match = _TRAILING_BULLETS_RE.search(stripped)
+    if trailing_match:
+        items = _parse_suggestion_bullets(trailing_match.group(1))
+        if items:
+            return stripped[: trailing_match.start()].rstrip(), items[:4]
+
+    return text, []
+
+
+_CITATION_TOOL_NAMES = {"research_web", "search_knowledge"}
+
+
 def _extract_web_citations(messages: list) -> list[WebCitation]:
-    """Read citations from the web-research tool artifact, not model prose."""
+    """Read citations from web-research and local-knowledge tool artifacts, not model
+    prose — covers both source kinds the agent might cite in one turn."""
     citations = []
-    seen_urls: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for message in messages:
-        if not isinstance(message, ToolMessage) or message.name != "research_web" or not message.artifact:
+        if not isinstance(message, ToolMessage) or message.name not in _CITATION_TOOL_NAMES or not message.artifact:
             continue
         for raw_citation in message.artifact.get("citations", []):
             try:
                 citation = WebCitation(**raw_citation)
             except Exception:
                 continue
-            if citation.url in seen_urls:
+            key = (citation.title, citation.url)
+            if key in seen:
                 continue
-            seen_urls.add(citation.url)
+            seen.add(key)
             citations.append(citation)
     return citations
 
@@ -167,7 +235,15 @@ async def chat(
         chart_data = _extract_chart_data(messages)
         dashboard_data = _extract_dashboard_data(messages)
         budget_card = _extract_budget_card(messages)
+        goal_simulation = _extract_goal_simulation(messages)
         suggested_replies = _extract_suggested_replies(messages)
+        if suggested_replies:
+            # suggest_replies was actually called — that's authoritative, but the model
+            # sometimes *also* writes the same suggestions out as prose; strip the
+            # duplicate so it isn't shown twice (once as text, once as real chips).
+            response_text, _ = _extract_fallback_suggestions(response_text)
+        else:
+            response_text, suggested_replies = _extract_fallback_suggestions(response_text)
         citations = _extract_web_citations(messages)
         tokens = sum(
             m.usage_metadata.get("total_tokens", 0)
@@ -205,6 +281,7 @@ async def chat(
             chart_data=chart_data,
             dashboard_data=dashboard_data,
             budget_card=budget_card,
+            goal_simulation=goal_simulation,
             suggested_replies=suggested_replies,
             citations=citations,
         )

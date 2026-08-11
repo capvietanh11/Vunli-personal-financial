@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     chroma_persist_dir: str = "./data/chroma"
     knowledge_base_dir: str = "./knowledge_base"
 
+    # Calendar-triggered background checks (src/services/scheduler.py) — not
+    # write-triggered, so they run on their own interval for as long as the app lives.
+    spending_pattern_check_interval_minutes: int = Field(default=60, ge=1)
+
     # Auth — override secret_key via .env in any shared/deployed environment
     secret_key: str = "dev-insecure-secret-change-in-production"
     access_token_expire_minutes: int = Field(default=60 * 24 * 7, ge=1)  # 7 days

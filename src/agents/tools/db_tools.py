@@ -6,7 +6,12 @@ from sqlalchemy import func, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, OverallBudget, Transaction, TxType
-from src.services.analytics import income_expense_totals, recent_monthly_averages, spending_by_category
+from src.services.analytics import (
+    detect_overspend_pattern,
+    income_expense_totals,
+    recent_monthly_averages,
+    spending_by_category,
+)
 from src.services.period import period_bounds
 
 # Below this many days into the month, a linear day-of-month projection is too noisy
@@ -329,6 +334,31 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                 f"Gợi ý đặt ngân sách tổng khoảng {suggested:,}đ/tháng (làm tròn lên từ mức chi trung bình thật)."
             )
 
+    @tool
+    async def get_spending_pattern() -> str:
+        """Cho biết khoảng thời gian trong tháng mà người dùng THƯỜNG chi tiêu nhiều hơn bình
+        thường — tính bằng cách gộp nhóm chi tiêu thật theo tuần-trong-tháng (ngày 1-7, 8-14,
+        15-21, 22-cuối tháng) trên các tháng gần đây, KHÔNG phải suy đoán hay machine learning.
+
+        Dùng khi người dùng hỏi kiểu "khi nào tôi hay tiêu nhiều nhất trong tháng", "tôi có xu
+        hướng chi tiêu nhiều vào lúc nào". Nếu chưa đủ dữ liệu (dưới 2 tháng hoàn chỉnh) hoặc
+        không có giai đoạn nào nổi bật rõ rệt, PHẢI nói thẳng điều đó, không tự suy diễn.
+        """
+        async with AsyncSessionLocal() as session:
+            pattern = await detect_overspend_pattern(session, user_id, exclude_period=date.today().strftime("%Y-%m"))
+
+        if pattern is None:
+            return (
+                "Chưa đủ dữ liệu hoặc chưa có giai đoạn chi tiêu nào nổi bật rõ rệt trong tháng "
+                "(cần ít nhất 2 tháng dữ liệu hoàn chỉnh và một giai đoạn cao hơn hẳn mức trung bình)."
+            )
+        return (
+            f"Trong {len(pattern['months_used'])} tháng gần đây, bạn thường chi tiêu nhiều hơn khoảng "
+            f"{pattern['pct_above_baseline']}% vào khoảng ngày {pattern['day_range']} hàng tháng "
+            f"(trung bình {pattern['avg_amount']:,}đ giai đoạn này, so với {pattern['baseline_avg']:,}đ trung bình "
+            "các giai đoạn khác trong tháng)."
+        )
+
     return [
         get_transactions,
         get_spending_summary,
@@ -336,4 +366,5 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
         forecast_spending,
         get_goals,
         suggest_budget_amount,
+        get_spending_pattern,
     ]

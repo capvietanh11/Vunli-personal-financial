@@ -24,7 +24,8 @@ const navItems = [
 ] as const;
 
 const secondaryItems = [
-  { href: '/user/import-csv', label: 'Import CSV', icon: <ImportIcon />, badge: null, color: '' },
+  { href: '/user/getting-started', label: 'Bắt đầu', icon: <StartIcon />, badge: null, color: '' },
+  { href: '/user/import-csv', label: 'Import sao kê', icon: <ImportIcon />, badge: null, color: '' },
   { href: '/user/ocr', label: 'OCR Hóa đơn', icon: <OcrIcon />, badge: 'Nâng cao', color: 'violet' },
   { href: '/user/system-states', label: 'System States', icon: <LayersIcon />, badge: 'Dev', color: 'slate' },
 ] as const;
@@ -43,7 +44,9 @@ const timeAgo = (iso: string) => {
 
 const NOTIF_REF_HREF: Record<string, string> = {
   budget: '/user/budget',
+  overall_budget: '/user/budget',
   goal: '/user/goals',
+  spending_pattern: '/user/reports',
 };
 
 function NotificationBell() {
@@ -251,6 +254,7 @@ function SettingsIcon() { return <svg width="16" height="16" viewBox="0 0 24 24"
 function UsageIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 3 14h7l-1 8 10-12h-7z"/></svg>; }
 function OcrIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7.5L14.5 2z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10,9 9,9 8,9"/></svg>; }
 function ImportIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>; }
+function StartIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10,8 16,12 10,16"/></svg>; }
 function LayersIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12,2 2,7 12,12 22,7"/><polyline points="2,17 12,22 22,17"/><polyline points="2,12 12,17 22,12"/></svg>; }
 function LogoutIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>; }
 function BellIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>; }

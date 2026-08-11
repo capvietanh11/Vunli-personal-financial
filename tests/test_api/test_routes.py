@@ -134,6 +134,34 @@ class _FakeBudgetCardAgent:
         }
 
 
+class _FakeKnowledgeAgent:
+    """Returns the search_knowledge tool artifact — local RAG citations should surface
+    through the same `citations` field as web research, tagged source_tier='internal'."""
+
+    async def ainvoke(self, payload):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="[Nguồn: Quỹ dự phòng khẩn cấp]\nNên để dành 3-6 tháng chi phí.",
+                    name="search_knowledge",
+                    tool_call_id="call_kb_1",
+                    artifact={
+                        "citations": [
+                            {
+                                "title": "Quỹ dự phòng khẩn cấp",
+                                "url": "",
+                                "cited_text": None,
+                                "source_tier": "internal",
+                            }
+                        ]
+                    },
+                ),
+                AIMessage(content="Theo tài liệu 'Quỹ dự phòng khẩn cấp', bạn nên để dành 3-6 tháng chi phí."),
+            ]
+        }
+
+
 class _FakeWebResearchAgent:
     """Returns the web tool artifact so the API must expose structured citations."""
 
@@ -414,6 +442,115 @@ async def test_chat_surfaces_budget_card_and_suggested_replies(client, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_chat_falls_back_to_parsing_prose_suggestions(client, monkeypatch):
+    """Small/fast models don't always call suggest_replies even when told to — they
+    sometimes just write the suggestions out as a bullet list instead. The API should
+    still surface real clickable chips in that case, not leave the frontend with an
+    empty suggested_replies and dead bullet text."""
+    from src.api import routes as routes_module
+
+    reply = (
+        "Đây là tổng quan chi tiêu của bạn tháng này.\n\n"
+        "*Gợi ý:*\n"
+        "-   Kiểm tra ngân sách ăn uống\n"
+        "-   Dự báo chi tiêu tháng này\n"
+        "-   Ghi thêm giao dịch chi tiêu\n"
+    )
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+
+    r = await client.post("/api/v1/chat", json={"message": "Tổng quan chi tiêu"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["suggested_replies"] == [
+        "Kiểm tra ngân sách ăn uống",
+        "Dự báo chi tiêu tháng này",
+        "Ghi thêm giao dịch chi tiêu",
+    ]
+    assert "Gợi ý" not in body["response"]
+    assert body["response"].strip() == "Đây là tổng quan chi tiêu của bạn tháng này."
+
+
+@pytest.mark.asyncio
+async def test_chat_falls_back_to_headerless_trailing_bullets(client, monkeypatch):
+    """The model doesn't consistently use a 'Gợi ý:' header before the bullet list
+    either — a bare trailing bullet list after a blank line should still be parsed."""
+    from src.api import routes as routes_module
+
+    reply = (
+        "Bạn có muốn xem tổng quan tài chính hoặc thẻ ngân sách tổng để nắm rõ hơn "
+        "tình hình hiện tại không?\n\n"
+        "* Xem tổng quan tài chính\n"
+        "* Xem thẻ ngân sách tổng\n"
+        "* Thêm giao dịch mới"
+    )
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+
+    r = await client.post("/api/v1/chat", json={"message": "Cập nhật ngân sách"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["suggested_replies"] == ["Xem tổng quan tài chính", "Xem thẻ ngân sách tổng", "Thêm giao dịch mới"]
+    assert body["response"].strip() == "Bạn có muốn xem tổng quan tài chính hoặc thẻ ngân sách tổng để nắm rõ hơn tình hình hiện tại không?"
+
+
+@pytest.mark.asyncio
+async def test_chat_does_not_strip_long_informational_bullets(client, monkeypatch):
+    """A genuine informational bullet list (long, detailed lines) must NOT be
+    mistaken for suggestion chips and stripped out of the answer."""
+    from src.api import routes as routes_module
+
+    reply = (
+        "Quy tắc 50/30/20 là một khung phân bổ thu nhập sau thuế rất hiệu quả:\n\n"
+        "*   **50% cho Nhu cầu thiết yếu:** Các khoản bắt buộc như tiền nhà, điện nước, "
+        "ăn uống cơ bản, đi lại, bảo hiểm, nợ tối thiểu.\n"
+        "*   **30% cho Mong muốn cá nhân:** Giải trí, ăn ngoài, mua sắm không thiết yếu, "
+        "du lịch, sở thích.\n"
+    )
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+
+    r = await client.post("/api/v1/chat", json={"message": "Quy tắc 50/30/20 là gì?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["suggested_replies"] == []
+    assert body["response"] == reply
+
+
+@pytest.mark.asyncio
+async def test_chat_real_tool_call_suggestions_take_priority_over_prose(client, monkeypatch):
+    """If suggest_replies really was called, that structured result wins even if the
+    model's own text also happens to contain something bullet-shaped."""
+    from src.api import routes as routes_module
+
+    class _FakeAgentWithBoth:
+        async def ainvoke(self, payload):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    AIMessage(
+                        content="Đây là câu trả lời.\n\n*Gợi ý:*\n- Câu này không nên xuất hiện",
+                        tool_calls=[
+                            {
+                                "name": "suggest_replies",
+                                "args": {"suggestions": ["Gợi ý thật"]},
+                                "id": "call_1",
+                                "type": "tool_call",
+                            }
+                        ],
+                    ),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgentWithBoth())
+
+    r = await client.post("/api/v1/chat", json={"message": "Test"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["suggested_replies"] == ["Gợi ý thật"]
+    # The model's own duplicate prose bullets get stripped since real chips exist now.
+    assert "Gợi ý" not in body["response"]
+    assert body["response"].strip() == "Đây là câu trả lời."
+
+
+@pytest.mark.asyncio
 async def test_chat_no_budget_card_or_suggestions_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
@@ -424,6 +561,20 @@ async def test_chat_no_budget_card_or_suggestions_by_default(client, monkeypatch
     body = r.json()
     assert body["budget_card"] is None
     assert body["suggested_replies"] == []
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_local_knowledge_citations(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeKnowledgeAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Quỹ dự phòng nên để bao nhiêu?"})
+
+    assert r.status_code == 200
+    assert r.json()["citations"] == [
+        {"title": "Quỹ dự phòng khẩn cấp", "url": "", "cited_text": None, "source_tier": "internal"}
+    ]
 
 
 @pytest.mark.asyncio

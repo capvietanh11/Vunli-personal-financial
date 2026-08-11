@@ -1,4 +1,7 @@
+import io
+
 import pytest
+from openpyxl import Workbook
 from sqlalchemy import select
 
 from src.db.models import Transaction, TxSource
@@ -6,6 +9,22 @@ from src.db.models import Transaction, TxSource
 
 def _csv_file(content: str, filename: str = "transactions.csv"):
     return {"file": (filename, content.encode("utf-8"), "text/csv")}
+
+
+def _xlsx_file(rows: list[list], filename: str = "transactions.xlsx"):
+    workbook = Workbook()
+    sheet = workbook.active
+    for row in rows:
+        sheet.append(row)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return {
+        "file": (
+            filename,
+            buffer.getvalue(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    }
 
 
 def _no_category_csv():
@@ -71,6 +90,85 @@ async def test_preview_rejects_non_csv_file(client_with_db):
     client, _ = client_with_db
     r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file("not a csv", filename="notes.txt"))
     assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_preview_accepts_xlsx_file(client_with_db):
+    client, _ = client_with_db
+    rows = [
+        ["date", "description", "type", "amount", "category", "note"],
+        ["01/08/2025", "Bún bò Huế", "chi", 65000, "Ăn uống", "trưa"],
+        ["01/08/2025", "Lương tháng 8", "thu", 15000000, "", ""],
+    ]
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_xlsx_file(rows))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 2
+    assert body["valid_count"] == 2
+    assert body["rows"][0]["matched_category_id"] == 1
+    assert body["rows"][0]["amount"] == 65000
+
+
+@pytest.mark.asyncio
+async def test_preview_xlsx_missing_required_columns(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/import-csv/preview",
+        files=_xlsx_file([["foo", "bar"], [1, 2]]),
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["invalid_count"] == 1
+    assert "Thiếu cột bắt buộc" in body["rows"][0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_preview_reads_real_bank_statement_shape(client_with_db):
+    """Mirrors a real MB Bank export: title/customer-info rows before the real
+    header, Vietnamese column names, a date+time value, and separate debit/credit
+    columns instead of one signed amount + type column."""
+    client, _ = client_with_db
+    rows = [
+        [None, "SỔ PHỤ CHI TIẾT KIÊM BÁO NỢ/BÁO CÓ", None, "NGÂN HÀNG TMCP QUÂN ĐỘI"],
+        ["Tên khách hàng/ Customer name: NGUYEN VAN A", None, None, None],
+        ["Số dư đầu kỳ/ Opening Balance: 52,640 VND", None, None, None],
+        [],
+        ["Ngày giao dịch", "Ngày hạch toán", "Phát sinh nợ", "Phát sinh có", "Nội dung"],
+        ["Transaction date", "Accounting Date", "Debit", "Credit", "Details"],
+        ["07/11/2025 09:24:04", "07/11/2025", 8000, "", "CUSTOMER chuyen tien"],
+        ["10/11/2025 21:34:54", "10/11/2025", "", 120000, "CUSTOMER nhan tien"],
+        [],
+        ["Số dư cuối kỳ/ Closing Balance: 164,640 VND", None, None, None],
+    ]
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_xlsx_file(rows))
+    assert r.status_code == 200
+    body = r.json()
+
+    valid_rows = [row for row in body["rows"] if row["valid"]]
+    assert len(valid_rows) == 2
+    assert valid_rows[0]["tx_date"] == "2025-11-07"
+    assert valid_rows[0]["type"] == "chi"
+    assert valid_rows[0]["amount"] == 8000
+    assert valid_rows[1]["type"] == "thu"
+    assert valid_rows[1]["amount"] == 120000
+
+    # The bilingual repeat header and the closing-balance footer row are correctly
+    # flagged invalid rather than silently misread as transactions.
+    invalid_rows = [row for row in body["rows"] if not row["valid"]]
+    assert len(invalid_rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_preview_rejects_corrupted_xlsx(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/import-csv/preview",
+        files={"file": ("transactions.xlsx", b"not a real xlsx file", "application/octet-stream")},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["invalid_count"] == 1
+    assert "Không đọc được file" in body["rows"][0]["error"]
 
 
 @pytest.mark.asyncio

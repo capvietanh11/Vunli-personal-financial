@@ -151,7 +151,7 @@ export interface WebCitation {
   title: string;
   url: string;
   cited_text: string | null;
-  source_tier: 'official' | 'academic' | 'nonprofit' | 'standard';
+  source_tier: 'official' | 'academic' | 'nonprofit' | 'standard' | 'internal';
 }
 
 export interface DashboardSummary {
@@ -176,6 +176,31 @@ export interface BudgetCard {
   days_left: number;
 }
 
+export interface GoalSimulationPoint {
+  month: string;
+  projected_saved: number;
+}
+
+export interface GoalProjection {
+  goal_name: string;
+  icon: string;
+  target_amount: number;
+  saved_amount: number;
+  remaining: number;
+  months_needed: number | null;
+  timeline: GoalSimulationPoint[];
+}
+
+export interface GoalSimulation {
+  avg_income: number;
+  avg_expense: number;
+  current_net: number;
+  extra_monthly_savings: number;
+  new_net: number;
+  horizon_months: number;
+  projections: GoalProjection[];
+}
+
 export interface ChatResponse {
   response: string;
   analysis: string;
@@ -184,6 +209,7 @@ export interface ChatResponse {
   chart_data: ChartData | null;
   dashboard_data: DashboardSummary | null;
   budget_card: BudgetCard | null;
+  goal_simulation: GoalSimulation | null;
   suggested_replies: string[];
   citations: WebCitation[];
 }

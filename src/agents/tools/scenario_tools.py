@@ -14,8 +14,8 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
     baseline or does the arithmetic itself.
     """
 
-    @tool
-    async def simulate_scenario(changes: dict[str, int], horizon_months: int = 6) -> str:
+    @tool(response_format="content_and_artifact")
+    async def simulate_scenario(changes: dict[str, int], horizon_months: int = 6) -> tuple[str, dict]:
         """Mô phỏng hậu quả của việc thay đổi chi tiêu ở một hoặc nhiều danh mục — dùng khi
         người dùng hỏi kiểu "nếu tôi cắt/tăng X mỗi tháng thì...", "bao lâu thì đủ tiền mua
         Y nếu tôi giảm chi Z". Tính từ trung bình chi tiêu thật vài tháng gần nhất, KHÔNG
@@ -23,7 +23,9 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
 
         Trả về: tác động lên dòng tiền hàng tháng, thời gian dự kiến đạt từng mục tiêu tiết
         kiệm nếu dồn hết khoản tiết kiệm thêm vào đó, và các ngân sách khác (không nằm trong
-        kịch bản) đang có nguy cơ vượt hạn mức.
+        kịch bản) đang có nguy cơ vượt hạn mức. Kèm theo artifact có timeline từng tháng để
+        frontend vẽ biểu đồ dự phóng — không cần tự mô tả số liệu chi tiết bằng lời, chỉ tóm
+        tắt ngắn gọn vì widget sẽ hiển thị đầy đủ.
 
         Args:
             changes: Map tên danh mục chi tiêu -> mức thay đổi hàng tháng (VND nguyên). Âm =
@@ -32,7 +34,7 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
             horizon_months: Số tháng để chiếu số tiền tiết kiệm thêm tích luỹ (mặc định 6).
         """
         if not changes:
-            return "Cần ít nhất một danh mục và mức thay đổi để mô phỏng."
+            return "Cần ít nhất một danh mục và mức thay đổi để mô phỏng.", {}
         horizon_months = max(1, horizon_months)
 
         async with AsyncSessionLocal() as session:
@@ -41,7 +43,7 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
                 session, user_id, exclude_period=current_period
             )
             if not months_used:
-                return "Chưa có đủ dữ liệu giao dịch để mô phỏng kịch bản này (0 tháng có giao dịch)."
+                return "Chưa có đủ dữ liệu giao dịch để mô phỏng kịch bản này (0 tháng có giao dịch).", {}
 
             chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
             by_name = {c.name.lower(): c.name for c in chi_categories}
@@ -63,7 +65,7 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
                     )
 
             if unknown:
-                return f"Không tìm thấy danh mục chi tiêu: {', '.join(unknown)}. Không thể mô phỏng."
+                return f"Không tìm thấy danh mục chi tiêu: {', '.join(unknown)}. Không thể mô phỏng.", {}
 
             avg_total_expense = sum(avg_expense_by_category.values())
             monthly_delta = sum(resolved_changes.values())
@@ -85,10 +87,12 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
 
             goals = (await session.scalars(select(Goal).where(Goal.user_id == user_id))).all()
             active_goals = [g for g in goals if g.saved_amount < g.target_amount]
+            projections = []
             if active_goals:
                 goal_lines = []
                 for g in active_goals:
                     remaining = g.target_amount - g.saved_amount
+                    months_needed = None
                     if extra_monthly_savings > 0:
                         months_needed = -(-remaining // extra_monthly_savings)  # ceil division
                         goal_lines.append(
@@ -100,6 +104,28 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
                             f"{g.name}: còn thiếu {remaining:,}đ — kịch bản này không tạo thêm khoản tiết "
                             "kiệm nên không rút ngắn được thời gian đạt mục tiêu."
                         )
+                    timeline = [
+                        {
+                            "month": f"T+{i}",
+                            "projected_saved": min(
+                                g.saved_amount + extra_monthly_savings * i, g.target_amount
+                            )
+                            if extra_monthly_savings > 0
+                            else g.saved_amount,
+                        }
+                        for i in range(1, horizon_months + 1)
+                    ]
+                    projections.append(
+                        {
+                            "goal_name": g.name,
+                            "icon": g.icon,
+                            "target_amount": g.target_amount,
+                            "saved_amount": g.saved_amount,
+                            "remaining": remaining,
+                            "months_needed": months_needed,
+                            "timeline": timeline,
+                        }
+                    )
                 lines.append("Mục tiêu tiết kiệm: " + " | ".join(goal_lines))
 
             budgets = (
@@ -126,6 +152,15 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
             if warnings:
                 lines.append("Lưu ý: " + " ".join(warnings))
 
-        return "\n".join(lines)
+        artifact = {
+            "avg_income": avg_income,
+            "avg_expense": avg_total_expense,
+            "current_net": current_net,
+            "extra_monthly_savings": extra_monthly_savings,
+            "new_net": new_net,
+            "horizon_months": horizon_months,
+            "projections": projections,
+        }
+        return "\n".join(lines), artifact
 
     return [simulate_scenario]

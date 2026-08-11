@@ -60,7 +60,7 @@ export default function RegisterPage() {
     try {
       await verifyRegistrationOtp(challenge.challenge_id, otp);
       await refreshMe();
-      router.push("/user/dashboard");
+      router.push("/user/getting-started");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Mã OTP không hợp lệ.");
       setLoading(false);
@@ -74,7 +74,7 @@ export default function RegisterPage() {
     try {
       await loginWithGoogle(credential);
       await refreshMe();
-      router.push("/user/dashboard");
+      router.push("/user/getting-started");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể tiếp tục với Google.");
       setLoading(false);
