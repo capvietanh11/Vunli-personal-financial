@@ -16,7 +16,7 @@ from src.services.auth import get_current_user
 
 @pytest.fixture(autouse=True)
 def isolate_test_delivery_settings(monkeypatch):
-    """Never let tests send real email/SMS based on a developer's local .env."""
+    """Never let tests send real email based on a developer's local .env."""
     settings = get_settings()
     monkeypatch.setattr(settings, "app_env", "test")
     monkeypatch.setattr(settings, "otp_debug", True)

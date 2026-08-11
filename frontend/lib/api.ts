@@ -53,6 +53,7 @@ export interface AuthUser {
   full_name: string;
   email: string | null;
   phone: string | null;
+  avatar_url: string | null;
   auth_provider: 'password' | 'google' | 'phone';
   role: AuthRole;
 }
@@ -64,12 +65,6 @@ export interface OtpChallenge {
   debug_otp: string | null;
 }
 
-export async function requestGoogleRegistrationOtp(credential: string): Promise<OtpChallenge> {
-  return request('/api/v1/auth/google/request-otp', {
-    method: 'POST', body: JSON.stringify({ credential }),
-  });
-}
-
 export async function loginWithGoogle(credential: string): Promise<AuthUser> {
   return request('/api/v1/auth/google/login', {
     method: 'POST', body: JSON.stringify({ credential }),
@@ -79,12 +74,6 @@ export async function loginWithGoogle(credential: string): Promise<AuthUser> {
 export async function requestEmailRegistrationOtp(fullName: string, email: string, password: string): Promise<OtpChallenge> {
   return request('/api/v1/auth/email/request-otp', {
     method: 'POST', body: JSON.stringify({ full_name: fullName, email, password }),
-  });
-}
-
-export async function requestPhoneRegistrationOtp(fullName: string, phone: string, password: string): Promise<OtpChallenge> {
-  return request('/api/v1/auth/phone/request-otp', {
-    method: 'POST', body: JSON.stringify({ full_name: fullName, phone, password }),
   });
 }
 
@@ -121,7 +110,7 @@ export async function apiLogout(): Promise<void> {
   return request('/api/v1/auth/logout', { method: 'POST' });
 }
 
-export async function apiUpdateProfile(payload: { full_name?: string; email?: string; phone?: string }): Promise<AuthUser> {
+export async function apiUpdateProfile(payload: { full_name?: string; email?: string }): Promise<AuthUser> {
   return request('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(payload) });
 }
 

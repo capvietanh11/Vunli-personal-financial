@@ -1,91 +1,84 @@
 "use client";
 
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import GoogleIdentityButton from "@/components/GoogleIdentityButton";
+import { useAuth } from "@/lib/auth-context";
 import {
-  requestGoogleRegistrationOtp,
-  requestPhoneRegistrationOtp,
+  loginWithGoogle,
+  requestEmailRegistrationOtp,
   verifyRegistrationOtp,
   type OtpChallenge,
-} from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
-import GoogleIdentityButton from '@/components/GoogleIdentityButton';
+} from "@/lib/api";
 
-type Method = 'choose' | 'phone' | 'otp';
+type Step = "form" | "otp";
 
 export default function RegisterPage() {
   const router = useRouter();
   const { refreshMe } = useAuth();
-  const [method, setMethod] = useState<Method>('choose');
+  const [step, setStep] = useState<Step>("form");
+  const [form, setForm] = useState({ fullName: "", email: "", password: "", confirmPassword: "" });
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
-  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
-  const [agree, setAgree] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [error, setError] = useState('');
+  const [otp, setOtp] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const update = (field: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm(current => ({ ...current, [field]: event.target.value }));
 
-  const validate = () => {
-    if (!form.fullName.trim()) return 'Vui lòng nhập họ và tên.';
-    if (method === 'phone' && form.phone.replace(/\D/g, '').length < 9) return 'Số điện thoại không hợp lệ.';
-    if (form.password.length < 6) return 'Mật khẩu phải có ít nhất 6 ký tự.';
-    if (form.password !== form.confirmPassword) return 'Mật khẩu xác nhận không khớp.';
-    if (!agree) return 'Bạn cần đồng ý với Điều khoản dịch vụ và Chính sách bảo mật.';
-    return '';
-  };
+  const handleEmailRegistration = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    if (!form.fullName.trim()) { setError("Vui lòng nhập họ và tên."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) { setError("Email không hợp lệ."); return; }
+    if (form.password.length < 6) { setError("Mật khẩu phải có ít nhất 6 ký tự."); return; }
+    if (form.password !== form.confirmPassword) { setError("Mật khẩu xác nhận không khớp."); return; }
 
-  const handleGoogleCredential = async (credential: string) => {
-    setError('');
     setLoading(true);
     try {
-      const result = await requestGoogleRegistrationOtp(credential);
+      const result = await requestEmailRegistrationOtp(
+        form.fullName.trim(),
+        form.email.trim().toLowerCase(),
+        form.password,
+      );
       setChallenge(result);
-      setOtp(result.debug_otp || '');
-      setMethod('otp');
+      setOtp(result.debug_otp || "");
+      setStep("otp");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể đăng ký bằng Google.');
+      setError(err instanceof Error ? err.message : "Không thể gửi mã xác minh.");
     } finally {
       setLoading(false);
     }
   };
 
-  const requestOtp = async (event: React.FormEvent) => {
+  const handleVerifyOtp = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError('');
-    const validationError = validate();
-    if (validationError) { setError(validationError); return; }
-    setLoading(true);
-    try {
-      const result = await requestPhoneRegistrationOtp(form.fullName.trim(), form.phone.trim(), form.password);
-      setChallenge(result);
-      setOtp(result.debug_otp || '');
-      setMethod('otp');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể gửi mã OTP.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const verifyOtp = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setError('');
-    if (!challenge || !/^\d{6}$/.test(otp)) { setError('OTP phải gồm đúng 6 chữ số.'); return; }
+    setError("");
+    if (!challenge || !/^\d{6}$/.test(otp)) { setError("Mã OTP phải gồm đúng 6 chữ số."); return; }
     setLoading(true);
     try {
       await verifyRegistrationOtp(challenge.challenge_id, otp);
       await refreshMe();
-      router.push('/user/dashboard');
+      router.push("/user/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'OTP không hợp lệ.');
+      setError(err instanceof Error ? err.message : "Mã OTP không hợp lệ.");
       setLoading(false);
     }
   };
 
-  const backToChoose = () => {
-    setMethod('choose'); setChallenge(null); setOtp(''); setError('');
+  const handleGoogleCredential = async (credential: string) => {
+    if (loading) return;
+    setError("");
+    setLoading(true);
+    try {
+      await loginWithGoogle(credential);
+      await refreshMe();
+      router.push("/user/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể tiếp tục với Google.");
+      setLoading(false);
+    }
   };
 
   return (
@@ -99,59 +92,53 @@ export default function RegisterPage() {
         <section className="rounded-3xl border border-slate-100 bg-white p-7 shadow-lg shadow-slate-200/50 sm:p-10">
           <h1 className="text-3xl font-bold text-slate-950">Tạo tài khoản</h1>
           <p className="mt-1 text-slate-500">
-            {method === 'choose' ? 'Chọn phương thức đăng ký phù hợp với bạn' : method === 'otp' ? 'Xác minh tài khoản bằng mã OTP' : 'Miễn phí, không cần thẻ tín dụng'}
+            {step === "form" ? "Miễn phí, không cần thẻ tín dụng" : "Xác minh email bằng mã OTP"}
           </p>
 
-          {method === 'choose' && (
-            <div className="mt-8 space-y-4">
-              <GoogleIdentityButton onCredential={handleGoogleCredential} disabled={loading} text="signup_with" />
-              <div className="flex items-center gap-4 text-xs font-medium text-slate-400"><span className="h-px flex-1 bg-slate-200" />HOẶC<span className="h-px flex-1 bg-slate-200" /></div>
-              <button onClick={() => { setMethod('phone'); setError(''); }} className="flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 px-5 py-4 font-semibold text-slate-800 transition hover:border-emerald-300 hover:bg-emerald-50">
-                <span aria-hidden>☎</span> Đăng ký bằng số điện thoại
-              </button>
-            </div>
-          )}
+          {step === "form" ? (
+            <>
+              <form onSubmit={handleEmailRegistration} className="mt-8 space-y-5">
+                <Field label="Họ và tên" value={form.fullName} onChange={update("fullName")} autoComplete="name" placeholder="Nguyễn Văn A" />
+                <Field label="Email" type="email" value={form.email} onChange={update("email")} autoComplete="email" placeholder="ten@email.com" />
+                <Field label="Mật khẩu" type="password" value={form.password} onChange={update("password")} autoComplete="new-password" placeholder="Tối thiểu 6 ký tự" />
+                <Field label="Xác nhận mật khẩu" type="password" value={form.confirmPassword} onChange={update("confirmPassword")} autoComplete="new-password" placeholder="Nhập lại mật khẩu" />
+                <button disabled={loading} className="w-full rounded-2xl bg-emerald-600 py-3.5 font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">
+                  {loading ? "Đang gửi mã xác minh..." : "Tạo tài khoản"}
+                </button>
+              </form>
 
-          {method === 'phone' && (
-            <form onSubmit={requestOtp} className="mt-8 space-y-5">
-              <Field label="Họ và tên" value={form.fullName} onChange={update('fullName')} placeholder="Nguyễn Văn A" autoComplete="name" />
-              <Field label="Số điện thoại" type="tel" value={form.phone} onChange={update('phone')} placeholder="0901234567" autoComplete="tel" />
-              <Field label="Mật khẩu" type="password" value={form.password} onChange={update('password')} placeholder="Tối thiểu 6 ký tự" autoComplete="new-password" />
-              <Field label="Xác nhận mật khẩu" type="password" value={form.confirmPassword} onChange={update('confirmPassword')} placeholder="Nhập lại mật khẩu" autoComplete="new-password" />
-
-              <div className="flex gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
-                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">✓</span>
-                <p>Tài khoản sẽ được tạo với vai trò <strong>Người dùng</strong>. Dữ liệu được bảo vệ và chỉ thuộc về tài khoản của bạn.</p>
+              <div className="my-6 flex items-center gap-4 text-xs font-medium text-slate-400">
+                <span className="h-px flex-1 bg-slate-200" />HOẶC<span className="h-px flex-1 bg-slate-200" />
               </div>
-
-              <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-600">
-                <input type="checkbox" checked={agree} onChange={event => setAgree(event.target.checked)} className="mt-1 h-4 w-4 accent-emerald-600" />
-                <span>Tôi đồng ý với <span className="font-semibold text-emerald-600">Điều khoản dịch vụ</span> và <span className="font-semibold text-emerald-600">Chính sách bảo mật</span>.</span>
-              </label>
-
+              <GoogleIdentityButton onCredential={handleGoogleCredential} disabled={loading} text="continue_with" />
+            </>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="mt-8 space-y-5">
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm leading-6 text-slate-700">
+                Mã OTP đã được gửi tới <strong>{challenge?.destination_hint}</strong>. Mã có hiệu lực {Math.ceil((challenge?.expires_in_seconds ?? 300) / 60)} phút.
+              </div>
+              {challenge?.debug_otp && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                  Chế độ development — OTP: <strong className="font-mono">{challenge.debug_otp}</strong>
+                </div>
+              )}
+              <input aria-label="Mã OTP" value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="000000" autoFocus className="w-full rounded-2xl border border-slate-200 px-4 py-4 text-center text-2xl tracking-[0.45em] text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
               <button disabled={loading} className="w-full rounded-2xl bg-emerald-600 py-3.5 font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">
-                {loading ? 'Đang gửi mã OTP...' : 'Tạo tài khoản'}
+                {loading ? "Đang xác minh..." : "Xác nhận OTP"}
               </button>
-              <button type="button" onClick={backToChoose} className="w-full text-sm font-medium text-slate-500 hover:text-slate-800">← Chọn phương thức khác</button>
-            </form>
-          )}
-
-          {method === 'otp' && challenge && (
-            <form onSubmit={verifyOtp} className="mt-8 space-y-5">
-              <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-slate-700">
-                Mã OTP đã được gửi tới <strong>{challenge.destination_hint}</strong>. Mã có hiệu lực {Math.ceil(challenge.expires_in_seconds / 60)} phút.
-              </div>
-              {challenge.debug_otp && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Chế độ development — OTP: <strong className="font-mono">{challenge.debug_otp}</strong></div>}
-              <input aria-label="Mã OTP" value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="000000" autoFocus className="w-full rounded-2xl border border-slate-200 px-4 py-4 text-center text-2xl tracking-[0.45em] text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
-              <button disabled={loading} className="w-full rounded-2xl bg-emerald-600 py-3.5 font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">{loading ? 'Đang xác minh...' : 'Xác nhận OTP'}</button>
-              <button type="button" onClick={backToChoose} className="w-full text-sm font-medium text-slate-500 hover:text-slate-800">← Đăng ký lại</button>
+              <button type="button" onClick={() => { setStep("form"); setChallenge(null); setOtp(""); setError(""); }} className="w-full text-sm font-medium text-slate-500 hover:text-slate-800">
+                ← Thay đổi thông tin đăng ký
+              </button>
             </form>
           )}
 
           {error && <div className="mt-5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
         </section>
 
-        <p className="mt-6 text-center text-sm text-slate-500">Đã có tài khoản? <button onClick={() => router.push('/login')} className="font-semibold text-emerald-600 hover:text-emerald-700">Đăng nhập</button></p>
+        <p className="mt-6 text-center text-sm text-slate-500">
+          Đã có tài khoản?{" "}
+          <button onClick={() => router.push("/login")} className="font-semibold text-emerald-600 hover:text-emerald-700">Đăng nhập</button>
+        </p>
       </div>
     </main>
   );

@@ -123,7 +123,7 @@ export default function Accounts() {
                         <span className="font-medium text-slate-900">{acc.full_name}</span>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-500 text-xs font-mono">{acc.email ?? 'Đăng ký bằng SĐT'}</td>
+                    <td className="py-3.5 px-4 text-slate-500 text-xs font-mono">{acc.email ?? 'Chưa có email'}</td>
                     <td className="py-3.5 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${acc.role === 'admin' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-600'}`}>{acc.role === 'admin' ? 'Admin' : 'User'}</span>
                     </td>

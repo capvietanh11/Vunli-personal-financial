@@ -74,7 +74,7 @@ async def test_password_login_guides_google_account_to_google_button(auth_client
 
 
 @pytest.mark.asyncio
-async def test_google_login_only_accepts_registered_google_identity(auth_client, monkeypatch):
+async def test_google_login_finds_or_creates_without_duplicates(auth_client, monkeypatch):
     client, session_factory = auth_client
     async with session_factory() as session:
         session.add(User(
@@ -89,8 +89,14 @@ async def test_google_login_only_accepts_registered_google_identity(auth_client,
         await session.commit()
 
     identities = {
-        "valid-google-credential": {"email": "google@example.com", "sub": "google-sub-123", "email_verified": True},
-        "unknown-google-credential": {"email": "unknown@example.com", "sub": "unknown-sub", "email_verified": True},
+        "valid-google-credential": {
+            "email": "google@example.com", "sub": "google-sub-123", "email_verified": True,
+            "name": "Updated Google Name", "picture": "https://example.com/google-avatar.png",
+        },
+        "unknown-google-credential": {
+            "email": "unknown@example.com", "sub": "unknown-sub", "email_verified": True,
+            "name": "New Google User", "picture": "https://example.com/new-avatar.png",
+        },
         "password-email-credential": {"email": "password@example.com", "sub": "other-google-sub", "email_verified": True},
     }
     monkeypatch.setattr("src.api.auth._verify_google_credential", lambda credential: identities[credential])
@@ -100,18 +106,68 @@ async def test_google_login_only_accepts_registered_google_identity(auth_client,
     )
     assert logged_in.status_code == 200
     assert logged_in.json()["email"] == "google@example.com"
+    assert logged_in.json()["avatar_url"] == "https://example.com/google-avatar.png"
     assert "access_token" in client.cookies
 
     await client.post("/api/v1/auth/logout")
-    unknown = await client.post(
+    created = await client.post(
         "/api/v1/auth/google/login", json={"credential": "unknown-google-credential"}
     )
-    assert unknown.status_code == 404
+    assert created.status_code == 200
+    assert created.json()["full_name"] == "New Google User"
+    assert created.json()["email"] == "unknown@example.com"
+    assert created.json()["avatar_url"] == "https://example.com/new-avatar.png"
+    assert created.json()["auth_provider"] == "google"
+    assert created.json()["role"] == "user"
+
+    repeated = await client.post(
+        "/api/v1/auth/google/login", json={"credential": "unknown-google-credential"}
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["id"] == created.json()["id"]
+    async with session_factory() as session:
+        users = (await session.scalars(select(User).where(User.email == "unknown@example.com"))).all()
+        assert len(users) == 1
+        assert users[0].provider_user_id == "unknown-sub"
 
     password_account = await client.post(
         "/api/v1/auth/google/login", json={"credential": "password-email-credential"}
     )
-    assert password_account.status_code == 404
+    assert password_account.status_code == 409
+    assert "phương thức khác" in password_account.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_google_login_links_legacy_google_account_by_verified_email(auth_client, monkeypatch):
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(
+            full_name="Legacy Google", email="legacy-google@example.com", password_hash=None,
+            auth_provider=AuthProvider.google, provider_user_id=None,
+            email_verified=True, role=Role.user,
+        ))
+        await session.commit()
+
+    monkeypatch.setattr(
+        "src.api.auth._verify_google_credential",
+        lambda _credential: {
+            "email": "legacy-google@example.com",
+            "sub": "legacy-google-sub",
+            "email_verified": True,
+            "name": "Legacy Google",
+            "picture": "https://example.com/legacy.png",
+        },
+    )
+
+    response = await client.post(
+        "/api/v1/auth/google/login", json={"credential": "legacy-google-credential"}
+    )
+    assert response.status_code == 200
+    assert response.json()["avatar_url"] == "https://example.com/legacy.png"
+    async with session_factory() as session:
+        user = await session.scalar(select(User).where(User.email == "legacy-google@example.com"))
+        assert user is not None
+        assert user.provider_user_id == "legacy-google-sub"
 
 
 @pytest.mark.asyncio
@@ -157,10 +213,10 @@ async def test_update_profile(auth_client):
     client, _ = auth_client
     await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
 
-    r = await client.patch("/api/v1/auth/me", json={"full_name": "A Updated", "phone": "0901234567"})
+    r = await client.patch("/api/v1/auth/me", json={"full_name": "A Updated"})
     assert r.status_code == 200
     assert r.json()["full_name"] == "A Updated"
-    assert r.json()["phone"] == "0901234567"
+    assert r.json()["phone"] is None
     assert r.json()["email"] == "a@example.com"  # unset field left alone
 
 
@@ -236,12 +292,8 @@ async def test_forgot_password_email_otp_resets_password(auth_client):
 
 
 @pytest.mark.asyncio
-async def test_forgot_password_phone_otp_and_unknown_account(auth_client):
-    client, session_factory = auth_client
-    async with session_factory() as session:
-        session.add(User(full_name="Phone User", phone="+84901234567", password_hash=hash_password("oldpass123"), role=Role.user))
-        await session.commit()
-
+async def test_forgot_password_rejects_phone_and_unknown_email(auth_client):
+    client, _ = auth_client
     missing = await client.post(
         "/api/v1/auth/forgot-password/request-otp", json={"identifier": "missing@example.com"}
     )
@@ -250,76 +302,36 @@ async def test_forgot_password_phone_otp_and_unknown_account(auth_client):
     requested = await client.post(
         "/api/v1/auth/forgot-password/request-otp", json={"identifier": "0901234567"}
     )
-    assert requested.status_code == 200
-    challenge = requested.json()
-    assert challenge["destination_hint"].startswith("+849")
-
-    reset = await client.post(
-        "/api/v1/auth/forgot-password/reset",
-        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"], "new_password": "phone456"},
-    )
-    assert reset.status_code == 204
-    logged_in = await client.post(
-        "/api/v1/auth/login", json={"email": "0901234567", "password": "phone456"}
-    )
-    assert logged_in.status_code == 200
+    assert requested.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_phone_registration_with_otp(auth_client):
+async def test_google_account_does_not_enter_password_reset_flow(auth_client):
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(
+            full_name="Google User", email="google-reset@example.com", password_hash=None,
+            auth_provider=AuthProvider.google, provider_user_id="google-reset-sub",
+            email_verified=True, role=Role.user,
+        ))
+        await session.commit()
+
+    response = await client.post(
+        "/api/v1/auth/forgot-password/request-otp",
+        json={"identifier": "google-reset@example.com"},
+    )
+    assert response.status_code == 400
+    assert "Đăng nhập bằng Google" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_phone_registration_endpoint_is_not_available(auth_client):
     client, _ = auth_client
     requested = await client.post(
         "/api/v1/auth/phone/request-otp",
         json={"full_name": "Phone User", "phone": "0901234567", "password": "phone123"},
     )
-    assert requested.status_code == 200
-    challenge = requested.json()
-    assert challenge["debug_otp"] is not None
-    assert challenge["destination_hint"].startswith("+849")
-
-    verified = await client.post(
-        "/api/v1/auth/otp/verify",
-        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
-    )
-    assert verified.status_code == 201
-    assert verified.json()["phone"] == "+84901234567"
-    assert verified.json()["email"] is None
-    assert verified.json()["auth_provider"] == "phone"
-    assert "access_token" in client.cookies
-    assert (await client.get("/api/v1/auth/me")).status_code == 200
-
-    await client.post("/api/v1/auth/logout")
-    logged_in = await client.post(
-        "/api/v1/auth/login", json={"email": "0901234567", "password": "phone123"}
-    )
-    assert logged_in.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_phone_registration_rejects_wrong_and_reused_otp(auth_client):
-    client, _ = auth_client
-    requested = await client.post(
-        "/api/v1/auth/phone/request-otp",
-        json={"full_name": "Phone User", "phone": "0912345678", "password": "phone123"},
-    )
-    challenge = requested.json()
-    wrong_code = "000000" if challenge["debug_otp"] != "000000" else "111111"
-    wrong = await client.post(
-        "/api/v1/auth/otp/verify",
-        json={"challenge_id": challenge["challenge_id"], "code": wrong_code},
-    )
-    assert wrong.status_code == 400
-
-    valid = await client.post(
-        "/api/v1/auth/otp/verify",
-        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
-    )
-    assert valid.status_code == 201
-    reused = await client.post(
-        "/api/v1/auth/otp/verify",
-        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"]},
-    )
-    assert reused.status_code == 400
+    assert requested.status_code == 404
 
 
 @pytest.mark.asyncio

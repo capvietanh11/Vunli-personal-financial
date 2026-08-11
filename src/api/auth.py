@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
@@ -17,13 +18,12 @@ from src.models.schemas import (
     LoginRequest,
     OtpChallengeOut,
     OtpVerifyRequest,
-    PhoneOtpRequest,
     RegisterRequest,
     ResetPasswordRequest,
     UpdateProfileRequest,
 )
 from src.services.auth import create_access_token, get_current_user, hash_password, verify_password
-from src.services.otp import deliver_otp, generate_otp, hash_otp, mask_destination, normalize_phone, verify_otp
+from src.services.otp import deliver_otp, generate_otp, hash_otp, mask_destination, verify_otp
 
 router = APIRouter(prefix="/auth")
 logger = logging.getLogger(__name__)
@@ -147,23 +147,15 @@ async def register(payload: RegisterRequest, response: Response, db: AsyncSessio
 
 @router.post("/login", response_model=AuthUserOut)
 async def login(payload: LoginRequest, response: Response, db: AsyncSession = Depends(get_db)):
-    identifier = payload.email.strip().lower()
-    if "@" in identifier:
-        user = await db.scalar(select(User).where(User.email == identifier))
-    else:
-        try:
-            phone = normalize_phone(identifier)
-        except HTTPException:
-            user = None
-        else:
-            user = await db.scalar(select(User).where(User.phone == phone))
+    email = payload.email.strip().lower()
+    user = await db.scalar(select(User).where(User.email == email))
     if user is not None and user.auth_provider == AuthProvider.google:
         raise HTTPException(
             status_code=401,
             detail='Tài khoản này được đăng ký bằng Google. Vui lòng sử dụng nút “Đăng nhập bằng Google”.',
         )
     if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Email/số điện thoại hoặc mật khẩu không đúng")
+        raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không đúng")
     if user.status == AccountStatus.locked:
         raise HTTPException(status_code=403, detail="Tài khoản đã bị khóa")
 
@@ -180,35 +172,6 @@ async def email_request_otp(payload: EmailOtpRequest, db: AsyncSession = Depends
         db,
         OtpChannel.email,
         email,
-        payload.full_name.strip(),
-        pending_password_hash=hash_password(payload.password),
-    )
-    return _challenge_response(challenge, code)
-
-
-@router.post("/google/request-otp", response_model=OtpChallengeOut)
-async def google_request_otp(payload: GoogleRegistrationRequest, db: AsyncSession = Depends(get_db)):
-    info = _verify_google_credential(payload.credential)
-    email = info["email"]
-    subject = info["sub"]
-    existing = await db.scalar(select(User).where((User.email == email) | (User.provider_user_id == subject)))
-    if existing is not None:
-        raise HTTPException(status_code=409, detail="Tài khoản Google này đã được đăng ký")
-    challenge, code = await _create_challenge(
-        db, OtpChannel.email, email, str(info.get("name") or email.split("@")[0]), subject
-    )
-    return _challenge_response(challenge, code)
-
-
-@router.post("/phone/request-otp", response_model=OtpChallengeOut)
-async def phone_request_otp(payload: PhoneOtpRequest, db: AsyncSession = Depends(get_db)):
-    phone = normalize_phone(payload.phone)
-    if await db.scalar(select(User).where(User.phone == phone)) is not None:
-        raise HTTPException(status_code=409, detail="Số điện thoại đã được đăng ký")
-    challenge, code = await _create_challenge(
-        db,
-        OtpChannel.sms,
-        phone,
         payload.full_name.strip(),
         pending_password_hash=hash_password(payload.password),
     )
@@ -235,7 +198,9 @@ async def verify_registration_otp(
         await db.commit()
         raise HTTPException(status_code=400, detail="Mã OTP không đúng")
 
-    if challenge.channel == OtpChannel.email and challenge.provider_user_id:
+    if challenge.channel != OtpChannel.email:
+        raise HTTPException(status_code=400, detail="Đăng ký bằng số điện thoại không còn được hỗ trợ")
+    if challenge.provider_user_id:
         user = User(
             full_name=challenge.pending_name,
             email=challenge.destination,
@@ -245,23 +210,13 @@ async def verify_registration_otp(
             email_verified=True,
             role=Role.user,
         )
-    elif challenge.channel == OtpChannel.email:
+    else:
         user = User(
             full_name=challenge.pending_name,
             email=challenge.destination,
             password_hash=challenge.pending_password_hash,
             auth_provider=AuthProvider.password,
             email_verified=True,
-            role=Role.user,
-        )
-    else:
-        user = User(
-            full_name=challenge.pending_name,
-            email=None,
-            phone=challenge.destination,
-            password_hash=challenge.pending_password_hash,
-            auth_provider=AuthProvider.phone,
-            phone_verified=True,
             role=Role.user,
         )
     challenge.consumed_at = now
@@ -274,24 +229,23 @@ async def verify_registration_otp(
 
 @router.post("/forgot-password/request-otp", response_model=OtpChallengeOut)
 async def forgot_password_request_otp(payload: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
-    identifier = payload.identifier.strip().lower()
-    if "@" in identifier:
-        user = await db.scalar(select(User).where(User.email == identifier))
-        channel = OtpChannel.email
-        destination = identifier
-    else:
-        phone = normalize_phone(identifier)
-        user = await db.scalar(select(User).where(User.phone == phone))
-        channel = OtpChannel.sms
-        destination = phone
+    email = payload.identifier.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=422, detail="Email không hợp lệ")
+    user = await db.scalar(select(User).where(User.email == email))
 
     if user is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản với Email/SĐT này")
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản với email này")
+    if user.auth_provider == AuthProvider.google:
+        raise HTTPException(
+            status_code=400,
+            detail='Tài khoản này sử dụng Google. Vui lòng chọn “Đăng nhập bằng Google”.',
+        )
 
     challenge, code = await _create_challenge(
         db,
-        channel,
-        destination,
+        OtpChannel.email,
+        email,
         user.full_name,
         purpose=OtpPurpose.password_reset,
     )
@@ -303,13 +257,64 @@ async def google_login(
     payload: GoogleRegistrationRequest, response: Response, db: AsyncSession = Depends(get_db)
 ):
     info = _verify_google_credential(payload.credential)
-    user = await db.scalar(
-        select(User).where((User.provider_user_id == info["sub"]) | (User.email == info["email"]))
-    )
-    if user is None or user.auth_provider != AuthProvider.google or user.provider_user_id != info["sub"]:
-        raise HTTPException(status_code=404, detail="Tài khoản Google này chưa đăng ký FinMate")
+    subject = info["sub"]
+    email = info["email"]
+    name = str(info.get("name") or email.split("@", 1)[0]).strip()
+    picture = str(info.get("picture") or "").strip() or None
+
+    user = await db.scalar(select(User).where(User.provider_user_id == subject))
+    if user is not None:
+        if user.auth_provider != AuthProvider.google:
+            raise HTTPException(status_code=409, detail="Google ID này đã được liên kết với phương thức khác")
+        if user.email != email:
+            email_owner = await db.scalar(select(User).where(User.email == email))
+            if email_owner is not None and email_owner.id != user.id:
+                raise HTTPException(status_code=409, detail="Email Google đã được sử dụng bởi tài khoản khác")
+            user.email = email
+        user.avatar_url = picture
+        user.email_verified = True
+    else:
+        user = await db.scalar(select(User).where(User.email == email))
+        if user is not None:
+            if user.auth_provider != AuthProvider.google:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Email này đã được đăng ký bằng phương thức khác. Vui lòng đăng nhập bằng phương thức cũ.",
+                )
+            if user.provider_user_id not in (None, subject):
+                raise HTTPException(status_code=409, detail="Email Google đã được liên kết với tài khoản khác")
+            user.provider_user_id = subject
+            user.avatar_url = picture
+            user.email_verified = True
+        else:
+            user = User(
+                full_name=name,
+                email=email,
+                password_hash=None,
+                auth_provider=AuthProvider.google,
+                provider_user_id=subject,
+                avatar_url=picture,
+                email_verified=True,
+                role=Role.user,
+                status=AccountStatus.active,
+            )
+            db.add(user)
+
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # A unique constraint is the final guard against two concurrent Google
+        # callbacks creating the same account.
+        await db.rollback()
+        user = await db.scalar(
+            select(User).where((User.provider_user_id == subject) | (User.email == email))
+        )
+        if user is None or user.auth_provider != AuthProvider.google or user.provider_user_id != subject:
+            raise HTTPException(status_code=409, detail="Tài khoản Google đã được sử dụng") from exc
+
     if user.status == AccountStatus.locked:
         raise HTTPException(status_code=403, detail="Tài khoản đã bị khóa")
+    await db.refresh(user)
     _set_session_cookie(response, user.id, user.role.value)
     return user
 
@@ -332,10 +337,9 @@ async def reset_forgotten_password(payload: ResetPasswordRequest, db: AsyncSessi
         await db.commit()
         raise HTTPException(status_code=400, detail="Mã OTP không đúng")
 
-    if challenge.channel == OtpChannel.email:
-        user = await db.scalar(select(User).where(User.email == challenge.destination))
-    else:
-        user = await db.scalar(select(User).where(User.phone == challenge.destination))
+    if challenge.channel != OtpChannel.email:
+        raise HTTPException(status_code=400, detail="Khôi phục mật khẩu bằng số điện thoại không còn được hỗ trợ")
+    user = await db.scalar(select(User).where(User.email == challenge.destination))
     if user is None:
         raise HTTPException(status_code=400, detail="Tài khoản không còn tồn tại")
 

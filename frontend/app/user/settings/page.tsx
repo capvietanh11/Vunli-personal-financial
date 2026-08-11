@@ -10,7 +10,7 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [profileForm, setProfileForm] = useState({ full_name: '', email: '', phone: '' });
+  const [profileForm, setProfileForm] = useState({ full_name: '', email: '' });
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileSaved, setProfileSaved] = useState(false);
@@ -26,7 +26,7 @@ export default function Settings() {
     apiGetMe()
       .then(user => {
         setMe(user);
-        setProfileForm({ full_name: user.full_name, email: user.email ?? '', phone: user.phone ?? '' });
+        setProfileForm({ full_name: user.full_name, email: user.email ?? '' });
       })
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
@@ -43,7 +43,6 @@ export default function Settings() {
       const updated = await apiUpdateProfile({
         full_name: profileForm.full_name,
         email: profileForm.email || undefined,
-        phone: profileForm.phone || undefined,
       });
       setMe(updated);
       setProfileSaved(true);
@@ -112,12 +111,6 @@ export default function Settings() {
             <label className="block text-xs font-medium text-slate-500 mb-1">Email</label>
             <input type="email" value={profileForm.email} onChange={e => setProfileForm(f => ({ ...f, email: e.target.value }))}
               className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">Số điện thoại</label>
-            <input type="text" value={profileForm.phone} onChange={e => setProfileForm(f => ({ ...f, phone: e.target.value }))}
-              placeholder="VD: 0901234567"
-              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
           </div>
           {profileError && <p className="text-red-500 text-xs">{profileError}</p>}
           {profileSaved && <p className="text-emerald-600 text-xs">Đã lưu thay đổi!</p>}

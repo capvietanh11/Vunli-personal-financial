@@ -281,7 +281,7 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(..., description="Email hoặc số điện thoại")
+    email: str = Field(..., description="Email")
     password: str
 
 
@@ -292,6 +292,7 @@ class AuthUserOut(BaseModel):
     full_name: str
     email: str | None
     phone: str | None
+    avatar_url: str | None
     auth_provider: AuthProvider
     role: Role
 
@@ -299,7 +300,6 @@ class AuthUserOut(BaseModel):
 class UpdateProfileRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
     email: str | None = Field(default=None, min_length=3, max_length=255)
-    phone: str | None = Field(default=None, max_length=30)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -308,7 +308,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    identifier: str = Field(..., min_length=3, max_length=255, description="Email hoặc số điện thoại")
+    identifier: str = Field(..., min_length=3, max_length=255, description="Email")
 
 
 class ResetPasswordRequest(BaseModel):
@@ -319,12 +319,6 @@ class ResetPasswordRequest(BaseModel):
 
 class GoogleRegistrationRequest(BaseModel):
     credential: str = Field(..., min_length=20)
-
-
-class PhoneOtpRequest(BaseModel):
-    full_name: str = Field(..., min_length=1, max_length=255)
-    phone: str = Field(..., min_length=9, max_length=20)
-    password: str = Field(..., min_length=6, max_length=200)
 
 
 class EmailOtpRequest(BaseModel):

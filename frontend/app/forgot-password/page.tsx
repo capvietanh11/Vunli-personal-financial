@@ -21,7 +21,7 @@ export default function ForgotPasswordPage() {
   const requestOtp = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!identifier.trim()) { setError("Vui lòng nhập Email hoặc số điện thoại."); return; }
+    if (!identifier.trim()) { setError("Vui lòng nhập Email."); return; }
     setLoading(true);
     try {
       const result = await requestPasswordResetOtp(identifier.trim());
@@ -72,13 +72,13 @@ export default function ForgotPasswordPage() {
             <>
               <h1 className="text-3xl font-bold text-slate-950">Quên mật khẩu</h1>
               <p className="mt-2 text-sm leading-6 text-slate-500">
-                {step === "identifier" ? "Nhập Email hoặc số điện thoại đã đăng ký để nhận mã OTP." : `Nhập mã OTP đã gửi tới ${challenge?.destination_hint} và tạo mật khẩu mới.`}
+                {step === "identifier" ? "Nhập Email đã đăng ký để nhận mã OTP." : `Nhập mã OTP đã gửi tới ${challenge?.destination_hint} và tạo mật khẩu mới.`}
               </p>
 
               {step === "identifier" ? (
                 <form onSubmit={requestOtp} className="mt-7 space-y-5">
-                  <label className="block text-sm font-semibold text-slate-700">Email hoặc SĐT
-                    <input type="text" value={identifier} onChange={event => setIdentifier(event.target.value)} autoComplete="username" placeholder="ten@email.com hoặc 0901234567" autoFocus className="mt-2 h-13 w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
+                  <label className="block text-sm font-semibold text-slate-700">Email
+                    <input type="email" value={identifier} onChange={event => setIdentifier(event.target.value)} autoComplete="email" placeholder="ten@email.com" autoFocus className="mt-2 h-13 w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
                   </label>
                   <button disabled={loading} className="h-12 w-full rounded-xl bg-emerald-600 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{loading ? "Đang gửi OTP..." : "Gửi mã OTP"}</button>
                 </form>
