@@ -204,6 +204,7 @@ export interface GoalSimulation {
 export interface ChatResponse {
   response: string;
   analysis: string;
+  message_id: number | null;
   proposal_ids: number[];
   user_input_request: UserInputRequest | null;
   chart_data: ChartData | null;
@@ -225,6 +226,7 @@ export interface ChatMessageOut {
   role: ChatMessageRole;
   content: string;
   proposal_id: number | null;
+  feedback: 'up' | 'down' | null;
   created_at: string;
 }
 
@@ -234,6 +236,10 @@ export async function listChatHistory(): Promise<ChatMessageOut[]> {
 
 export async function clearChatHistory(): Promise<void> {
   return request('/api/v1/chat/history', { method: 'DELETE' });
+}
+
+export async function setMessageFeedback(messageId: number, feedback: 'up' | 'down' | null): Promise<ChatMessageOut> {
+  return request(`/api/v1/chat/history/${messageId}/feedback`, { method: 'PATCH', body: JSON.stringify({ feedback }) });
 }
 
 // ---- HITL Proposals ----
@@ -464,6 +470,7 @@ export interface AgentCallsByDay {
   day: string;
   calls: number;
   errors: number;
+  cost_usd: number;
 }
 
 export interface AdminStats {
@@ -473,16 +480,36 @@ export interface AdminStats {
   agent_calls_today: number;
   tool_success_rate: number;
   avg_latency_ms: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  latency_p99_ms: number | null;
   error_rate: number;
   calls_by_day: AgentCallsByDay[];
   api_status: string;
   ai_model_status: string;
   ai_model_name: string;
   database_status: string;
+  cost_today_usd: number | null;
+  cost_total_usd: number | null;
+  feedback_up: number;
+  feedback_down: number;
+  feedback_rate: number;
 }
 
 export async function adminGetStats(): Promise<AdminStats> {
   return request('/api/v1/admin/stats');
+}
+
+export interface ToolStat {
+  tool_name: string;
+  call_count: number;
+  success_count: number;
+  success_rate: number;
+  avg_duration_ms: number;
+}
+
+export async function adminGetToolStats(): Promise<ToolStat[]> {
+  return request('/api/v1/admin/tool-stats');
 }
 
 // ---- Admin: Logs ----
@@ -509,10 +536,14 @@ export type AgentLogStatus = 'success' | 'error';
 export interface AgentLog {
   id: number;
   user_id: number | null;
+  request_id: string | null;
   request_type: string;
   model: string;
   tool_calls: string | null;
   tokens: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  cost_usd: number | null;
   latency_ms: number | null;
   status: AgentLogStatus;
   error_message: string | null;
@@ -647,8 +678,44 @@ export interface CsvImportConfirmRow {
   note?: string | null;
 }
 
-export async function confirmCsvImport(rows: CsvImportConfirmRow[]): Promise<{ imported: number }> {
+export interface CsvImportResult {
+  imported: number;
+  recurring_detected: number;
+}
+
+export async function confirmCsvImport(rows: CsvImportConfirmRow[]): Promise<CsvImportResult> {
   return request('/api/v1/transactions/import-csv/confirm', { method: 'POST', body: JSON.stringify({ rows }) });
+}
+
+// ---- Recurring transactions ----
+
+export type RecurringFrequency = 'monthly' | 'quarterly' | 'yearly';
+export type RecurringStatus = 'pending_confirmation' | 'confirmed' | 'dismissed';
+
+export interface RecurringTransaction {
+  id: number;
+  description: string;
+  category_id: number | null;
+  type: TxType;
+  amount: number;
+  frequency: RecurringFrequency;
+  occurrence_count: number;
+  last_transaction_date: string;
+  next_expected_date: string;
+  status: RecurringStatus;
+  created_at: string;
+}
+
+export async function listRecurringTransactions(status?: RecurringStatus): Promise<RecurringTransaction[]> {
+  return request(`/api/v1/recurring-transactions${toQueryString({ status })}`);
+}
+
+export async function confirmRecurringTransaction(id: number): Promise<RecurringTransaction> {
+  return request(`/api/v1/recurring-transactions/${id}/confirm`, { method: 'PATCH' });
+}
+
+export async function dismissRecurringTransaction(id: number): Promise<RecurringTransaction> {
+  return request(`/api/v1/recurring-transactions/${id}/dismiss`, { method: 'PATCH' });
 }
 
 // ---- OCR receipt scan ----

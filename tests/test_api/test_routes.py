@@ -11,7 +11,7 @@ class _FakeAgent:
         self.reply = reply
         self.received_messages = None
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         self.received_messages = payload["messages"]
         return {"messages": [*payload["messages"], AIMessage(content=self.reply)]}
 
@@ -20,7 +20,7 @@ class _FakeUserInputRequestAgent:
     """Simulates a turn where the agent called request_user_input — the frontend
     should get the args straight from the tool_call, not the reply text."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -47,7 +47,7 @@ class _FakeChartAgent:
     get the real numbers from the ToolMessage's artifact (computed server-side from
     the DB), never anything the model said in its reply text."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -71,7 +71,7 @@ class _FakeDashboardAgent:
     should get the real numbers from the ToolMessage's artifact, never anything the
     model said in its reply text."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -100,7 +100,7 @@ class _FakeBudgetCardAgent:
     the frontend should get real numbers from the artifact, and suggestions straight off
     the tool call args, never anything the model said in its reply text."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -138,7 +138,7 @@ class _FakeKnowledgeAgent:
     """Returns the search_knowledge tool artifact — local RAG citations should surface
     through the same `citations` field as web research, tagged source_tier='internal'."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -165,7 +165,7 @@ class _FakeKnowledgeAgent:
 class _FakeWebResearchAgent:
     """Returns the web tool artifact so the API must expose structured citations."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -195,7 +195,7 @@ class _FakeProposalAgent:
     """Simulates a turn where a propose_* tool created a pending HITL proposal —
     same '#<id>' text pattern the real tools embed for _extract_proposal_ids."""
 
-    async def ainvoke(self, payload):
+    async def ainvoke(self, payload, config=None):
         return {
             "messages": [
                 *payload["messages"],
@@ -211,6 +211,9 @@ async def test_health(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
+    # test DB is reachable, so the live check should report it as such — not a hardcoded string
+    assert data["database_status"] == "online"
+    assert data["ai_model_status"] in {"online", "missing_api_key"}
 
 
 @pytest.mark.asyncio
@@ -335,7 +338,7 @@ async def test_chat_surfaces_choice_input_request_with_options(client, monkeypat
     from src.api import routes as routes_module
 
     class _FakeChoiceAgent:
-        async def ainvoke(self, payload):
+        async def ainvoke(self, payload, config=None):
             return {
                 "messages": [
                     *payload["messages"],
@@ -521,7 +524,7 @@ async def test_chat_real_tool_call_suggestions_take_priority_over_prose(client, 
     from src.api import routes as routes_module
 
     class _FakeAgentWithBoth:
-        async def ainvoke(self, payload):
+        async def ainvoke(self, payload, config=None):
             return {
                 "messages": [
                     *payload["messages"],

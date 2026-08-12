@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     # write-triggered, so they run on their own interval for as long as the app lives.
     spending_pattern_check_interval_minutes: int = Field(default=60, ge=1)
 
+    # Ops alerting (src/services/alerts.py) — email sent to this address on a state
+    # transition (e.g. DB goes offline, error rate crosses the threshold). Empty
+    # string disables delivery; the check still runs and logs a warning either way.
+    admin_alert_email: str = ""
+    error_rate_alert_threshold: float = Field(default=20.0, ge=0.0, le=100.0)
+    alert_check_interval_minutes: int = Field(default=15, ge=1)
+
     # Auth — override secret_key via .env in any shared/deployed environment
     secret_key: str = "dev-insecure-secret-change-in-production"
     access_token_expire_minutes: int = Field(default=60 * 24 * 7, ge=1)  # 7 days

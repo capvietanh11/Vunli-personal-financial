@@ -1,9 +1,11 @@
 import asyncio
 import contextlib
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.admin import router as admin_router
 from src.api.auth import router as auth_router
@@ -14,25 +16,40 @@ from src.api.goals import router as goals_router
 from src.api.notifications import router as notifications_router
 from src.api.ocr import router as ocr_router
 from src.api.proposals import router as proposals_router
+from src.api.recurring import router as recurring_router
 from src.api.routes import router
 from src.api.transactions import router as transactions_router
 from src.api.usage import router as usage_router
 from src.config import get_settings
+from src.db.base import get_db
+from src.services.alerts import alert_scheduler_loop
+from src.services.health import check_database, check_llm_status
+from src.services.request_context import RequestIdLogFilter, new_request_id, request_id_var
 from src.services.scheduler import spending_pattern_scheduler_loop
+
+settings = get_settings()
+logging.basicConfig(
+    level=getattr(logging, settings.log_level),
+    format="%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s",
+)
+for _handler in logging.root.handlers:
+    _handler.addFilter(RequestIdLogFilter())
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings = get_settings()
-    print(f"Starting {settings.app_name} in {settings.app_env} mode")
+    logger.info("Starting %s in %s mode", settings.app_name, settings.app_env)
     scheduler_task = asyncio.create_task(
         spending_pattern_scheduler_loop(settings.spending_pattern_check_interval_minutes * 60)
     )
+    alert_task = asyncio.create_task(alert_scheduler_loop(settings.alert_check_interval_minutes * 60))
     yield
-    scheduler_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await scheduler_task
-    print("Shutting down...")
+    for task in (scheduler_task, alert_task):
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    logger.info("Shutting down...")
 
 
 app = FastAPI(
@@ -42,7 +59,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-settings = get_settings()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins.split(","),
@@ -50,6 +66,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_correlation_id(request: Request, call_next):
+    """Stamps every request with a correlation id — reused from an incoming
+    X-Request-ID header if the caller already has one (e.g. chained from the
+    frontend), otherwise generated fresh. Available to logging (via a ContextVar
+    filter) and to AgentLog rows for the rest of the request's lifetime."""
+    request_id = request.headers.get("X-Request-ID") or new_request_id()
+    token = request_id_var.set(request_id)
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_var.reset(token)
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 app.include_router(auth_router, prefix="/api/v1", tags=["auth"])
 app.include_router(router, prefix="/api/v1")
@@ -61,10 +93,20 @@ app.include_router(budgets_router, prefix="/api/v1", tags=["budgets"])
 app.include_router(goals_router, prefix="/api/v1", tags=["goals"])
 app.include_router(notifications_router, prefix="/api/v1", tags=["notifications"])
 app.include_router(proposals_router, prefix="/api/v1", tags=["proposals"])
+app.include_router(recurring_router, prefix="/api/v1", tags=["recurring"])
 app.include_router(usage_router, prefix="/api/v1", tags=["usage"])
 app.include_router(admin_router, prefix="/api/v1", tags=["admin"])
 
 
 @app.get("/health")
-async def health():
-    return {"status": "ok", "env": settings.app_env}
+async def health(db: AsyncSession = Depends(get_db)):
+    """Liveness + live dependency checks — status stays 'ok' as long as the process
+    itself can respond; database_status/ai_model_status report the real state of each
+    dependency instead of assuming they're fine."""
+    database_status = "online" if await check_database(db) else "offline"
+    return {
+        "status": "ok",
+        "env": settings.app_env,
+        "database_status": database_status,
+        "ai_model_status": check_llm_status(),
+    }

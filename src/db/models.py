@@ -90,6 +90,18 @@ class NotificationSeverity(enum.StrEnum):
     danger = "danger"
 
 
+class RecurringFrequency(enum.StrEnum):
+    monthly = "monthly"
+    quarterly = "quarterly"
+    yearly = "yearly"
+
+
+class RecurringStatus(enum.StrEnum):
+    pending_confirmation = "pending_confirmation"
+    confirmed = "confirmed"
+    dismissed = "dismissed"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -223,6 +235,10 @@ class ChatMessage(Base):
     # button can be re-shown after the chat history is reloaded (e.g. after navigating
     # away and back), not just for the live in-session response.
     proposal_id: Mapped[int | None] = mapped_column(ForeignKey("audit_logs.id", ondelete="SET NULL"), default=None)
+    # Thumbs up/down on an AI message, set by the user who received it — "up"/"down"/None
+    # (unrated). Powers the admin Quality metric (feedback rate), a proxy for perceived
+    # answer quality since there's no automated hallucination/faithfulness check.
+    feedback: Mapped[str | None] = mapped_column(String(4), default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="chat_messages")
@@ -235,14 +251,47 @@ class AgentLog(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Correlation id from the HTTP request that produced this log row (see
+    # src/services/request_context.py + main.py's middleware) — lets an admin match a
+    # log line in the server console back to the exact request that emitted it.
+    request_id: Mapped[str | None] = mapped_column(String(32), index=True, default=None)
     request_type: Mapped[str] = mapped_column(String(100))
     model: Mapped[str] = mapped_column(String(100))
     tool_calls: Mapped[str | None] = mapped_column(Text, default=None)
     tokens: Mapped[int | None] = mapped_column(default=None)
+    prompt_tokens: Mapped[int | None] = mapped_column(default=None)
+    completion_tokens: Mapped[int | None] = mapped_column(default=None)
+    # USD, computed from prompt/completion tokens against a static per-model price table
+    # (src/services/cost.py) — None when the model isn't in that table, never guessed.
+    cost_usd: Mapped[float | None] = mapped_column(default=None)
     latency_ms: Mapped[int | None] = mapped_column(default=None)
     status: Mapped[AgentStatus] = mapped_column(SqlEnum(AgentStatus), default=AgentStatus.success)
     error_message: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    tool_call_details: Mapped[list[AgentToolCall]] = relationship(
+        back_populates="agent_log", cascade="all, delete-orphan"
+    )
+
+
+class AgentToolCall(Base):
+    """One tool invocation within an AgentLog turn — real per-tool latency and
+    success/failure captured via a LangChain callback (src/services/tool_tracking.py),
+    not guessed from the tool's return text. Powers per-tool reliability stats in admin
+    that a single flat AgentLog.tool_calls string can't answer (e.g. 'which tool fails
+    most often', 'which tool is slowest')."""
+
+    __tablename__ = "agent_tool_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    agent_log_id: Mapped[int] = mapped_column(ForeignKey("agent_logs.id", ondelete="CASCADE"), index=True)
+    tool_name: Mapped[str] = mapped_column(String(100), index=True)
+    duration_ms: Mapped[int] = mapped_column()
+    success: Mapped[bool] = mapped_column()
+    error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    agent_log: Mapped[AgentLog] = relationship(back_populates="tool_call_details")
 
 
 class AuditLog(Base):
@@ -284,3 +333,34 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="notifications")
+
+
+class RecurringTransaction(Base):
+    """A detected repeating spend/income pattern — created by
+    src/services/recurring.py after a CSV/Excel import, by grouping the user's
+    transactions on (type, normalized description) and checking whether the gaps
+    between occurrences are consistent with a monthly/quarterly/yearly cadence. Starts
+    as pending_confirmation; the user confirms or dismisses it (HITL, same principle as
+    propose_* tools — detection never silently creates anything the user didn't see)."""
+
+    __tablename__ = "recurring_transactions"
+    __table_args__ = (UniqueConstraint("user_id", "normalized_key", name="uq_recurring_user_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Grouping key transactions were matched on (type + normalized description) — not
+    # shown to the user, used only to avoid re-proposing the same pattern twice.
+    normalized_key: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(String(500))
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), default=None)
+    type: Mapped[TxType] = mapped_column(SqlEnum(TxType))
+    amount: Mapped[int] = mapped_column()
+    frequency: Mapped[RecurringFrequency] = mapped_column(SqlEnum(RecurringFrequency))
+    occurrence_count: Mapped[int] = mapped_column()
+    last_transaction_date: Mapped[date] = mapped_column()
+    next_expected_date: Mapped[date] = mapped_column()
+    status: Mapped[RecurringStatus] = mapped_column(SqlEnum(RecurringStatus), default=RecurringStatus.pending_confirmation)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    user: Mapped[User] = relationship()
+    category: Mapped[Category | None] = relationship()

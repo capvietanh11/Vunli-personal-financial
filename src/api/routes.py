@@ -1,3 +1,4 @@
+import logging
 import re
 import time
 
@@ -9,10 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agents.graph import get_agent
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, ChatMessage, ChatRole, User
+from src.db.models import AgentLog, AgentStatus, AgentToolCall, ChatMessage, ChatRole, User
 from src.models.schemas import (
     BudgetCard,
     ChartData,
+    ChatMessageFeedbackRequest,
     ChatMessageOut,
     ChatRequest,
     ChatResponse,
@@ -22,7 +24,12 @@ from src.models.schemas import (
     WebCitation,
 )
 from src.services.auth import get_current_user
+from src.services.cost import compute_cost_usd
 from src.services.llm import llm_api_key_configured, resolved_llm_model_name
+from src.services.request_context import request_id_var
+from src.services.tool_tracking import ToolCallTracker
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -197,6 +204,22 @@ def _extract_web_citations(messages: list) -> list[WebCitation]:
     return citations
 
 
+def _tool_call_rows(agent_log_id: int, tracker: ToolCallTracker) -> list[AgentToolCall]:
+    """Structured per-tool-call rows from a completed (or partially completed, on the
+    error path) agent turn — real latency/success from the callback tracker, not
+    guessed from tool return text."""
+    return [
+        AgentToolCall(
+            agent_log_id=agent_log_id,
+            tool_name=call["name"],
+            duration_ms=call["duration_ms"],
+            success=call["success"],
+            error_message=call["error"],
+        )
+        for call in tracker.calls
+    ]
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
@@ -204,6 +227,8 @@ async def chat(
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
     uid = user.id
     started = time.perf_counter()
+    tracker = ToolCallTracker()
+    request_id = request_id_var.get()
 
     try:
         history_rows = (
@@ -222,7 +247,10 @@ async def chat(
         # Today's date/time is injected fresh on every call via graph.py's
         # build_runtime_prompt (Vietnam-timezone-aware), not baked in here.
         agent = get_agent(uid)
-        result = await agent.ainvoke({"messages": [*history_messages, HumanMessage(content=request.message)]})
+        result = await agent.ainvoke(
+            {"messages": [*history_messages, HumanMessage(content=request.message)]},
+            config={"callbacks": [tracker]},
+        )
         messages = result["messages"]
 
         response_text = next(
@@ -245,37 +273,46 @@ async def chat(
         else:
             response_text, suggested_replies = _extract_fallback_suggestions(response_text)
         citations = _extract_web_citations(messages)
-        tokens = sum(
-            m.usage_metadata.get("total_tokens", 0)
-            for m in messages
-            if isinstance(m, AIMessage) and m.usage_metadata
-        )
+        ai_messages_with_usage = [m for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
+        tokens = sum(m.usage_metadata.get("total_tokens", 0) for m in ai_messages_with_usage)
+        prompt_tokens = sum(m.usage_metadata.get("input_tokens", 0) for m in ai_messages_with_usage) or None
+        completion_tokens = sum(m.usage_metadata.get("output_tokens", 0) for m in ai_messages_with_usage) or None
+        model_name = resolved_llm_model_name()
+        cost_usd = compute_cost_usd(model_name, prompt_tokens, completion_tokens)
 
         db.add(ChatMessage(user_id=uid, role=ChatRole.user, content=request.message))
-        db.add(
-            ChatMessage(
-                user_id=uid,
-                role=ChatRole.ai,
-                content=response_text,
-                proposal_id=proposal_ids[0] if proposal_ids else None,
-            )
+        ai_chat_message = ChatMessage(
+            user_id=uid,
+            role=ChatRole.ai,
+            content=response_text,
+            proposal_id=proposal_ids[0] if proposal_ids else None,
         )
-        db.add(
-            AgentLog(
-                user_id=uid,
-                request_type="chat",
-                model=resolved_llm_model_name(),
-                tool_calls="; ".join(tool_trace) or None,
-                tokens=tokens or None,
-                latency_ms=int((time.perf_counter() - started) * 1000),
-                status=AgentStatus.success,
-            )
+        db.add(ai_chat_message)
+        agent_log = AgentLog(
+            request_id=request_id,
+            user_id=uid,
+            request_type="chat",
+            model=model_name,
+            tool_calls="; ".join(tool_trace) or None,
+            tokens=tokens or None,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cost_usd=cost_usd,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status=AgentStatus.success,
         )
+        db.add(agent_log)
+        # Assigns autoincrement ids to every pending object above, including
+        # ai_chat_message — read its id now, before commit expires the attribute.
+        await db.flush()
+        message_id = ai_chat_message.id
+        db.add_all(_tool_call_rows(agent_log.id, tracker))
         await db.commit()
 
         return ChatResponse(
             response=response_text,
             analysis="; ".join(tool_trace),
+            message_id=message_id,
             proposal_ids=proposal_ids,
             user_input_request=user_input_request,
             chart_data=chart_data,
@@ -286,16 +323,22 @@ async def chat(
             citations=citations,
         )
     except Exception as e:
-        db.add(
-            AgentLog(
-                user_id=uid,
-                request_type="chat",
-                model=resolved_llm_model_name(),
-                latency_ms=int((time.perf_counter() - started) * 1000),
-                status=AgentStatus.error,
-                error_message=str(e),
-            )
+        logger.error("Chat request failed for user_id=%s", uid, exc_info=True)
+        agent_log = AgentLog(
+            request_id=request_id,
+            user_id=uid,
+            request_type="chat",
+            model=resolved_llm_model_name(),
+            tool_calls="; ".join(f"{c['name']}: {'ok' if c['success'] else c['error']}" for c in tracker.calls) or None,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status=AgentStatus.error,
+            error_message=str(e),
         )
+        db.add(agent_log)
+        await db.flush()  # assign agent_log.id before writing dependent AgentToolCall rows
+        # Best-effort trace of whichever tools ran before the failure — otherwise a
+        # mid-chain error loses all visibility into which tools succeeded first.
+        db.add_all(_tool_call_rows(agent_log.id, tracker))
         await db.commit()
         raise HTTPException(status_code=500, detail=str(e)) from e
 
@@ -317,6 +360,24 @@ async def get_chat_history(db: AsyncSession = Depends(get_db), user: User = Depe
 async def clear_chat_history(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await db.execute(delete(ChatMessage).where(ChatMessage.user_id == user.id))
     await db.commit()
+
+
+@router.patch("/chat/history/{message_id}/feedback", response_model=ChatMessageOut)
+async def set_message_feedback(
+    message_id: int,
+    payload: ChatMessageFeedbackRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Thumbs up/down on one AI message — the app's only signal of perceived answer
+    quality, surfaced in admin as a feedback rate. Pass feedback=null to clear it."""
+    message = await db.get(ChatMessage, message_id)
+    if message is None or message.user_id != user.id or message.role != ChatRole.ai:
+        raise HTTPException(status_code=404, detail="Message not found")
+    message.feedback = payload.feedback
+    await db.commit()
+    await db.refresh(message)
+    return message
 
 
 @router.get("/status")

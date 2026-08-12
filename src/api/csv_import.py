@@ -9,6 +9,7 @@ from src.services.auth import get_current_user
 from src.services.categorization import suggest_categories
 from src.services.csv_import import parse_csv_preview
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
+from src.services.recurring import detect_and_upsert_recurring_transactions
 
 router = APIRouter()
 
@@ -73,4 +74,10 @@ async def confirm_csv_import(
     for period in touched_periods:
         await evaluate_overall_budget_notification(db, user.id, period)
 
-    return CsvImportResult(imported=len(payload.rows))
+    # Detected against the user's full history (not just this import's rows), so a
+    # pattern spanning this import and earlier manually-entered transactions still
+    # gets caught. Never creates real transactions — only pending proposals.
+    newly_detected = await detect_and_upsert_recurring_transactions(db, user.id)
+    await db.commit()
+
+    return CsvImportResult(imported=len(payload.rows), recurring_detected=len(newly_detected))

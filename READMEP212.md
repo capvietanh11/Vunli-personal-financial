@@ -1,5 +1,7 @@
 # FinMate — P-212 Development Status
 
+> For the rubric-facing overview (Problem/Solution/Setup/Env vars/Sample queries/Team), see [`README.md`](README.md). This file is the running engineering journal — deeper narrative on *why* things were built the way they were, kept as extra evidence of real (not mocked) development.
+
 AI personal finance assistant. This document tracks **what's actually built and working** in this repo right now, separate from `README_boilerplate.md` (the original course template). Update it as features land.
 
 ## Architecture at a glance

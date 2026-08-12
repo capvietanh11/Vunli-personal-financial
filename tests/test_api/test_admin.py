@@ -1,6 +1,15 @@
 import pytest
 
-from src.db.models import ActionSource, AgentLog, AgentStatus, ApprovalStatus, AuditLog
+from src.db.models import (
+    ActionSource,
+    AgentLog,
+    AgentStatus,
+    AgentToolCall,
+    ApprovalStatus,
+    AuditLog,
+    ChatMessage,
+    ChatRole,
+)
 
 
 @pytest.mark.asyncio
@@ -100,6 +109,98 @@ async def test_stats_shape_and_counts(admin_client_with_db):
     assert body["error_rate"] == 50.0
     assert len(body["calls_by_day"]) == 7
     assert sum(d["calls"] for d in body["calls_by_day"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_stats_reports_live_database_status(admin_client_with_db):
+    client, _ = admin_client_with_db
+    r = await client.get("/api/v1/admin/stats")
+    assert r.status_code == 200
+    body = r.json()
+    # test DB is reachable (the request above already proved it), so status is real, not hardcoded
+    assert body["database_status"] == "online"
+    assert body["api_status"] == "online"
+    assert body["ai_model_status"] in {"online", "missing_api_key"}
+
+
+@pytest.mark.asyncio
+async def test_stats_includes_cost_percentiles_and_feedback(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    async with session_factory() as session:
+        session.add(
+            AgentLog(
+                user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success,
+                latency_ms=1000, tokens=200, prompt_tokens=150, completion_tokens=50, cost_usd=0.001,
+            )
+        )
+        session.add(
+            AgentLog(
+                user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success,
+                latency_ms=2000, tokens=200, prompt_tokens=150, completion_tokens=50, cost_usd=0.002,
+            )
+        )
+        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="reply 1", feedback="up"))
+        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="reply 2", feedback="down"))
+        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="reply 3"))  # unrated
+        await session.commit()
+
+    r = await client.get("/api/v1/admin/stats")
+    assert r.status_code == 200
+    body = r.json()
+
+    assert body["latency_p50_ms"] is not None
+    assert body["latency_p95_ms"] is not None
+    assert body["cost_today_usd"] == pytest.approx(0.003, abs=1e-6)
+    assert body["cost_total_usd"] == pytest.approx(0.003, abs=1e-6)
+    assert body["feedback_up"] == 1
+    assert body["feedback_down"] == 1
+    assert body["feedback_rate"] == pytest.approx(66.7, abs=0.1)  # 2 rated / 3 AI messages
+    day_with_cost = next(d for d in body["calls_by_day"] if d["cost_usd"] > 0)
+    assert day_with_cost["cost_usd"] == pytest.approx(0.003, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_stats_cost_is_none_when_model_unpriced(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    async with session_factory() as session:
+        session.add(
+            AgentLog(
+                user_id=1, request_type="chat", model="some-unpriced-model", status=AgentStatus.success,
+                latency_ms=500, cost_usd=None,
+            )
+        )
+        await session.commit()
+
+    r = await client.get("/api/v1/admin/stats")
+    body = r.json()
+    assert body["cost_today_usd"] is None
+    assert body["cost_total_usd"] is None
+
+
+@pytest.mark.asyncio
+async def test_tool_stats_aggregates_per_tool_reliability(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    async with session_factory() as session:
+        log = AgentLog(user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success)
+        session.add(log)
+        await session.flush()
+        session.add_all([
+            AgentToolCall(agent_log_id=log.id, tool_name="get_spending_summary", duration_ms=100, success=True),
+            AgentToolCall(agent_log_id=log.id, tool_name="get_spending_summary", duration_ms=300, success=True),
+            AgentToolCall(agent_log_id=log.id, tool_name="propose_create_transaction", duration_ms=50, success=False, error_message="db error"),
+        ])
+        await session.commit()
+
+    r = await client.get("/api/v1/admin/tool-stats")
+    assert r.status_code == 200
+    by_name = {t["tool_name"]: t for t in r.json()}
+
+    assert by_name["get_spending_summary"]["call_count"] == 2
+    assert by_name["get_spending_summary"]["success_rate"] == 100.0
+    assert by_name["get_spending_summary"]["avg_duration_ms"] == 200.0
+
+    assert by_name["propose_create_transaction"]["call_count"] == 1
+    assert by_name["propose_create_transaction"]["success_rate"] == 0.0
 
 
 @pytest.mark.asyncio

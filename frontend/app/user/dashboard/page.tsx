@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { type Budget, type Category, type Goal, type Transaction, listBudgets, listCategories, listGoals, listTransactions } from '@/lib/api';
+import {
+  type Budget, type Category, type Goal, type RecurringTransaction, type Transaction,
+  confirmRecurringTransaction, dismissRecurringTransaction, listBudgets, listCategories,
+  listGoals, listRecurringTransactions, listTransactions,
+} from '@/lib/api';
 import { groupByMonth, groupExpensesByCategory, pctChange } from '@/lib/analytics';
 
 const fmt = (n: number) => (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('vi-VN') + 'đ';
@@ -17,6 +21,11 @@ const monthLabel = (ym: string) => {
   const [y, m] = ym.split('-');
   return `Tháng ${Number(m)}/${y}`;
 };
+const formatShortDate = (iso: string) => {
+  const [, m, d] = iso.split('-');
+  return `${d}/${m}`;
+};
+const freqLabel = (f: RecurringTransaction['frequency']) => f === 'monthly' ? 'Hàng tháng' : f === 'quarterly' ? 'Hàng quý' : 'Hàng năm';
 const currentPeriod = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -103,6 +112,65 @@ function ChevronDownIcon() { return <svg {...ic} strokeWidth={2}><path d="m6 9 6
 function ArrowUpIcon() { return <svg {...ic} strokeWidth={2.4}><path d="M12 19V5M5 12l7-7 7 7" /></svg>; }
 function ArrowDownIcon() { return <svg {...ic} strokeWidth={2.4}><path d="M12 5v14M5 12l7 7 7-7" /></svg>; }
 function ChatIcon() { return <svg {...ic}><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>; }
+function RepeatIcon() { return <svg {...ic}><path d="M17 2l4 4-4 4" /><path d="M3 11V9a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a4 4 0 01-4 4H3" /></svg>; }
+
+function RecurringCard({
+  items, onConfirm, onDismiss,
+}: {
+  items: RecurringTransaction[];
+  onConfirm: (id: number) => void;
+  onDismiss: (id: number) => void;
+}) {
+  const pending = items.filter(r => r.status === 'pending_confirmation');
+  const confirmed = items
+    .filter(r => r.status === 'confirmed')
+    .sort((a, b) => a.next_expected_date.localeCompare(b.next_expected_date));
+
+  return (
+    <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 text-slate-400"><RepeatIcon /><span className="text-slate-900">Giao dịch định kỳ</span></span>
+        {pending.length > 0 && (
+          <span className="text-[11px] font-bold px-2.5 py-[3px] rounded-full text-amber-600 bg-amber-50">{pending.length} chờ xác nhận</span>
+        )}
+      </div>
+
+      {pending.length > 0 && (
+        <div className="space-y-2 mb-3">
+          {pending.map(r => (
+            <div key={r.id} className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-amber-50/60 border border-amber-100">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-semibold text-slate-900 truncate">{r.description}</p>
+                <p className="text-[11px] text-slate-500">{freqLabel(r.frequency)} · {r.occurrence_count} lần phát hiện · {fmt(r.amount)}</p>
+              </div>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button onClick={() => onConfirm(r.id)} title="Xác nhận"
+                  className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center hover:bg-emerald-700 transition-fast">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5" /></svg>
+                </button>
+                <button onClick={() => onDismiss(r.id)} title="Bỏ qua"
+                  className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center hover:bg-slate-200 transition-fast">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {confirmed.length > 0 && (
+        <div className={`space-y-1.5 ${pending.length > 0 ? 'pt-3 border-t border-slate-100' : ''}`}>
+          {confirmed.slice(0, 5).map(r => (
+            <div key={r.id} className="flex items-center justify-between text-[12px] gap-2">
+              <span className="text-slate-600 truncate">{r.description}</span>
+              <span className="text-slate-400 flex-shrink-0">{fmt(r.amount)} · sắp tới {formatShortDate(r.next_expected_date)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const router = useRouter();
@@ -110,6 +178,7 @@ export default function Dashboard() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
   const [period, setPeriod] = useState(currentPeriod);
   const [showPeriodMenu, setShowPeriodMenu] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -120,14 +189,16 @@ export default function Dashboard() {
       setLoading(true);
       setError('');
       try {
-        const [tx, cats, goalList] = await Promise.all([
+        const [tx, cats, goalList, recurringList] = await Promise.all([
           listTransactions({ per_page: 500 }),
           listCategories(),
           listGoals(),
+          listRecurringTransactions(),
         ]);
         setTransactions(tx);
         setCategories(cats);
         setGoals(goalList);
+        setRecurring(recurringList.filter(r => r.status !== 'dismissed'));
         const newestTransactionPeriod = tx
           .map(item => item.tx_date.slice(0, 7))
           .sort((a, b) => b.localeCompare(a))[0];
@@ -143,6 +214,24 @@ export default function Dashboard() {
   useEffect(() => {
     listBudgets(period).then(setBudgets).catch(() => setBudgets([]));
   }, [period]);
+
+  const handleConfirmRecurring = async (id: number) => {
+    try {
+      const updated = await confirmRecurringTransaction(id);
+      setRecurring(prev => prev.map(r => r.id === id ? updated : r));
+    } catch {
+      // best-effort — item stays pending in the UI if the request fails
+    }
+  };
+
+  const handleDismissRecurring = async (id: number) => {
+    try {
+      await dismissRecurringTransaction(id);
+      setRecurring(prev => prev.filter(r => r.id !== id));
+    } catch {
+      // best-effort — item stays visible if the request fails
+    }
+  };
 
   const monthBuckets = groupByMonth(transactions);
   const availablePeriods = monthBuckets.map(b => b.month).reverse();
@@ -474,6 +563,10 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {recurring.length > 0 && (
+        <RecurringCard items={recurring} onConfirm={handleConfirmRecurring} onDismiss={handleDismissRecurring} />
+      )}
 
       {goals.length > 0 && (
         <p className="text-center text-[11.5px] text-slate-400">

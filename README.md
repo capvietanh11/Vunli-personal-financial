@@ -1,201 +1,202 @@
-# 🤖 AI20K Agent Template
+# FinMate — AI Agent Trợ lý Tài chính Cá nhân
 
-Template chính thức cho học viên **VinUni AI20K Build Phase** — cung cấp sẵn cấu trúc dự án, code mẫu, và hướng dẫn kỹ thuật chi tiết để xây dựng AI Agent đạt điểm cao (35+/50).
+> Người dùng có hàng trăm giao dịch mỗi tháng qua ví điện tử/ngân hàng nhưng không nắm được tiền đi đâu, không lập được ngân sách — đặc biệt là sinh viên và người mới đi làm chưa có kỹ năng kiểm soát dòng tiền. Hầu hết app chỉ liệt kê sao kê thô, không giải thích, không cảnh báo, không giúp lập kế hoạch. FinMate là một AI agent trò chuyện được, đọc dữ liệu tài chính thật của người dùng (không đoán số), chủ động cảnh báo khi sắp vượt ngân sách, và mọi thay đổi dữ liệu đều cần người dùng xác nhận (Human-in-the-loop).
 
-> 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+## Vấn đề (Problem)
 
-## 🎯 Template này dùng để làm gì?
+- Người dùng cá nhân (đặc biệt sinh viên, người mới đi làm) không có công cụ nào giải thích *tại sao* họ hết tiền cuối tháng — chỉ có bảng sao kê thô.
+- Lập ngân sách thủ công trên Excel/app truyền thống đòi hỏi tự phân loại từng giao dịch, dễ bỏ cuộc sau vài tuần.
+- Các app quản lý chi tiêu phổ biến (Money Lover, Sổ Thu Chi...) không có trợ lý hội thoại — muốn biết "tháng này tôi tiêu nhiều nhất vào đâu" vẫn phải tự vào từng màn hình xem.
+- Giao dịch định kỳ (tiền nhà, gói cước, bảo hiểm) không được nhận diện tự động — người dùng dễ quên hoặc bị động khi khoản đó tăng giá.
 
-Khi tham gia AI20K Build Phase, mỗi đội cần xây dựng một AI Agent hoàn chỉnh — từ kiến trúc, code, test, đến deploy. Thay vì bắt đầu từ con số không, template này cung cấp:
+## Giải pháp (Solution)
 
-- **Cấu trúc thư mục chuẩn** — đã được thiết kế theo best practices (separation of concerns)
-- **Code mẫu** cho các phần cốt lõi: LangGraph agent, FastAPI API, config, schemas
-- **Docker + CI/CD sẵn** — Dockerfile multi-stage, GitHub Actions workflow
-- **Hướng dẫn kỹ thuật 10 chương** — từ clone template đến nộp bài Demo Day
-- **Checklist 10 deliverables** — đảm bảo không bỏ sót yêu cầu BTC
-- **AI Usage Logging tự động** — Pre-configured hooks cho Claude Code, Cursor, Codex, Gemini CLI, Antigravity, và GitHub Copilot
+FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản lý chi tiêu cá nhân:
 
-## ⚡ Quick Start
+- **Chat với AI agent** — hỏi bằng ngôn ngữ tự nhiên ("tháng này tôi chi nhiều nhất vào đâu?", "tôi nên để dành bao nhiêu cho quỹ dự phòng?"), agent tự chọn tool phù hợp (tra cứu DB, RAG tài liệu nội bộ, web search có trích dẫn) — **không bao giờ tự cộng/trừ số liệu trong đầu**, mọi con số đều tính bằng SQL/code.
+- **Human-in-the-loop (HITL)** — agent không bao giờ tự ghi/sửa dữ liệu. Mọi đề xuất (thêm giao dịch, sửa ngân sách, tạo mục tiêu) đều phải người dùng bấm "Phê duyệt" trong khung chat.
+- **What-if goal simulator** — "nếu tôi giảm chi ăn uống 300k/tháng thì bao lâu đạt mục tiêu tiết kiệm?" — tính từ trung bình chi tiêu thật, hiển thị biểu đồ dự phóng theo từng mục tiêu.
+- **Import sao kê ngân hàng (CSV/Excel)** — tự nhận diện header, alias tên cột tiếng Việt, gợi ý danh mục bằng AI cho dòng chưa khớp.
+- **Phát hiện giao dịch định kỳ** — sau khi import, hệ thống tự rà soát lịch sử giao dịch (khoảng cách ngày + số tiền lặp lại, tính bằng code, không phải AI đoán) để phát hiện khoản chi hàng tháng/quý/năm và đề xuất xác nhận.
+- **OCR hóa đơn** — chụp/tải ảnh hóa đơn, Gemini Vision trích xuất số tiền/ngày/mô tả, người dùng xác nhận trước khi lưu.
+- **Cảnh báo chủ động** — vượt 90%/100% ngân sách, đạt mốc mục tiêu tiết kiệm, sắp tới giai đoạn hay chi tiêu nhiều trong tháng.
+- **Admin observability** — dashboard theo dõi cost ($/request), latency (P50/P95/P99), error rate, độ tin cậy theo từng tool, correlation ID cho mọi request, alert email khi vượt ngưỡng lỗi hoặc mất API key.
 
-### Bước 1: Fork hoặc Clone
+## Target User
+
+- **Primary:** Sinh viên và người mới đi làm (22–30 tuổi) tại Việt Nam, thu nhập không ổn định, chưa có thói quen lập ngân sách, muốn một trợ lý "nhắc và giải thích" thay vì tự phân tích số liệu.
+- **Secondary:** Người dùng đã có thói quen quản lý chi tiêu nhưng muốn tự động hóa việc nhập liệu (import sao kê hàng loạt, OCR hóa đơn) và nhận cảnh báo sớm thay vì tự kiểm tra định kỳ.
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| AI Agent | LangGraph (`create_react_agent`) + Gemini (`langchain-google-genai`) |
+| Backend | FastAPI + Python 3.11, async SQLAlchemy 2.0 + Alembic |
+| Frontend | Next.js 15 + React 19 + TypeScript + Tailwind v4 |
+| Database | SQLite (dev, đang dùng) / PostgreSQL (prod-ready, chỉ đổi `DATABASE_URL`) |
+| Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
+| Auth | bcrypt password hash + JWT trong httpOnly cookie |
+| Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
+| Testing | pytest + pytest-asyncio (239 tests, in-memory SQLite, không gọi API thật) |
+
+## Quick Start
+
+Cần **2 terminal** — backend và frontend là 2 process riêng.
+
+### 1. Backend (FastAPI + LangGraph agent)
 
 ```bash
-# Clone template
-git clone https://github.com/AI20K-Build-Cohort-2/starter-code-template.git team-YOUR_TEAM_NAME
-cd team-YOUR_TEAM_NAME
-
-# Xóa git history cũ và khởi tạo lại
-rm -rf .git
-git init
-git add .
-git commit -m "feat: khởi tạo dự án từ template"
-```
-
-### Bước 2: Setup môi trường
-
-```bash
-# Tạo virtual environment
-python3.11 -m venv .venv
-source .venv/bin/activate
-
-# Cài dependencies
-pip install -e ".[dev]"
-
-# Cấu hình API keys
+# từ thư mục gốc repo
 cp .env.example .env
-# Mở .env và thêm OPENAI_API_KEY của bạn
-# Đồng thời cập nhật AI_LOG_API_KEY bằng key riêng từ link mời của BTC
-# (giá trị trong .env.example chỉ là placeholder)
+# mở .env, điền GOOGLE_API_KEY=<Gemini API key của bạn>
+# đổi SECRET_KEY=<giá trị random> — bắt buộc ngoài môi trường dev cá nhân
+#   tạo bằng: python -c "import secrets; print(secrets.token_hex(32))"
+
+pip install -r requirements.txt
+
+# áp dụng migration (tạo bảng trong data/app.db nếu chưa có)
+python -m alembic upgrade head
+
+# tùy chọn: seed dữ liệu demo (2 user, 9 danh mục, giao dịch/ngân sách/mục tiêu mẫu)
+python scripts/seed_db.py
+
+# build index RAG (cần cho search_knowledge trả kết quả thật — nếu bỏ qua, tool vẫn
+# chạy nhưng luôn báo "không tìm thấy tài liệu phù hợp")
+python scripts/ingest_knowledge.py
+
+uvicorn src.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### Bước 3: Cài AI Logging Hooks
+Kiểm tra nhanh: `http://localhost:8000/health` phải trả `{"status": "ok", ...}`, `http://localhost:8000/api/v1/status` phải báo `"status": "ready"` sau khi `GOOGLE_API_KEY` được nhận.
+
+### 2. Frontend (Next.js)
 
 ```bash
-# Linux / macOS / Git Bash
-bash scripts/setup_hooks.sh
-
-# Windows PowerShell
-# powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1
+cd frontend
+npm install
+npm run dev
 ```
 
-Hooks tự động log mọi AI prompt khi dùng Claude Code, Cursor, Codex, Gemini CLI, Antigravity, hoặc GitHub Copilot. Không cần thao tác thủ công.
+Mở `http://localhost:3000`. `frontend/lib/api.ts` mặc định trỏ tới `http://localhost:8000` — đặt `NEXT_PUBLIC_API_URL` trong `frontend/.env.local` nếu backend chạy ở nơi khác.
 
-### Bước 4: Chạy server
+### Tài khoản demo (đăng nhập thật — bcrypt + JWT session)
+
+| Role | Email | Password |
+|---|---|---|
+| User | `user@finmate.vn` | `user123` |
+| Admin | `admin@finmate.vn` | `admin123` |
+
+### Chạy test
 
 ```bash
-# Chạy FastAPI backend
-uvicorn src.main:app --reload --port 8000
-
-# Mở Swagger UI
-# http://localhost:8000/docs
+pytest -q                      # backend — 239 test, SQLite in-memory riêng mỗi test, không gọi API thật
+ruff check src tests           # lint
+cd frontend && npx tsc --noEmit  # frontend type-check
 ```
 
-### Bước 5: Đọc hướng dẫn
+## Biến môi trường (Env vars)
 
-📖 Mở **[Technical Guidebook](https://phoenix.note.transformerlabs.ai/technical-book)** và làm theo từng chương.
+Đầy đủ trong [`.env.example`](.env.example). Quan trọng nhất:
 
-## 📁 Cấu trúc dự án
+| Biến | Bắt buộc | Ghi chú |
+|---|---|---|
+| `LLM_PROVIDER` | — | `google` (mặc định) / `openai` / `openai_compatible` |
+| `GOOGLE_API_KEY` | ✅ (nếu dùng Gemini) | Bắt buộc để agent hoạt động thật |
+| `SECRET_KEY` | ✅ ngoài dev | Ký JWT session — đổi khỏi giá trị mặc định insecure |
+| `DATABASE_URL` | — | Mặc định `sqlite+aiosqlite:///./data/app.db`; đổi sang `postgresql+asyncpg://...` cho prod |
+| `CHROMA_PERSIST_DIR` | — | Nơi lưu vector index RAG |
+| `SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM_EMAIL` | ✅ ở prod | Gửi OTP thật và alert email — bỏ trống thì OTP debug-mode + alert chỉ log warning |
+| `ADMIN_ALERT_EMAIL` | — | Email nhận cảnh báo khi DB offline / thiếu API key / tỉ lệ lỗi vượt ngưỡng |
+| `WEB_SEARCH_ENABLED` | — | Bật/tắt tool tra cứu web có trích dẫn (Gemini Google Search grounding) |
+| `NEXT_PUBLIC_API_URL` (frontend) | — | URL backend, đặt trong `frontend/.env.local` |
+
+## Câu hỏi mẫu để thử (Sample queries)
+
+Đăng nhập bằng tài khoản demo ở trên, vào **FinMate AI** (`/user/ai-chat`) và thử:
+
+| Câu hỏi | Tool được gọi | Kết quả |
+|---|---|---|
+| "Cho tôi xem tổng quan tài chính tháng này" | `request_dashboard_summary` | Widget dashboard: thu/chi/số dư/ngân sách/mục tiêu, số liệu tính thẳng từ DB |
+| "Tháng này tôi chi nhiều nhất vào đâu?" | `get_spending_summary` | Tổng hợp SQL theo danh mục, không phải AI ước lượng |
+| "Nếu tôi giảm chi ăn uống 300k mỗi tháng thì bao lâu đạt mục tiêu tiết kiệm?" | `simulate_scenario` | Widget mô phỏng what-if với biểu đồ dự phóng từng tháng cho mỗi mục tiêu |
+| "Tôi nên để dành bao nhiêu tiền cho quỹ dự phòng khẩn cấp?" | `search_knowledge` | Trả lời trích dẫn tài liệu nội bộ thật, hiện trong bảng "Nguồn tham khảo" |
+| "Tôi vừa chi 50k ăn trưa" | `propose_create_transaction` | Tạo đề xuất chờ phê duyệt (HITL) — không tự ghi thẳng vào DB |
+| "Tôi muốn để dành 2 triệu đi du lịch" | `request_user_input` → `propose_create_goal` | Hỏi ngày hoàn thành trước, chờ người dùng chọn, rồi mới tạo đề xuất mục tiêu |
+| "Ngân sách ăn uống của tôi còn bao nhiêu?" | `request_budget_card` | Thẻ ngân sách một danh mục, có % đã dùng và số ngày còn lại |
+
+Ngoài chat, có thể thử trực tiếp: import file sao kê CSV/Excel ở `/user/import-csv` (sẽ tự phát hiện giao dịch định kỳ nếu có ≥2 lần lặp lại đều đặn), hoặc chụp ảnh hóa đơn ở `/user/ocr`.
+
+## Cấu trúc dự án
 
 ```
 ├── src/
-│   ├── agents/           # 🧠 LangGraph Agent
-│   │   ├── graph.py      #    State graph (nodes + edges)
-│   │   ├── state.py      #    State schema (TypedDict)
-│   │   ├── nodes/        #    Node functions
-│   │   └── tools/        #    Agent tools (@tool)
-│   ├── api/              # 🌐 FastAPI Backend
-│   │   └── routes.py     #    API endpoints
-│   ├── models/           # 📋 Pydantic schemas
-│   ├── services/         # 🔧 Business logic (LLM, etc.)
-│   ├── config.py         # ⚙️ Pydantic Settings
-│   └── main.py           # 🚀 App entry point
-├── tests/                # 🧪 pytest suite
-│   ├── test_agents/      #    Agent/graph tests
-│   └── test_api/         #    API endpoint tests
-├── scripts/              # 🔌 AI Logging Hooks
-│   ├── log_hook.py       #    Auto-log cho Claude/Cursor/Codex/Gemini/Copilot
-│   ├── log_antigravity.py#    Antigravity IDE prompt scanner
-│   ├── log_manual.py     #    Manual log cho ChatGPT / web tools
-│   ├── submit_log.py     #    Submit logs on git push
-│   └── setup_hooks.sh    #    One-time hook installer
-├── .claude/ .codex/ .cursor/ .gemini/  # Per-tool hook configs
-├── .agents/              # Antigravity rules + workflows
-├── .ai-log/              # 📊 AI usage logs (auto-generated)
-├── docs/
-│   ├── guide/            # 📖 Technical Guidebook (10 chapters)
-│   └── architecture_diagram.md
-├── eval/                 # 📊 Evaluation results
-├── presentation/         # 🎤 Demo Day slides
-├── .github/workflows/    # ⚡ CI/CD (GitHub Actions)
-├── .github/hooks/        # 🪝 Copilot hook config
-├── Dockerfile            # 🐳 Multi-stage build
-├── docker-compose.yml    # 🐙 Full stack orchestration
-└── README_boilerplate.md # 📝 README template cho đội của bạn
+│   ├── agents/
+│   │   ├── graph.py          # LangGraph create_react_agent + system prompt
+│   │   └── tools/             # db_tools, action_tools (HITL), finance_tools (RAG/simulate),
+│   │                          # scenario_tools (what-if), ui_tools (widget artifacts), web_tools
+│   ├── api/                   # FastAPI routes: routes (chat), transactions, budgets, goals,
+│   │                          # recurring, admin, auth, csv_import, ocr, notifications, usage
+│   ├── models/schemas.py      # Pydantic request/response schemas
+│   ├── services/               # llm, analytics, recurring detection, alerts, health,
+│   │                          # cost tracking, tool_tracking, notifications, email
+│   ├── db/models.py           # SQLAlchemy models
+│   ├── config.py              # Pydantic Settings (env vars)
+│   └── main.py                # App entry point, middleware, lifespan schedulers
+├── alembic/versions/          # DB migrations
+├── frontend/app/user/         # Next.js pages: dashboard, ai-chat, transactions, budget,
+│                               # goals, reports, import-csv, ocr, settings, admin/*
+├── knowledge_base/            # RAG source docs (8 markdown files, personal-finance literacy)
+├── scripts/                   # seed_db.py, ingest_knowledge.py
+├── tests/                     # pytest suite (test_agents/, test_api/, test_services/)
+├── docs/architecture_diagram.md
+├── ARCHITECTURE.md
+├── eval/results/report.md
+└── docker-compose.yml
 ```
 
-## 📚 Technical Guidebook — 10 Chương
+## API Endpoints (chọn lọc — đầy đủ tại `src/api/`, mọi route dưới `/api/v1` trừ `/health`)
 
-| Chương | Nội dung | Thời gian |
-|---------|----------|-----------|
-| 1 | Lời mở đầu — Mục tiêu, cách sử dụng | 15 phút |
-| 2 | Khởi tạo dự án — Clone, setup, git workflow | 4 giờ |
-| 3 | Thiết kế kiến trúc — 3-tier, diagrams, ADR | 6 giờ |
-| 4 | **LangGraph Agent** — State, nodes, edges, tools, RAG | 8 giờ |
-| 5 | FastAPI — Routes, validation, error handling, streaming | 6 giờ |
-| 6 | Giao diện — Next.js + Streamlit quickstart | 6 giờ |
-| 7 | DevOps — Docker, CI/CD, deploy, logging | 6 giờ |
-| 8 | Kiểm thử — Unit test, integration test, RAGAS | 4 giờ |
-| 9 | Demo Day — 10 deliverables, checklist, tips | 2 giờ |
-| 10 | Tài nguyên — Khóa học, docs, BMAD method | tham khảo |
+| Method | Path | Mô tả |
+|--------|------|-------|
+| GET | `/health` | Health check — DB + LLM key thật, không hardcode |
+| POST | `/auth/register`, `/auth/login`, `/auth/logout` | Đăng ký/đăng nhập/đăng xuất thật (bcrypt + JWT cookie) |
+| POST | `/chat` 🔒 | Gửi tin nhắn cho agent — 1 luồng hội thoại/user, LLM thật |
+| GET | `/chat/history` 🔒 | Lịch sử hội thoại |
+| PATCH | `/chat/history/{id}/feedback` 🔒 | Thumbs up/down một câu trả lời |
+| GET/POST | `/transactions`, `/budgets`, `/goals` 🔒 | CRUD dữ liệu tài chính |
+| GET/PATCH | `/proposals/{id}`, `/approve`, `/reject` 🔒 | Duyệt/từ chối đề xuất HITL |
+| GET/PATCH | `/recurring-transactions` 🔒 | Xem/xác nhận/bỏ qua giao dịch định kỳ đã phát hiện |
+| POST | `/transactions/import-csv/preview`, `/confirm` 🔒 | Import sao kê 2 bước (xem trước → xác nhận) |
+| POST | `/transactions/ocr/preview`, `/confirm` 🔒 | OCR hóa đơn 2 bước |
+| GET | `/admin/stats`, `/admin/tool-stats` 🔒admin | Cost, latency percentile, error rate, độ tin cậy theo tool |
+| GET | `/admin/agent-logs`, `/admin/audit-logs` 🔒admin | Log agent + audit trail, có correlation ID |
 
-📖 **Đọc online:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+## Kiến trúc & Data flow
 
-## 📋 10 Deliverables cho Demo Day
+Xem chi tiết tại [`docs/architecture_diagram.md`](docs/architecture_diagram.md) và [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-| # | Deliverable | File vị trí | Template có sẵn |
-|---|-------------|-------------|:---:|
-| 1 | Source Code | `src/` | ✅ |
-| 2 | README.md | `README_boilerplate.md` → copy thành `README.md` | ✅ |
-| 3 | Architecture Diagram | `docs/architecture_diagram.md` | ✅ |
-| 4 | AI Logs | LangSmith (3 env vars) + Auto AI Usage Logging | ✅ |
-| 5 | Live URL | Deploy lên Render/Vercel | ⚡ CI/CD sẵn |
-| 6 | Video Demo | `presentation/` | 📝 |
-| 7 | Pitch Deck | `presentation/` | 📝 |
-| 8 | Development Journal | `JOURNAL.md` | ✅ |
-| 9 | Worklog | `WORKLOG.md` | ✅ |
-| 10 | Evaluation Evidence | `eval/` | 📝 |
+## Deliverables Checklist
 
-## 🛠 Tech Stack
+- [x] Source Code (GitHub)
+- [x] README.md
+- [x] Architecture Diagram (`docs/architecture_diagram.md`, `ARCHITECTURE.md`)
+- [x] AI Logs (auto-collected, `.ai-log/`)
+- [ ] Live URL / Deploy
+- [ ] Video Demo
+- [ ] Pitch Deck (`presentation/`)
+- [x] Weekly Journal (`JOURNAL.md`)
+- [x] Worklog (`WORKLOG.md`)
+- [x] Evaluation Evidence (`eval/results/report.md`)
 
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| AI Agent | LangGraph + LangChain | Latest |
-| Backend | FastAPI + Uvicorn | 0.100+ |
-| LLM | OpenAI GPT-4o-mini | API |
-| Frontend | Next.js / Streamlit | 14+ / 1.30+ |
-| Database | SQLite (dev) / PostgreSQL (prod) | — |
-| DevOps | Docker + GitHub Actions | — |
-| Testing | pytest + pytest-asyncio | 8+ |
+## Team
 
-## 📊 AI Usage Logging
+| Member | Role | Student ID |
+|--------|------|-----------|
+| [Tên] | [Vai trò] | [MSSV] |
+| [Tên] | [Vai trò] | [MSSV] |
+| [Tên] | [Vai trò] | [MSSV] |
 
-Template đã tích hợp sẵn auto-logging hooks cho 6 AI tools:
+## License
 
-| Tool | Cơ chế | Config |
-|------|--------|--------|
-| Claude Code | `.claude/settings.json` hooks | Tự động |
-| Cursor | `.cursor/hooks.json` | Tự động |
-| OpenAI Codex CLI | `.codex/hooks.json` | Tự động |
-| Gemini CLI | `.gemini/settings.json` | Tự động |
-| GitHub Copilot | `.github/hooks/hooks.json` | Tự động |
-| Antigravity IDE | Pre-push scan transcript | Tự động trên `git push` |
-
-Tất cả prompts và tool calls được log vào `.ai-log/session.jsonl` và tự động submit lên grading server mỗi khi `git push`.
-
-**ChatGPT / web tools khác** — log thủ công:
-```bash
-bash scripts/_pyrun.sh scripts/log_manual.py --tool chatgpt --prompt "What you asked"
-```
-
-> ⚠️ Chạy `bash scripts/setup_hooks.sh` một lần sau khi clone để cài pre-push hook.
-
-## 📖 Đọc Technical Guidebook
-
-**Online (khuyến nghị):** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-
-Đăng nhập bằng GitHub (cùng account đã được BTC mời vào org `AI20K-Build-Cohort-2`)
-→ chọn tab **Technical Book** ở sidebar trái → đọc 10 chương + topic sections,
-có table of contents bên phải, hỗ trợ light/dark/cyberpunk theme.
-
-**Offline:** mọi chương đều ở thư mục `docs/guide/` trong template này — mở bằng
-bất kỳ markdown viewer/editor nào (VS Code, Obsidian, GitHub UI, …).
-
-## 🔗 Liên kết
-
-- 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-- 🏫 **AI20K Program:** VinUni AI20K Build Phase
-- 👨‍🏫 **Mentor:** Đặng Hải Lộc
-
-## 📄 License
-
-MIT — Sử dụng tự do cho mục đích giáo dục.
+MIT

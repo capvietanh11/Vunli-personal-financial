@@ -1,12 +1,24 @@
+import math
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, ApprovalStatus, AuditLog, Category, Transaction, User
+from src.db.models import (
+    AgentLog,
+    AgentStatus,
+    AgentToolCall,
+    ApprovalStatus,
+    AuditLog,
+    Category,
+    ChatMessage,
+    ChatRole,
+    Transaction,
+    User,
+)
 from src.models.schemas import (
     AdminAuditLogOut,
     AdminCategoryCreate,
@@ -19,12 +31,26 @@ from src.models.schemas import (
     AgentLogOut,
     DemoDataResult,
     DemoDataStatus,
+    ToolStatOut,
 )
 from src.services.auth import require_admin
 from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_data
-from src.services.llm import llm_api_key_configured, resolved_llm_model_name
+from src.services.health import check_database, check_llm_status
+from src.services.llm import resolved_llm_model_name
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
+
+
+def _percentile(sorted_values: list[int], pct: float) -> int | None:
+    """Linear-interpolation percentile over already-sorted values — same method as
+    numpy's default, computed by hand to avoid adding a dependency for one function."""
+    if not sorted_values:
+        return None
+    k = (len(sorted_values) - 1) * pct
+    lower, upper = math.floor(k), math.ceil(k)
+    if lower == upper:
+        return int(sorted_values[int(k)])
+    return int(sorted_values[lower] * (upper - k) + sorted_values[upper] * (k - lower))
 
 
 # ---- Users ----
@@ -129,18 +155,52 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     recent_logs = (
         await db.scalars(select(AgentLog).where(AgentLog.created_at >= week_start))
     ).all()
-    by_day: dict[str, dict[str, int]] = {}
+    by_day: dict[str, dict[str, float]] = {}
     for i in range(7):
         day_key = (week_start + timedelta(days=i)).date().isoformat()
-        by_day[day_key] = {"calls": 0, "errors": 0}
+        by_day[day_key] = {"calls": 0, "errors": 0, "cost_usd": 0.0}
     for log in recent_logs:
         day_key = log.created_at.date().isoformat()
         if day_key in by_day:
             by_day[day_key]["calls"] += 1
             if log.status == AgentStatus.error:
                 by_day[day_key]["errors"] += 1
+            if log.cost_usd:
+                by_day[day_key]["cost_usd"] += log.cost_usd
 
-    key_configured = llm_api_key_configured()
+    # Latency percentiles — computed from actual latency_ms values, not estimated.
+    all_latencies = sorted(
+        (await db.scalars(select(AgentLog.latency_ms).where(AgentLog.latency_ms.is_not(None)))).all()
+    )
+
+    # Cost — only summed from logs whose model had a known price (compute_cost_usd
+    # already returns None, never a guess, for unpriced models).
+    cost_today = await db.scalar(
+        select(func.sum(AgentLog.cost_usd)).where(AgentLog.created_at >= today_start, AgentLog.cost_usd.is_not(None))
+    )
+    cost_total = await db.scalar(select(func.sum(AgentLog.cost_usd)).where(AgentLog.cost_usd.is_not(None)))
+    any_cost_known_today = await db.scalar(
+        select(func.count(AgentLog.id)).where(AgentLog.created_at >= today_start, AgentLog.cost_usd.is_not(None))
+    )
+    any_cost_known_total = await db.scalar(select(func.count(AgentLog.id)).where(AgentLog.cost_usd.is_not(None)))
+
+    # Feedback — only AI messages carry a rating; rate is out of all AI messages sent,
+    # most of which will be unrated since giving feedback is optional.
+    total_ai_messages = await db.scalar(select(func.count(ChatMessage.id)).where(ChatMessage.role == ChatRole.ai)) or 0
+    feedback_up = (
+        await db.scalar(
+            select(func.count(ChatMessage.id)).where(ChatMessage.role == ChatRole.ai, ChatMessage.feedback == "up")
+        )
+        or 0
+    )
+    feedback_down = (
+        await db.scalar(
+            select(func.count(ChatMessage.id)).where(ChatMessage.role == ChatRole.ai, ChatMessage.feedback == "down")
+        )
+        or 0
+    )
+
+    database_online = await check_database(db)
 
     return AdminStatsOut(
         total_users=total_users,
@@ -149,13 +209,51 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
         agent_calls_today=calls_today,
         tool_success_rate=round((success_calls / total_agent_calls) * 100, 1) if total_agent_calls else 0.0,
         avg_latency_ms=round(avg_latency, 0) if avg_latency is not None else None,
+        latency_p50_ms=_percentile(all_latencies, 0.50),
+        latency_p95_ms=_percentile(all_latencies, 0.95),
+        latency_p99_ms=_percentile(all_latencies, 0.99),
         error_rate=round((error_calls / total_agent_calls) * 100, 1) if total_agent_calls else 0.0,
-        calls_by_day=[AgentCallsByDay(day=k, calls=v["calls"], errors=v["errors"]) for k, v in by_day.items()],
-        api_status="online",
-        ai_model_status="online" if key_configured else "missing_api_key",
+        calls_by_day=[
+            AgentCallsByDay(day=k, calls=int(v["calls"]), errors=int(v["errors"]), cost_usd=round(v["cost_usd"], 4))
+            for k, v in by_day.items()
+        ],
+        api_status="online" if database_online else "degraded",
+        ai_model_status=check_llm_status(),
         ai_model_name=resolved_llm_model_name(),
-        database_status="online",
+        database_status="online" if database_online else "offline",
+        cost_today_usd=round(cost_today, 4) if any_cost_known_today else None,
+        cost_total_usd=round(cost_total, 4) if any_cost_known_total else None,
+        feedback_up=feedback_up,
+        feedback_down=feedback_down,
+        feedback_rate=round(((feedback_up + feedback_down) / total_ai_messages) * 100, 1) if total_ai_messages else 0.0,
     )
+
+
+@router.get("/tool-stats", response_model=list[ToolStatOut])
+async def get_tool_stats(db: AsyncSession = Depends(get_db)):
+    """Per-tool reliability — real latency/success from AgentToolCall rows (captured via
+    a LangChain callback on every chat turn), not inferred from AgentLog's flat text."""
+    stmt = (
+        select(
+            AgentToolCall.tool_name,
+            func.count(AgentToolCall.id).label("call_count"),
+            func.sum(cast(AgentToolCall.success, Integer)).label("success_count"),
+            func.avg(AgentToolCall.duration_ms).label("avg_duration_ms"),
+        )
+        .group_by(AgentToolCall.tool_name)
+        .order_by(func.count(AgentToolCall.id).desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        ToolStatOut(
+            tool_name=name,
+            call_count=call_count,
+            success_count=success_count or 0,
+            success_rate=round(((success_count or 0) / call_count) * 100, 1) if call_count else 0.0,
+            avg_duration_ms=round(avg_duration_ms, 1) if avg_duration_ms is not None else 0.0,
+        )
+        for name, call_count, success_count, avg_duration_ms in rows
+    ]
 
 
 # ---- Logs ----

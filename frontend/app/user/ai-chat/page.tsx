@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, Check, Mic, Paperclip, Target } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type CsvImportConfirmRow, type CsvImportPreview,
   type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal, type UserInputRequest,
   type WebCitation, approveProposal, clearChatHistory, confirmCsvImport, confirmOcrScan, getProposal,
   listCategories, listChatHistory, previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage,
+  setMessageFeedback,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -32,6 +33,8 @@ interface Message {
   id: number;
   role: 'user' | 'ai';
   text: string;
+  messageId?: number;
+  feedback?: 'up' | 'down';
   proposalId?: number;
   userInputRequest?: UserInputRequest;
   chartData?: ChartData;
@@ -45,6 +48,76 @@ interface Message {
 }
 
 const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
+
+const faviconUrl = (url: string) => {
+  try {
+    return `https://www.google.com/s2/favicons?sz=32&domain=${new URL(url).hostname}`;
+  } catch {
+    return null;
+  }
+};
+
+const citationKey = (c: WebCitation) => `${c.title}-${c.url}`;
+
+const TIER_LABEL: Record<WebCitation['source_tier'], string> = {
+  official: 'Chính thức', academic: 'Học thuật', nonprofit: 'Phi lợi nhuận',
+  standard: 'Web', internal: 'Tài liệu nội bộ',
+};
+
+function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitation[]; collapsed: boolean; onToggle: () => void }) {
+  if (collapsed) {
+    return (
+      <button onClick={onToggle} title="Mở bảng nguồn tham khảo"
+        className="w-11 flex-shrink-0 border-l border-slate-100 bg-white flex flex-col items-center pt-4 gap-1.5 hover:bg-slate-50 transition-fast">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+        <span className="text-[10px] font-bold text-slate-400">{citations.length}</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="w-72 flex-shrink-0 border-l border-slate-100 bg-white flex flex-col">
+      <div className="p-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
+        <span className="text-sm font-semibold text-slate-900">Nguồn tham khảo</span>
+        <button onClick={onToggle} title="Thu gọn" className="text-slate-400 hover:text-slate-600 transition-fast">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+        {citations.map(c => {
+          const favicon = c.url ? faviconUrl(c.url) : null;
+          const content = (
+            <>
+              <div className="w-6 h-6 rounded-md bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                {favicon ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={favicon} alt="" className="w-4 h-4" />
+                ) : (
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12.5px] font-medium text-slate-900 truncate">{c.title}</p>
+                <p className="text-[11px] text-slate-400 truncate">{TIER_LABEL[c.source_tier]}{c.url ? ` · ${new URL(c.url).hostname.replace('www.', '')}` : ''}</p>
+              </div>
+            </>
+          );
+          const rowClass = "flex items-center gap-2.5 p-2 rounded-xl transition-fast";
+          return c.url ? (
+            <a key={citationKey(c)} href={c.url} target="_blank" rel="noreferrer" title={c.cited_text ?? c.title}
+              className={`${rowClass} hover:bg-slate-50`}>
+              {content}
+            </a>
+          ) : (
+            <div key={citationKey(c)} title={c.cited_text ?? c.title} className={rowClass}>
+              {content}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function MiniChart({ chart }: { chart: ChartData }) {
   if (chart.chart_type === 'pie') {
@@ -300,6 +373,7 @@ function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
   const [stage, setStage] = useState<'review' | 'saving' | 'done'>('review');
   const [error, setError] = useState('');
   const [imported, setImported] = useState(0);
+  const [recurringDetected, setRecurringDetected] = useState(0);
   const validRows = preview.rows.filter(r => r.valid);
 
   const handleConfirm = async () => {
@@ -312,6 +386,7 @@ function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
       }));
       const result = await confirmCsvImport(rows);
       setImported(result.imported);
+      setRecurringDetected(result.recurring_detected);
       setStage('done');
     } catch {
       setError('Không thể import file. Vui lòng thử lại.');
@@ -321,9 +396,16 @@ function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
 
   if (stage === 'done') {
     return (
-      <div className="mt-2 flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 w-full max-w-[360px]">
-        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-        <p className="text-sm text-emerald-700 font-medium">Đã import {imported} giao dịch thành công.</p>
+      <div className="mt-2 flex flex-col gap-1.5 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 w-full max-w-[360px]">
+        <div className="flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+          <p className="text-sm text-emerald-700 font-medium">Đã import {imported} giao dịch thành công.</p>
+        </div>
+        {recurringDetected > 0 && (
+          <p className="text-xs text-emerald-700 pl-6">
+            Phát hiện {recurringDetected} giao dịch định kỳ mới — xem và xác nhận ở thẻ &quot;Giao dịch định kỳ&quot; trên Tổng quan.
+          </p>
+        )}
       </div>
     );
   }
@@ -655,6 +737,8 @@ export default function AiChat() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [allCitations, setAllCitations] = useState<WebCitation[]>([]);
+  const [sourcesCollapsed, setSourcesCollapsed] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -708,7 +792,10 @@ export default function AiChat() {
     listChatHistory()
       .then(rows => {
         if (rows.length > 0) {
-          setMessages(rows.map(r => ({ id: r.id, role: r.role, text: r.content, proposalId: r.proposal_id ?? undefined })));
+          setMessages(rows.map(r => ({
+            id: r.id, role: r.role, text: r.content, proposalId: r.proposal_id ?? undefined,
+            messageId: r.id, feedback: r.feedback ?? undefined,
+          })));
         }
       })
       .catch(() => {})
@@ -729,6 +816,18 @@ export default function AiChat() {
     setMessages([WELCOME_MESSAGE]);
   };
 
+  const handleFeedback = async (msg: Message, value: 'up' | 'down') => {
+    if (msg.messageId === undefined) return;
+    const previous = msg.feedback;
+    const next = previous === value ? undefined : value;
+    setMessages(m => m.map(x => x.id === msg.id ? { ...x, feedback: next } : x));
+    try {
+      await setMessageFeedback(msg.messageId, next ?? null);
+    } catch {
+      setMessages(m => m.map(x => x.id === msg.id ? { ...x, feedback: previous } : x));
+    }
+  };
+
   const sendMessage = async (text: string) => {
     if (!text.trim() || loading) return;
     const userMsg: Message = { id: Date.now(), role: 'user', text };
@@ -736,11 +835,12 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { response, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, suggested_replies, citations } = await sendChatMessage(text);
+      const { response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, suggested_replies, citations } = await sendChatMessage(text);
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
         text: response,
+        messageId: message_id ?? undefined,
         proposalId: proposal_ids.length > 0 ? proposal_ids[0] : undefined,
         userInputRequest: user_input_request ?? undefined,
         chartData: chart_data ?? undefined,
@@ -751,6 +851,13 @@ export default function AiChat() {
         citations: citations.length > 0 ? citations : undefined,
       };
       setMessages(m => [...m, aiMsg]);
+      if (citations.length > 0) {
+        setAllCitations(prev => {
+          const seen = new Set(prev.map(citationKey));
+          const fresh = citations.filter(c => !seen.has(citationKey(c)));
+          return [...fresh, ...prev];
+        });
+      }
     } catch {
       const errMsg: Message = {
         id: Date.now() + 1,
@@ -807,7 +914,8 @@ export default function AiChat() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-50">
+    <div className="flex h-full bg-slate-50">
+    <div className="flex flex-col flex-1 min-w-0">
       <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
         <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-5 h-5 text-emerald-600" /></div>
         <div className="flex-1">
@@ -845,6 +953,18 @@ export default function AiChat() {
                   Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
                 </p>
               )}
+              {msg.role === 'ai' && msg.messageId !== undefined && (
+                <div className="flex items-center gap-1 mt-1 px-1">
+                  <button onClick={() => handleFeedback(msg, 'up')} aria-label="Câu trả lời hữu ích"
+                    className={`p-1 rounded-md transition-fast ${msg.feedback === 'up' ? 'text-emerald-600 bg-emerald-50' : 'text-slate-300 hover:text-emerald-600 hover:bg-emerald-50'}`}>
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button onClick={() => handleFeedback(msg, 'down')} aria-label="Câu trả lời chưa hữu ích"
+                    className={`p-1 rounded-md transition-fast ${msg.feedback === 'down' ? 'text-red-500 bg-red-50' : 'text-slate-300 hover:text-red-500 hover:bg-red-50'}`}>
+                    <ThumbsDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {msg.proposalId !== undefined && (
                 <button onClick={() => setActiveProposalId(msg.proposalId!)}
                   className="mt-2 flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast">
@@ -862,27 +982,11 @@ export default function AiChat() {
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
               {msg.citations && msg.citations.length > 0 && (
-                <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 max-w-xl">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 mb-2">Nguồn đã trích dẫn</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {msg.citations.map(citation => {
-                      const label = `${citation.source_tier === 'official' ? 'Chính thức: ' : citation.source_tier === 'internal' ? 'Tài liệu nội bộ: ' : ''}${citation.title}`;
-                      const pillClass = "max-w-full truncate rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-emerald-700 transition-fast";
-                      return citation.url ? (
-                        <a key={`${citation.title}-${citation.url}`} href={citation.url} target="_blank" rel="noreferrer"
-                          title={citation.cited_text ?? citation.title}
-                          className={`${pillClass} hover:bg-emerald-100`}>
-                          {label}
-                        </a>
-                      ) : (
-                        <span key={`${citation.title}-${citation.url}`} title={citation.cited_text ?? citation.title}
-                          className={`${pillClass} cursor-default`}>
-                          {label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
+                <button onClick={() => setSourcesCollapsed(false)}
+                  className="mt-2 flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 transition-fast">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+                  {msg.citations.length} nguồn tham khảo
+                </button>
               )}
             </div>
             {msg.role === 'user' && (
@@ -943,6 +1047,10 @@ export default function AiChat() {
 
       {activeProposalId !== null && <HITLModal proposalId={activeProposalId} onClose={() => setActiveProposalId(null)} />}
       {ConfirmDialog}
+    </div>
+    {allCitations.length > 0 && (
+      <SourcesPanel citations={allCitations} collapsed={sourcesCollapsed} onToggle={() => setSourcesCollapsed(v => !v)} />
+    )}
     </div>
   );
 }

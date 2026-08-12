@@ -2,17 +2,19 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bot, CheckCircle2, CreditCard, Users, XCircle, Zap, type LucideIcon } from 'lucide-react';
-import { type AdminStats, type AgentLog, adminGetStats, adminListAgentLogs } from '@/lib/api';
+import { Bot, CheckCircle2, CreditCard, DollarSign, ThumbsUp, Users, XCircle, Zap, type LucideIcon } from 'lucide-react';
+import { type AdminStats, type AgentLog, type ToolStat, adminGetStats, adminGetToolStats, adminListAgentLogs } from '@/lib/api';
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const formatWeekday = (iso: string) => WEEKDAY_VI[new Date(`${iso}T00:00:00`).getDay()];
 const formatLatency = (ms: number | null) => ms === null ? '—' : ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+const formatCostUsd = (usd: number | null) => usd === null ? '—' : usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
 
 export default function AdminDashboard() {
   const router = useRouter();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [recentLogs, setRecentLogs] = useState<AgentLog[]>([]);
+  const [toolStats, setToolStats] = useState<ToolStat[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -21,9 +23,10 @@ export default function AdminDashboard() {
       setLoading(true);
       setError('');
       try {
-        const [s, logs] = await Promise.all([adminGetStats(), adminListAgentLogs()]);
+        const [s, logs, tools] = await Promise.all([adminGetStats(), adminListAgentLogs(), adminGetToolStats()]);
         setStats(s);
         setRecentLogs(logs.slice(0, 4));
+        setToolStats(tools);
       } catch {
         setError('Không thể tải dữ liệu hệ thống. Vui lòng kiểm tra kết nối tới máy chủ.');
       } finally {
@@ -43,8 +46,10 @@ export default function AdminDashboard() {
     { label: 'Tổng giao dịch', value: stats.total_transactions.toLocaleString('vi-VN'), icon: CreditCard, color: 'text-emerald-600' },
     { label: 'Lần gọi Agent', value: stats.total_agent_calls.toLocaleString('vi-VN'), icon: Bot, color: 'text-violet-600', delta: `+${stats.agent_calls_today} hôm nay` },
     { label: 'Tool success rate', value: `${stats.tool_success_rate}%`, icon: CheckCircle2, color: 'text-emerald-600' },
-    { label: 'Latency trung bình', value: formatLatency(stats.avg_latency_ms), icon: Zap, color: 'text-amber-500' },
+    { label: 'Latency trung bình', value: formatLatency(stats.avg_latency_ms), icon: Zap, color: 'text-amber-500', delta: `P95: ${formatLatency(stats.latency_p95_ms)} · P99: ${formatLatency(stats.latency_p99_ms)}` },
     { label: 'Error rate', value: `${stats.error_rate}%`, icon: XCircle, color: stats.error_rate > 10 ? 'text-red-600' : 'text-slate-500' },
+    { label: 'Chi phí AI hôm nay', value: formatCostUsd(stats.cost_today_usd), icon: DollarSign, color: 'text-sky-600', delta: `Tổng: ${formatCostUsd(stats.cost_total_usd)}` },
+    { label: 'Tỉ lệ phản hồi được đánh giá', value: `${stats.feedback_rate}%`, icon: ThumbsUp, color: 'text-rose-500', delta: `👍 ${stats.feedback_up} · 👎 ${stats.feedback_down}` },
   ];
 
   return (
@@ -84,7 +89,7 @@ export default function AdminDashboard() {
               return (
                 <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
                   <span className="text-[10px] font-mono text-slate-400">{d.calls}</span>
-                  <div className="w-full flex flex-col justify-end rounded-t-md overflow-hidden" style={{ height: `${h}%` }} title={`${d.day}: ${d.calls} lần gọi, ${d.errors} lỗi`}>
+                  <div className="w-full flex flex-col justify-end rounded-t-md overflow-hidden" style={{ height: `${h}%` }} title={`${d.day}: ${d.calls} lần gọi, ${d.errors} lỗi, ${formatCostUsd(d.cost_usd)}`}>
                     <div className="w-full bg-emerald-500 flex-1" />
                     {d.errors > 0 && <div className="w-full bg-red-500" style={{ height: `${(d.errors / d.calls) * 100}%` }} />}
                   </div>
@@ -124,18 +129,58 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      {/* Tool reliability */}
+      <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <h3 className="text-slate-900 mb-4 font-semibold text-base">Độ tin cậy theo Tool</h3>
+        {toolStats.length === 0 ? (
+          <p className="text-sm text-slate-400">Chưa có lượt gọi tool nào được ghi nhận.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-slate-400 uppercase tracking-wide">
+                  <th className="font-medium pb-2">Tool</th>
+                  <th className="font-medium pb-2 text-right">Số lần gọi</th>
+                  <th className="font-medium pb-2 text-right">Tỉ lệ thành công</th>
+                  <th className="font-medium pb-2 text-right">Latency TB</th>
+                </tr>
+              </thead>
+              <tbody>
+                {toolStats.map(t => (
+                  <tr key={t.tool_name} className="border-t border-slate-100">
+                    <td className="py-2 font-mono text-xs text-slate-800">{t.tool_name}</td>
+                    <td className="py-2 text-right font-mono text-slate-600">{t.call_count}</td>
+                    <td className={`py-2 text-right font-mono font-semibold ${t.success_rate < 90 ? 'text-red-600' : 'text-emerald-600'}`}>{t.success_rate}%</td>
+                    <td className="py-2 text-right font-mono text-slate-600">{formatLatency(Math.round(t.avg_duration_ms))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* System health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {[
-          { label: 'API Status', status: stats.api_status, desc: 'Tất cả endpoint hoạt động bình thường' },
-          { label: 'AI Model', status: stats.ai_model_status, desc: stats.ai_model_status === 'online' ? `${stats.ai_model_name} sẵn sàng` : 'Chưa cấu hình API key' },
-          { label: 'Database', status: stats.database_status, desc: 'Kết nối SQLite/PostgreSQL bình thường' },
+          {
+            label: 'API Status', status: stats.api_status,
+            desc: stats.api_status === 'online' ? 'Tất cả endpoint hoạt động bình thường' : 'Một dependency (DB/AI) đang gặp sự cố',
+          },
+          {
+            label: 'AI Model', status: stats.ai_model_status,
+            desc: stats.ai_model_status === 'online' ? `${stats.ai_model_name} sẵn sàng` : 'Chưa cấu hình API key',
+          },
+          {
+            label: 'Database', status: stats.database_status,
+            desc: stats.database_status === 'online' ? 'Kết nối SQLite/PostgreSQL bình thường' : 'Không kết nối được cơ sở dữ liệu — kiểm tra ngay',
+          },
         ].map(s => (
           <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4 flex items-start gap-3">
             <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 animate-pulse ${s.status === 'online' ? 'bg-emerald-500' : 'bg-red-500'}`} />
             <div>
               <p className="text-sm font-semibold text-slate-900">{s.label}</p>
-              <p className={`text-xs font-mono uppercase tracking-wide ${s.status === 'online' ? 'text-emerald-600' : 'text-red-600'}`}>{s.status === 'online' ? 'online' : 'offline'}</p>
+              <p className={`text-xs font-mono uppercase tracking-wide ${s.status === 'online' ? 'text-emerald-600' : 'text-red-600'}`}>{s.status}</p>
               <p className="text-xs text-slate-400 mt-0.5">{s.desc}</p>
             </div>
           </div>

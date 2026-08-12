@@ -195,6 +195,26 @@ async def test_confirm_creates_transactions_with_correct_sign(client_with_db):
 
 
 @pytest.mark.asyncio
+async def test_confirm_reports_recurring_detected_count(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/import-csv/confirm",
+        json={"rows": [
+            {"tx_date": "2026-01-05", "description": "Netflix subscription", "type": "chi", "amount": 260000, "category_id": 1},
+            {"tx_date": "2026-02-04", "description": "Netflix subscription", "type": "chi", "amount": 260000, "category_id": 1},
+            {"tx_date": "2026-03-06", "description": "Netflix subscription", "type": "chi", "amount": 260000, "category_id": 1},
+        ]},
+    )
+    assert r.status_code == 201
+    assert r.json()["recurring_detected"] == 1
+
+    r = await client.get("/api/v1/recurring-transactions")
+    assert len(r.json()) == 1
+    assert r.json()[0]["status"] == "pending_confirmation"
+    assert r.json()[0]["frequency"] == "monthly"
+
+
+@pytest.mark.asyncio
 async def test_preview_skips_ai_categorization_by_default(client_with_db, monkeypatch):
     client, _ = client_with_db
     from src.api import csv_import as csv_import_module

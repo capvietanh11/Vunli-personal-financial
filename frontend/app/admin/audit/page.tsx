@@ -118,17 +118,18 @@ export default function AuditLog() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50">
-                  {['Thời gian', 'Loại yêu cầu', 'Model', 'Tool', 'Latency', 'Tokens', 'Trạng thái', 'Lỗi'].map(h => (
+                  {['Thời gian', 'Request ID', 'Loại yêu cầu', 'Model', 'Tool', 'Latency', 'Tokens', 'Chi phí', 'Trạng thái', 'Lỗi'].map(h => (
                     <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-slate-400 whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {agentLogs.length === 0 ? (
-                  <tr><td colSpan={8} className="py-10 text-center text-slate-400 text-sm">Chưa có agent log nào.</td></tr>
+                  <tr><td colSpan={10} className="py-10 text-center text-slate-400 text-sm">Chưa có agent log nào.</td></tr>
                 ) : agentLogs.map(log => (
                   <tr key={log.id} className={`border-b border-slate-100 hover:bg-slate-50 transition-fast ${log.status === 'error' ? 'bg-red-50/50' : ''}`}>
                     <td className="py-3 px-4 text-xs text-slate-400 font-mono whitespace-nowrap">{formatTime(log.created_at)}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-slate-400 whitespace-nowrap" title={log.request_id ?? ''}>{log.request_id ? log.request_id.slice(0, 8) : '—'}</td>
                     <td className="py-3 px-4 text-sm font-medium text-slate-900 whitespace-nowrap">{log.request_type}</td>
                     <td className="py-3 px-4">
                       <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-mono uppercase tracking-wide">{log.model}</span>
@@ -136,6 +137,7 @@ export default function AuditLog() {
                     <td className="py-3 px-4 text-xs font-mono text-slate-500 max-w-[220px] truncate" title={log.tool_calls ?? ''}>{log.tool_calls ?? '—'}</td>
                     <td className="py-3 px-4 text-xs font-mono text-slate-500">{formatLatency(log.latency_ms)}</td>
                     <td className="py-3 px-4 text-xs font-mono text-slate-500">{(log.tokens ?? 0).toLocaleString('vi-VN')}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-slate-500">{log.cost_usd === null ? '—' : log.cost_usd < 0.01 ? `$${log.cost_usd.toFixed(4)}` : `$${log.cost_usd.toFixed(2)}`}</td>
                     <td className="py-3 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide inline-flex items-center gap-1 ${log.status === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>
                         {log.status === 'success' ? <><Check className="w-3 h-3" />OK</> : <><X className="w-3 h-3" />Lỗi</>}

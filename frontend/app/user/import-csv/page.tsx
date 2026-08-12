@@ -44,6 +44,7 @@ export default function ImportCSV() {
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [importedCount, setImportedCount] = useState(0);
+  const [recurringDetected, setRecurringDetected] = useState(0);
 
   const categoriesById: Record<number, Category> = Object.fromEntries(categories.map(c => [c.id, c]));
 
@@ -111,6 +112,7 @@ export default function ImportCSV() {
       }));
       const result = await confirmCsvImport(rows);
       setImportedCount(result.imported);
+      setRecurringDetected(result.recurring_detected);
       setStage('done');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể import giao dịch.');
@@ -378,11 +380,16 @@ export default function ImportCSV() {
           <h3 className="font-semibold text-2xl text-slate-900 mb-2">Import thành công!</h3>
           <p className="text-slate-500 mb-1">Đã thêm <strong className="text-emerald-600">{importedCount} giao dịch</strong> vào tài khoản.</p>
           {preview && preview.invalid_count > 0 && <p className="text-xs text-slate-400 mb-6">{preview.invalid_count} dòng không hợp lệ đã bị bỏ qua.</p>}
+          {recurringDetected > 0 && (
+            <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-2.5 mb-6">
+              Phát hiện <strong>{recurringDetected} giao dịch định kỳ</strong> mới — xác nhận ở thẻ &quot;Giao dịch định kỳ&quot; trên trang Tổng quan.
+            </p>
+          )}
           <div className="flex gap-3 justify-center">
             <button onClick={reset} className="px-5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Import thêm</button>
-            <button onClick={() => router.push('/user/transactions')}
+            <button onClick={() => router.push(recurringDetected > 0 ? '/user/dashboard' : '/user/transactions')}
               className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">
-              Xem giao dịch
+              {recurringDetected > 0 ? 'Xem Tổng quan' : 'Xem giao dịch'}
             </button>
           </div>
         </div>

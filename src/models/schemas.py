@@ -11,6 +11,8 @@ from src.db.models import (
     ChatRole,
     NotificationSeverity,
     NotificationType,
+    RecurringFrequency,
+    RecurringStatus,
     Role,
     TxSource,
     TxStatus,
@@ -121,6 +123,9 @@ class ChatResponse(BaseModel):
     )
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
+    message_id: int | None = Field(
+        default=None, description="id của ChatMessage AI vừa tạo, dùng để gửi feedback (thumbs up/down)"
+    )
     proposal_ids: list[int] = Field(
         default_factory=list, description="Các đề xuất HITL (audit_logs, approval=pending) được tạo trong lượt này"
     )
@@ -156,7 +161,14 @@ class ChatMessageOut(BaseModel):
     role: ChatRole
     content: str
     proposal_id: int | None
+    feedback: Literal["up", "down"] | None = None
     created_at: datetime
+
+
+class ChatMessageFeedbackRequest(BaseModel):
+    feedback: Literal["up", "down"] | None = Field(
+        default=None, description="null xoá đánh giá đã có"
+    )
 
 
 class CategoryOut(BaseModel):
@@ -416,14 +428,26 @@ class AgentLogOut(BaseModel):
 
     id: int
     user_id: int | None
+    request_id: str | None = None
     request_type: str
     model: str
     tool_calls: str | None
     tokens: int | None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    cost_usd: float | None = None
     latency_ms: int | None
     status: AgentStatus
     error_message: str | None
     created_at: datetime
+
+
+class ToolStatOut(BaseModel):
+    tool_name: str
+    call_count: int
+    success_count: int
+    success_rate: float = Field(..., description="% cuộc gọi thành công, 0-100")
+    avg_duration_ms: float
 
 
 class AdminAuditLogOut(BaseModel):
@@ -443,6 +467,7 @@ class AgentCallsByDay(BaseModel):
     day: str
     calls: int
     errors: int
+    cost_usd: float = 0.0
 
 
 class AdminStatsOut(BaseModel):
@@ -452,12 +477,20 @@ class AdminStatsOut(BaseModel):
     agent_calls_today: int
     tool_success_rate: float
     avg_latency_ms: float | None
+    latency_p50_ms: int | None = Field(default=None, description="Latency trung vị")
+    latency_p95_ms: int | None = None
+    latency_p99_ms: int | None = None
     error_rate: float
     calls_by_day: list[AgentCallsByDay]
     api_status: str
     ai_model_status: str
     ai_model_name: str
     database_status: str
+    cost_today_usd: float | None = Field(default=None, description="None nếu model hiện tại chưa có giá trong bảng giá")
+    cost_total_usd: float | None = None
+    feedback_up: int = 0
+    feedback_down: int = 0
+    feedback_rate: float = Field(default=0.0, description="% tin nhắn AI được đánh giá (up hoặc down), 0-100")
 
 
 class DemoDataStatus(BaseModel):
@@ -534,6 +567,28 @@ class CsvImportConfirmRequest(BaseModel):
 
 class CsvImportResult(BaseModel):
     imported: int
+    recurring_detected: int = Field(
+        default=0, description="Số mẫu giao dịch định kỳ mới phát hiện sau lần import này, chờ người dùng xác nhận"
+    )
+
+
+# ---- Recurring transactions ----
+
+
+class RecurringTransactionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    description: str
+    category_id: int | None
+    type: TxType
+    amount: int
+    frequency: RecurringFrequency
+    occurrence_count: int
+    last_transaction_date: date
+    next_expected_date: date
+    status: RecurringStatus
+    created_at: datetime
 
 
 # ---- OCR receipt scan ----
