@@ -1,6 +1,6 @@
-"""Gemini-grounded web research with a small, expiring vector cache.
+"""OpenAI-grounded web research with a small, expiring vector cache.
 
-The service caches Gemini's grounded research note and citation metadata rather
+The service caches the model's grounded research note and citation metadata rather
 than crawling arbitrary pages. This avoids treating untrusted page instructions
 as executable input while making repeated finance questions faster and cheaper.
 """
@@ -111,26 +111,26 @@ def _dedupe_citations(citations: list[WebCitation]) -> list[WebCitation]:
     return deduped
 
 
-def _extract_grounded_response(interaction: Any) -> tuple[str, list[WebCitation], list[str]]:
-    """Read Google Search citations from SDK objects or test dictionaries."""
+def _extract_grounded_response(response: Any) -> tuple[str, list[WebCitation], list[str]]:
+    """Read OpenAI Responses API web-search citations from SDK objects or test dictionaries."""
     answer_parts: list[str] = []
     citations: list[WebCitation] = []
     search_queries: list[str] = []
 
-    for step in _value(interaction, "steps", []) or []:
-        step_type = _value(step, "type")
-        if step_type == "google_search_call":
-            arguments = _value(step, "arguments", {}) or {}
-            for query in _value(arguments, "queries", []) or []:
-                if isinstance(query, str) and query.strip():
-                    search_queries.append(query.strip())
+    for item in _value(response, "output", []) or []:
+        item_type = _value(item, "type")
+        if item_type == "web_search_call":
+            action = _value(item, "action", {}) or {}
+            query = _value(action, "query")
+            if isinstance(query, str) and query.strip():
+                search_queries.append(query.strip())
             continue
 
-        if step_type != "model_output":
+        if item_type != "message":
             continue
 
-        for block in _value(step, "content", []) or []:
-            if _value(block, "type") != "text":
+        for block in _value(item, "content", []) or []:
+            if _value(block, "type") != "output_text":
                 continue
             text = _value(block, "text", "") or ""
             if not isinstance(text, str) or not text.strip():
@@ -158,7 +158,7 @@ def _extract_grounded_response(interaction: Any) -> tuple[str, list[WebCitation]
 
     answer = "\n\n".join(answer_parts).strip()
     if not answer:
-        fallback = _value(interaction, "output_text", "") or ""
+        fallback = _value(response, "output_text", "") or ""
         answer = fallback.strip() if isinstance(fallback, str) else ""
     return answer, _dedupe_citations(citations), list(dict.fromkeys(search_queries))
 
@@ -279,7 +279,7 @@ say so clearly. Every factual claim must be grounded in search sources."""
 
 
 async def research_finance_web(query: str, force_live: bool = False) -> WebResearchResult:
-    """Research a finance topic with Gemini Google Search, optionally using a fresh cache."""
+    """Research a finance topic with OpenAI's web search tool, optionally using a fresh cache."""
     settings = get_settings()
     clean_query = query.strip()
     if not clean_query:
@@ -288,8 +288,8 @@ async def research_finance_web(query: str, force_live: bool = False) -> WebResea
         return WebResearchResult("", [], "none", [], "Cau hoi qua dai de tra cuu an toan.")
     if not settings.web_search_enabled:
         return WebResearchResult("", [], "disabled", [], "Web research dang duoc tat.")
-    if not settings.google_api_key:
-        return WebResearchResult("", [], "disabled", [], "GOOGLE_API_KEY chua duoc cau hinh.")
+    if not settings.openai_api_key:
+        return WebResearchResult("", [], "disabled", [], "OPENAI_API_KEY chua duoc cau hinh.")
 
     if not force_live:
         cached = await _find_fresh_cache(clean_query)
@@ -297,20 +297,19 @@ async def research_finance_web(query: str, force_live: bool = False) -> WebResea
             return cached
 
     try:
-        from google import genai
+        from openai import AsyncOpenAI
 
-        client = genai.Client(api_key=settings.google_api_key)
-        interaction = await asyncio.to_thread(
-            client.interactions.create,
+        client = AsyncOpenAI(api_key=settings.openai_api_key)
+        response = await client.responses.create(
             model=settings.web_research_model or settings.model_name,
             input=_research_prompt(clean_query),
-            tools=[{"type": "google_search"}],
+            tools=[{"type": "web_search_preview"}],
         )
     except Exception:
-        logger.warning("Gemini Google Search failed", exc_info=True)
-        return WebResearchResult("", [], "miss", [], "Khong the ket noi dich vu Google Search luc nay.")
+        logger.warning("OpenAI web search failed", exc_info=True)
+        return WebResearchResult("", [], "miss", [], "Khong the ket noi dich vu tim kiem web luc nay.")
 
-    answer, citations, search_queries = _extract_grounded_response(interaction)
+    answer, citations, search_queries = _extract_grounded_response(response)
     if not answer or not citations:
         return WebResearchResult(
             "",

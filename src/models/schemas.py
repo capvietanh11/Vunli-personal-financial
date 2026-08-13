@@ -117,7 +117,7 @@ class WebCitation(BaseModel):
 class ChatResponse(BaseModel):
     citations: list[WebCitation] = Field(
         default_factory=list,
-        description="Web citations returned by Gemini Google Search grounding for this chat turn",
+        description="Web citations returned by OpenAI web search grounding for this chat turn",
     )
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
