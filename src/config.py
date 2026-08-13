@@ -21,13 +21,13 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     # LLM
-    llm_provider: Literal["google", "openai", "openai_compatible"] = "google"
+    llm_provider: Literal["google", "openai", "openai_compatible"] = "openai"
     openai_api_key: str = ""
     openai_compatible_base_url: str = ""
     openai_compatible_api_key: str = ""
     openai_compatible_model: str = ""
     google_api_key: str = ""
-    model_name: str = "gemini-3.1-flash-lite"
+    model_name: str = "gpt-4o-mini"
     llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
 
     # Embeddings can use a different provider from the chat model. This lets the
@@ -37,10 +37,11 @@ class Settings(BaseSettings):
     openai_compatible_embedding_model: str = ""
     embedding_dimensions: int | None = Field(default=None, ge=1)
 
-    # Web-grounded research. Gemini Search is intentionally separate from the
-    # normal chat model so it can be disabled or pointed at another supported model.
+    # Web-grounded research via OpenAI's web_search_preview tool, intentionally
+    # separate from the normal chat model so it can be disabled or pointed at
+    # another OpenAI model that supports web search.
     web_search_enabled: bool = True
-    web_research_model: str = ""
+    web_research_model: str = "gpt-4o-mini"
     web_cache_ttl_hours: int = Field(default=24, ge=1, le=720)
     web_cache_relevance_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
 

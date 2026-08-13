@@ -2,14 +2,14 @@ from src.services.web_research import _extract_grounded_response
 
 
 def test_extract_grounded_response_returns_citations_and_queries():
-    interaction = {
-        "steps": [
-            {"type": "google_search_call", "arguments": {"queries": ["quy du phong khan cap viet nam"]}},
+    response = {
+        "output": [
+            {"type": "web_search_call", "action": {"type": "search", "query": "quy du phong khan cap viet nam"}},
             {
-                "type": "model_output",
+                "type": "message",
                 "content": [
                     {
-                        "type": "text",
+                        "type": "output_text",
                         "text": "Quy du phong can uu tien chi phi thiet yeu.",
                         "annotations": [
                             {
@@ -26,7 +26,7 @@ def test_extract_grounded_response_returns_citations_and_queries():
         ]
     }
 
-    answer, citations, queries = _extract_grounded_response(interaction)
+    answer, citations, queries = _extract_grounded_response(response)
 
     assert answer == "Quy du phong can uu tien chi phi thiet yeu."
     assert queries == ["quy du phong khan cap viet nam"]
@@ -36,13 +36,13 @@ def test_extract_grounded_response_returns_citations_and_queries():
 
 
 def test_extract_grounded_response_drops_unsafe_citation_urls():
-    interaction = {
-        "steps": [
+    response = {
+        "output": [
             {
-                "type": "model_output",
+                "type": "message",
                 "content": [
                     {
-                        "type": "text",
+                        "type": "output_text",
                         "text": "Untrusted social content.",
                         "annotations": [
                             {
@@ -59,6 +59,6 @@ def test_extract_grounded_response_drops_unsafe_citation_urls():
         ]
     }
 
-    _, citations, _ = _extract_grounded_response(interaction)
+    _, citations, _ = _extract_grounded_response(response)
 
     assert citations == []
