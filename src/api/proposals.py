@@ -22,7 +22,12 @@ from src.db.models import (
 )
 from src.models.schemas import ProposalOut
 from src.services.auth import get_current_user
-from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
+from src.services.notifications import (
+    evaluate_budget_notification,
+    evaluate_goal_notification,
+    evaluate_overall_budget_notification,
+)
+from src.services.wallet import get_wallet_balance
 
 router = APIRouter()
 
@@ -138,6 +143,46 @@ async def approve_proposal(
                 source=TxSource.ai_agent,
             )
         )
+    elif payload["type"] == "wallet_transfer_to_goal":
+        balance = await get_wallet_balance(db, proposal.user_id)
+        if balance < payload["amount"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Số dư ví không đủ ({balance:,}đ) để chuyển {payload['amount']:,}đ.",
+            )
+        goal = await db.get(Goal, payload["goal_id"])
+        if goal is None or goal.user_id != proposal.user_id:
+            raise HTTPException(status_code=404, detail="Mục tiêu không còn tồn tại")
+        goal.saved_amount += payload["amount"]
+        db.add(
+            Transaction(
+                user_id=proposal.user_id,
+                tx_date=date.today(),
+                description=f"Chuyển tiền từ ví vào mục tiêu '{goal.name}'",
+                type=TxType.chi,
+                amount=-payload["amount"],
+                note=payload.get("reason"),
+                source=TxSource.ai_agent,
+            )
+        )
+    elif payload["type"] == "wallet_transfer_to_person":
+        balance = await get_wallet_balance(db, proposal.user_id)
+        if balance < payload["amount"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Số dư ví không đủ ({balance:,}đ) để chuyển {payload['amount']:,}đ.",
+            )
+        db.add(
+            Transaction(
+                user_id=proposal.user_id,
+                tx_date=date.today(),
+                description=f"Chuyển tiền cho {payload['recipient_name']}",
+                type=TxType.chi,
+                amount=-payload["amount"],
+                note=payload.get("reason"),
+                source=TxSource.ai_agent,
+            )
+        )
     else:
         raise HTTPException(status_code=400, detail=f"Unknown proposal type: {payload['type']}")
 
@@ -151,6 +196,8 @@ async def approve_proposal(
         if payload["category_id"] is not None:
             await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
         await evaluate_overall_budget_notification(db, proposal.user_id, period)
+    elif payload["type"] == "wallet_transfer_to_goal":
+        await evaluate_goal_notification(db, proposal.user_id, payload["goal_id"])
 
     return await _to_proposal_out(db, proposal)
 

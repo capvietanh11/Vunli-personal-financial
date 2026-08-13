@@ -1,6 +1,8 @@
 """Reusable demo-data seed/reset logic, shared by scripts/seed_db.py and the
 admin API (POST /admin/demo-data/seed and /reset)."""
 
+import calendar
+import random
 from datetime import date
 
 from sqlalchemy import delete, select
@@ -74,6 +76,123 @@ DEMO_GOALS = [
 ]
 
 
+# ---- Additional mock users with generated transaction history ----
+# Deterministic (seeded RNG per user) so re-running against a fresh DB always produces
+# the same data — useful for demos/screenshots that need to look the same every time.
+
+MOCK_USERS = [
+    {"email": "bich@finmate.vn", "name": "Trần Thị Bích", "password": "demo123", "monthly_income": 10_000_000, "seed": 1},
+    {"email": "hung@finmate.vn", "name": "Lê Văn Hùng", "password": "demo123", "monthly_income": 18_000_000, "seed": 2},
+    {"email": "lan@finmate.vn", "name": "Phạm Thị Lan", "password": "demo123", "monthly_income": 25_000_000, "seed": 3},
+    {"email": "quan@finmate.vn", "name": "Đỗ Minh Quân", "password": "demo123", "monthly_income": 15_000_000, "seed": 4},
+]
+
+MOCK_MONTHS = 3
+MOCK_TX_PER_MONTH = 20  # 1 salary + 19 expenses
+
+# category -> (sample descriptions, (min_amount, max_amount), relative frequency weight)
+MOCK_EXPENSE_PROFILE: dict[str, tuple[list[str], tuple[int, int], int]] = {
+    "Ăn uống": (["Cơm trưa văn phòng", "Bún chả", "Trà sữa", "Cà phê sáng", "Ăn tối cùng bạn", "Gọi đồ Grab Food", "Phở sáng", "Buffet cuối tuần"], (30_000, 150_000), 30),
+    "Di chuyển": (["Grab đi làm", "Đổ xăng", "Vé xe buýt", "Grab về nhà", "Gửi xe tháng"], (20_000, 100_000), 16),
+    "Mua sắm": (["Shopee mua sắm", "Mua quần áo", "Tiki đặt hàng", "Mua đồ gia dụng"], (100_000, 800_000), 12),
+    "Hóa đơn": (["Tiền điện", "Tiền nước", "Tiền internet", "Cước điện thoại"], (150_000, 500_000), 10),
+    "Giải trí": (["Netflix", "Spotify", "Xem phim rạp", "Karaoke cùng bạn"], (50_000, 300_000), 10),
+    "Sức khỏe": (["Mua thuốc", "Khám sức khỏe", "Phòng gym", "Mua vitamin"], (50_000, 500_000), 8),
+    "Khác": (["Chuyển khoản bạn bè", "Quà sinh nhật", "Sửa xe", "Chi phí phát sinh"], (50_000, 1_000_000), 14),
+}
+
+
+def _recent_month_starts(n: int) -> list[date]:
+    """The first-of-month date for each of the last n months, oldest first, including
+    the current (in-progress) month."""
+    today = date.today()
+    year, month = today.year, today.month
+    months = []
+    for _ in range(n):
+        months.append(date(year, month, 1))
+        month -= 1
+        if month == 0:
+            month, year = 12, year - 1
+    return list(reversed(months))
+
+
+def _generate_mock_transactions(rng: random.Random, monthly_income: int) -> list[dict]:
+    """MOCK_TX_PER_MONTH transactions per month (1 salary + rest expenses), spread
+    across MOCK_MONTHS recent months — never dated into the future for the current
+    in-progress month."""
+    today = date.today()
+    categories = list(MOCK_EXPENSE_PROFILE.keys())
+    weights = [MOCK_EXPENSE_PROFILE[c][2] for c in categories]
+
+    transactions = []
+    for month_start in _recent_month_starts(MOCK_MONTHS):
+        is_current_month = month_start.year == today.year and month_start.month == today.month
+        max_day = today.day if is_current_month else calendar.monthrange(month_start.year, month_start.month)[1]
+        max_day = max(max_day, 5)  # always room for the salary date even very early in a month
+
+        salary_day = min(5, max_day)
+        transactions.append(
+            {
+                "date": date(month_start.year, month_start.month, salary_day),
+                "desc": f"Lương tháng {month_start.month}",
+                "type": TxType.thu,
+                "cat": "Lương",
+                "amount": monthly_income,
+            }
+        )
+        for _ in range(MOCK_TX_PER_MONTH - 1):
+            category = rng.choices(categories, weights=weights, k=1)[0]
+            descriptions, (lo, hi), _weight = MOCK_EXPENSE_PROFILE[category]
+            day = rng.randint(1, max_day)
+            amount = -round(rng.randint(lo, hi), -3)  # round to nearest 1,000đ
+            transactions.append(
+                {
+                    "date": date(month_start.year, month_start.month, day),
+                    "desc": rng.choice(descriptions),
+                    "type": TxType.chi,
+                    "cat": category,
+                    "amount": amount,
+                }
+            )
+    return transactions
+
+
+async def _seed_mock_users(session: AsyncSession, categories_by_name: dict) -> int:
+    """Idempotent per user, same as the main demo user: only (re-)generates
+    transactions for a mock user that doesn't have any yet. Returns how many mock
+    users had transactions newly seeded this call."""
+    newly_seeded = 0
+    for spec in MOCK_USERS:
+        user = await session.scalar(select(User).where(User.email == spec["email"]))
+        if user is None:
+            user = User(
+                full_name=spec["name"], email=spec["email"],
+                password_hash=hash_password(spec["password"]), role=Role.user,
+            )
+            session.add(user)
+            await session.flush()
+
+        has_transactions = await session.scalar(select(Transaction).where(Transaction.user_id == user.id).limit(1))
+        if has_transactions is not None:
+            continue
+
+        rng = random.Random(spec["seed"])
+        for tx in _generate_mock_transactions(rng, spec["monthly_income"]):
+            session.add(
+                Transaction(
+                    user_id=user.id,
+                    category_id=categories_by_name[tx["cat"]].id,
+                    tx_date=tx["date"],
+                    description=tx["desc"],
+                    type=tx["type"],
+                    amount=tx["amount"],
+                    source=TxSource.manual,
+                )
+            )
+        newly_seeded += 1
+    return newly_seeded
+
+
 async def seed_demo_data(session: AsyncSession) -> dict:
     """Idempotent: users/categories are created only if missing; transactions/
     budgets/goals are (re-)seeded only if the demo user currently has none —
@@ -129,20 +248,26 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             )
         seeded_transactions = True
 
+    await session.flush()
+    mock_users_seeded = await _seed_mock_users(session, categories_by_name)
+
     await session.commit()
     return {
-        "users": 2,
+        "users": 2 + len(MOCK_USERS),
         "categories": len(categories_by_name),
         "transactions": len(DEMO_TRANSACTIONS) if seeded_transactions else 0,
         "budgets": len(DEMO_BUDGETS) if seeded_transactions else 0,
         "goals": len(DEMO_GOALS) if seeded_transactions else 0,
         "already_seeded": not seeded_transactions,
+        "mock_users_seeded": mock_users_seeded,
+        "mock_transactions": mock_users_seeded * MOCK_MONTHS * MOCK_TX_PER_MONTH,
     }
 
 
 async def reset_demo_data(session: AsyncSession) -> dict:
-    """Deletes all transactions/budgets/goals/chat history/logs. Users and
-    categories are kept (needed for login and for re-seeding)."""
+    """Deletes all transactions/budgets/goals/chat history/logs. Users and categories
+    are kept (needed for login and for re-seeding). Wallet balance is derived from
+    transactions (src/services/wallet.py), so it resets to 0 for free."""
     counts = {}
     for model in (Transaction, Budget, Goal, ChatMessage, AgentLog, AuditLog):
         result = await session.execute(delete(model))

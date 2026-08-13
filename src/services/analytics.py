@@ -39,11 +39,15 @@ async def income_expense_totals(session: AsyncSession, user_id: int, period: str
     return int(income or 0), int(expense or 0)
 
 
-async def spending_by_category(session: AsyncSession, user_id: int, period: str) -> list[tuple[str, int, str]]:
-    """(category_name, total_expense, color) for one calendar month, sorted by total
+async def spending_by_category(
+    session: AsyncSession, user_id: int, period: str, end_period: str | None = None
+) -> list[tuple[str, int, str]]:
+    """(category_name, total_expense, color) for one calendar month (or, when
+    `end_period` is given, the inclusive range [period, end_period]), sorted by total
     desc. Uncategorized transactions (category_id NULL) group under "Khác", matching
     how the rest of the app treats them."""
-    start, end = period_bounds(period)
+    start = period_bounds(period)[0]
+    end = period_bounds(end_period or period)[1]
     rows = (
         await session.execute(
             select(Transaction, Category.name, Category.color)

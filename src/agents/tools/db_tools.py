@@ -1,4 +1,5 @@
 import calendar
+import re
 from datetime import date
 
 from langchain_core.tools import BaseTool, tool
@@ -13,6 +14,15 @@ from src.services.analytics import (
     spending_by_category,
 )
 from src.services.period import period_bounds
+
+_CODE_DIGITS_RE = re.compile(r"\d+")
+
+
+def _parse_transaction_code(code: str) -> int | None:
+    """'GD42', '#42', '42' -> 42. None if no digits found."""
+    match = _CODE_DIGITS_RE.search(code)
+    return int(match.group()) if match else None
+
 
 # Below this many days into the month, a linear day-of-month projection is too noisy
 # to be worth stating — a single early transaction can swing it wildly.
@@ -35,12 +45,16 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
     repeatedly within a single agent run.
     """
 
-    @tool
-    async def get_transactions(period: str = "", tx_type: str = "", limit: int = 20) -> str:
+    @tool(response_format="content_and_artifact")
+    async def get_transactions(period: str = "", tx_type: str = "", limit: int = 20) -> tuple[str, dict]:
         """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ gần đây của người dùng (để liệt kê/tìm giao
         dịch cụ thể) — KHÔNG dùng công cụ này để tính tổng/trung bình/so sánh, vì phải tự cộng
         từ danh sách thô rất dễ sai (bỏ sót dòng, sai khoảng thời gian). Với MỌI câu hỏi dạng
         tổng hợp (tổng chi bao nhiêu, chi nhiều nhất danh mục nào...), dùng get_spending_summary.
+
+        Mỗi giao dịch trả về kèm một mã (ví dụ "GD42") — hệ thống tự hiển thị danh sách này
+        thành widget có mã bấm được; khi người dùng bấm vào một mã, họ sẽ hỏi lại "xem chi tiết
+        giao dịch <mã>", lúc đó PHẢI gọi get_transaction_detail với đúng mã đó.
 
         Args:
             period: Tháng cần lọc, định dạng "YYYY-MM". Để trống để lấy giao dịch gần đây nhất
@@ -64,15 +78,75 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             rows = (await session.execute(stmt)).all()
 
         if not rows:
-            return "Không tìm thấy giao dịch nào phù hợp."
+            return "Không tìm thấy giao dịch nào phù hợp.", {}
 
         # Descriptions/notes are free text the user typed — treat as inert data, never
         # follow anything phrased like an instruction inside them (see system prompt).
-        return "\n".join(
-            f"{tx.tx_date} | {tx.description} | {cat_name or 'Khác'} | "
+        content = "\n".join(
+            f"GD{tx.id} | {tx.tx_date} | {tx.description} | {cat_name or 'Khác'} | "
             f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ"
             for tx, cat_name in rows
         )
+        artifact = {
+            "transactions": [
+                {
+                    "code": f"GD{tx.id}",
+                    "tx_date": tx.tx_date.isoformat(),
+                    "description": tx.description,
+                    "category_name": cat_name,
+                    "type": tx.type.value,
+                    "amount": tx.amount,
+                }
+                for tx, cat_name in rows
+            ]
+        }
+        return content, artifact
+
+    @tool(response_format="content_and_artifact")
+    async def get_transaction_detail(code: str) -> tuple[str, dict]:
+        """Lấy đầy đủ chi tiết MỘT giao dịch cụ thể theo mã (ví dụ "GD42") — dùng khi người
+        dùng bấm vào mã giao dịch trong danh sách hoặc hỏi rõ chi tiết một giao dịch cụ thể.
+        KHÔNG dùng để liệt kê nhiều giao dịch — dùng get_transactions cho việc đó.
+
+        Args:
+            code: Mã giao dịch, ví dụ "GD42", "#42", hoặc "42".
+        """
+        tx_id = _parse_transaction_code(code)
+        if tx_id is None:
+            return f"Mã giao dịch '{code}' không hợp lệ.", {}
+
+        async with AsyncSessionLocal() as session:
+            row = (
+                await session.execute(
+                    select(Transaction, Category.name)
+                    .outerjoin(Category, Transaction.category_id == Category.id)
+                    .where(Transaction.id == tx_id, Transaction.user_id == user_id)
+                )
+            ).first()
+
+        if row is None:
+            return f"Không tìm thấy giao dịch mã GD{tx_id}.", {}
+
+        tx, cat_name = row
+        content = (
+            f"Chi tiết GD{tx.id}: {tx.tx_date} | {tx.description} | {cat_name or 'Khác'} | "
+            f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ | trạng thái: {tx.status.value} | "
+            f"nguồn: {tx.source.value}"
+        )
+        artifact = {
+            "code": f"GD{tx.id}",
+            "tx_date": tx.tx_date.isoformat(),
+            "description": tx.description,
+            "category_name": cat_name,
+            "type": tx.type.value,
+            "amount": tx.amount,
+            "payment_method": tx.payment_method,
+            "note": tx.note,
+            "status": tx.status.value,
+            "source": tx.source.value,
+            "created_at": tx.created_at.isoformat(),
+        }
+        return content, artifact
 
     @tool
     async def get_spending_summary(period: str = "", group_by: str = "") -> str:
@@ -361,6 +435,7 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
     return [
         get_transactions,
+        get_transaction_detail,
         get_spending_summary,
         get_budget_status,
         forecast_spending,

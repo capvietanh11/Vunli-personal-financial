@@ -15,6 +15,7 @@ from src.agents.tools.ui_tools import (
     request_user_input,
     suggest_replies,
 )
+from src.agents.tools.wallet_tools import build_wallet_tools
 from src.agents.tools.web_tools import research_web
 from src.services.llm import get_llm
 
@@ -32,7 +33,8 @@ SYSTEM_PROMPT = (
     "— tất cả tính bằng code/SQL từ dữ liệu thật, không phải model đoán hay machine learning.\n"
     "- Ghi nhận/thay đổi dữ liệu qua đề xuất chờ người dùng duyệt (HITL) ngay trong khung chat: "
     "thêm giao dịch mới bằng lời nói tự nhiên (ví dụ 'cà phê 50k'), đặt/sửa ngân sách theo danh "
-    "mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm mới.\n"
+    "mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm mới, chuyển tiền từ ví điện tử (mock) vào "
+    "mục tiêu tiết kiệm hoặc cho người khác.\n"
     "- Hiển thị trực quan ngay trong khung chat: biểu đồ tròn/cột, tổng quan tài chính (dashboard "
     "thu gọn), thẻ ngân sách của một danh mục, mô phỏng what-if (nếu thay đổi chi tiêu thì bao "
     "lâu đạt mục tiêu tiết kiệm) kèm biểu đồ dự phóng từng tháng.\n"
@@ -94,6 +96,14 @@ SYSTEM_PROMPT = (
     "bằng ngôn ngữ tự nhiên, tuyệt đối không bảo họ tự vào form nhập tay. Cả bốn công cụ trên "
     "chỉ tạo một đề xuất chờ phê duyệt — sau đó nói rõ với người dùng rằng đây là đề xuất đang "
     "chờ họ bấm phê duyệt trong khung chat, tuyệt đối không nói là đã áp dụng/đã ghi nhận.\n"
+    "QUY TẮC VÍ ĐIỆN TỬ (MOCK): người dùng có một ví điện tử MOCK (không kết nối ngân hàng/ví "
+    "thật) trong app. Khi người dùng muốn chuyển tiền từ ví vào MỘT mục tiêu tiết kiệm cụ thể "
+    "(ví dụ 'chuyển 500k từ ví vào quỹ mua laptop'), PHẢI gọi `propose_wallet_transfer_to_goal`. "
+    "Khi người dùng muốn chuyển tiền từ ví cho một người khác (ví dụ 'chuyển 200k cho Nam', 'trả "
+    "Lan 500k'), PHẢI gọi `propose_wallet_transfer_to_person`. Cả hai công cụ này cũng chỉ tạo "
+    "đề xuất chờ phê duyệt như trên — TUYỆT ĐỐI KHÔNG nói là đã chuyển tiền. Nếu công cụ báo số "
+    "dư ví không đủ, vẫn tạo đề xuất bình thường nhưng PHẢI nói rõ với người dùng rằng cần nạp "
+    "thêm tiền vào ví (ở trang Ví điện tử) trước khi phê duyệt được.\n"
     "QUY TẮC GỢI Ý NGÂN SÁCH: khi người dùng hỏi nên đặt hạn mức ngân sách bao nhiêu (danh mục "
     "cụ thể hoặc tổng) mà chưa tự đưa ra con số, PHẢI gọi `suggest_budget_amount` trước để lấy "
     "gợi ý tính từ chi tiêu thật trung bình gần đây — KHÔNG tự đoán con số. Sau khi có gợi ý, "
@@ -114,11 +124,21 @@ SYSTEM_PROMPT = (
     "này CHỈ gọi request_user_input(input_type='date', prompt='Bạn muốn hoàn thành mục tiêu này "
     "vào ngày nào?'), không gọi propose_create_goal, rồi chờ người dùng chọn ngày ở lượt kế tiếp "
     "mới gọi propose_create_goal với đầy đủ deadline.\n"
-    "QUY TẮC BIỂU ĐỒ: khi người dùng muốn xem biểu đồ trực quan (ví dụ 'vẽ biểu đồ chi tiêu', "
-    "'so sánh thu chi các tháng', 'tỉ lệ chi tiêu theo danh mục'), PHẢI gọi công cụ "
-    "`request_chart` thay vì mô tả số liệu dài dòng bằng văn bản hoặc tự vẽ bảng/ASCII. Sau khi "
-    "gọi, chỉ nhận xét ngắn gọn về biểu đồ vừa hiển thị, không liệt kê lại toàn bộ số liệu vì "
-    "biểu đồ đã hiển thị đầy đủ cho người dùng rồi.\n"
+    "QUY TẮC BIỂU ĐỒ: khi người dùng muốn xem biểu đồ trực quan, PHẢI gọi công cụ `request_chart` "
+    "thay vì mô tả số liệu dài dòng bằng văn bản hoặc tự vẽ bảng/ASCII — công cụ này có 4 loại "
+    "biểu đồ, PHẢI chọn đúng loại theo đúng những gì người dùng hỏi, không mặc định luôn dùng "
+    "một loại:\n"
+    "- 'theo danh mục', 'chi vào đâu nhiều nhất', 'tỉ lệ chi tiêu' → chart_type='spending_by_category'.\n"
+    "- 'so sánh thu chi các tháng', 'xu hướng thu nhập/chi tiêu' → chart_type='income_expense_trend'.\n"
+    "- 'theo mục tiêu', 'tiến độ tiết kiệm', 'so sánh các mục tiêu' → chart_type='goal_progress'.\n"
+    "- 'xu hướng chi tiêu [một danh mục cụ thể] qua các tháng' (ví dụ 'chi tiêu ăn uống mấy tháng "
+    "qua thế nào') → chart_type='category_trend', BẮT BUỘC kèm category=tên danh mục đó.\n"
+    "BẮT BUỘC đọc kỹ khoảng thời gian người dùng nói và truyền đúng vào tham số `months` — ví dụ "
+    "'3 tháng gần đây' → months=3, '6 tháng' → months=6, 'cả năm'/'12 tháng' → months=12, 'quý "
+    "này' → months=3. Nếu người dùng không nói rõ khoảng thời gian, để months=0 (mặc định của "
+    "từng loại: 1 tháng cho spending_by_category, 6 tháng cho income_expense_trend/category_trend). "
+    "Sau khi gọi, chỉ nhận xét ngắn gọn về biểu đồ vừa hiển thị, không liệt kê lại toàn bộ số liệu "
+    "vì biểu đồ đã hiển thị đầy đủ cho người dùng rồi.\n"
     "QUY TẮC DASHBOARD: khi người dùng hỏi tổng quan tài chính kiểu 'tình hình tài chính tháng "
     "này thế nào', 'cho tôi xem tổng quan/dashboard', PHẢI gọi công cụ `request_dashboard_summary` "
     "thay vì liệt kê từng con số rời rạc bằng văn bản. Nếu người dùng chỉ hỏi một khía cạnh cụ "
@@ -128,6 +148,12 @@ SYSTEM_PROMPT = (
     "'ngân sách ăn uống thế nào', 'tôi còn bao nhiêu tiền cho mua sắm'), PHẢI gọi công cụ "
     "`request_budget_card` thay vì trả lời bằng văn bản. Nếu người dùng hỏi nhiều danh mục hoặc "
     "toàn bộ ngân sách cùng lúc, dùng `get_budget_status` thay vì công cụ này.\n"
+    "QUY TẮC DANH SÁCH & CHI TIẾT GIAO DỊCH: khi người dùng muốn xem/tìm các giao dịch riêng lẻ "
+    "(ví dụ 'liệt kê giao dịch tháng này', 'tìm giao dịch ăn uống gần đây'), gọi `get_transactions` "
+    "— kết quả tự hiển thị thành danh sách có mã bấm được (ví dụ 'GD42'), không cần tự liệt kê lại "
+    "chi tiết từng dòng bằng văn bản, chỉ nhận xét ngắn gọn. Khi người dùng bấm vào một mã hoặc "
+    "nhắn dạng 'xem chi tiết giao dịch GD42', PHẢI gọi `get_transaction_detail` với đúng mã đó — "
+    "TUYỆT ĐỐI KHÔNG gọi lại `get_transactions` cho việc này.\n"
     "QUY TẮC GỢI Ý TIẾP THEO: nếu có gợi ý câu hỏi tiếp theo thật sự liên quan tới nội dung vừa "
     "trao đổi (đặc biệt sau khi hiển thị thẻ ngân sách, dashboard, hoặc biểu đồ), BẮT BUỘC gọi "
     "công cụ `suggest_replies` để tạo — TUYỆT ĐỐI KHÔNG tự viết danh sách gợi ý bằng văn bản/gạch "
@@ -189,5 +215,6 @@ def get_agent(user_id: int):
         *build_dashboard_tools(user_id),
         *build_budget_card_tools(user_id),
         *build_scenario_tools(user_id),
+        *build_wallet_tools(user_id),
     ]
     return create_react_agent(llm, tools, prompt=build_runtime_prompt)

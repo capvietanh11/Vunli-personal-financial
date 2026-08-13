@@ -314,3 +314,75 @@ async def test_get_spending_pattern_flags_standout_bucket(seeded_session_factory
     assert "22-cuối tháng" in result
     assert "350,000" in result
     assert "180" in result  # % above baseline
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_artifact_includes_clickable_codes(seeded_session_factory):
+    from langchain_core.messages import ToolCall
+
+    tools = build_finance_db_tools(user_id=1)
+    tool_call = ToolCall(name="get_transactions", args={}, id="call_1", type="tool_call")
+    tool_message = await _tool(tools, "get_transactions").ainvoke(tool_call)
+
+    assert "GD1 |" in tool_message.content
+    artifact = tool_message.artifact
+    assert artifact["transactions"] == [
+        {
+            "code": "GD1",
+            "tx_date": "2025-08-01",
+            "description": "Bún bò Huế",
+            "category_name": "Ăn uống",
+            "type": "chi",
+            "amount": -65000,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_transaction_detail_by_code(seeded_session_factory):
+    from langchain_core.messages import ToolCall
+
+    tools = build_finance_db_tools(user_id=1)
+    tool_call = ToolCall(name="get_transaction_detail", args={"code": "GD1"}, id="call_1", type="tool_call")
+    tool_message = await _tool(tools, "get_transaction_detail").ainvoke(tool_call)
+
+    assert "GD1" in tool_message.content
+    assert "Bún bò Huế" in tool_message.content
+    artifact = tool_message.artifact
+    assert artifact["code"] == "GD1"
+    assert artifact["description"] == "Bún bò Huế"
+    assert artifact["amount"] == -65000
+    assert artifact["category_name"] == "Ăn uống"
+    assert artifact["status"] == "hoan_thanh"
+    assert artifact["source"] == "manual"
+
+
+@pytest.mark.asyncio
+async def test_get_transaction_detail_accepts_hash_and_bare_number(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    tool = _tool(tools, "get_transaction_detail")
+    for code in ("GD1", "#1", "1"):
+        result = await tool.ainvoke({"code": code})
+        assert "Bún bò Huế" in result
+
+
+@pytest.mark.asyncio
+async def test_get_transaction_detail_not_found(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transaction_detail").ainvoke({"code": "GD999"})
+    assert "Không tìm thấy giao dịch" in result
+
+
+@pytest.mark.asyncio
+async def test_get_transaction_detail_invalid_code(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transaction_detail").ainvoke({"code": "abc"})
+    assert "không hợp lệ" in result
+
+
+@pytest.mark.asyncio
+async def test_get_transaction_detail_scoped_to_owning_user(seeded_session_factory):
+    # Transaction id=1 belongs to user_id=1 — a different user must not be able to see it.
+    tools = build_finance_db_tools(user_id=2)
+    result = await _tool(tools, "get_transaction_detail").ainvoke({"code": "GD1"})
+    assert "Không tìm thấy giao dịch" in result

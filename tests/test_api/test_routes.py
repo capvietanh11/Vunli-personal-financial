@@ -66,6 +66,67 @@ class _FakeChartAgent:
         }
 
 
+class _FakeTransactionListAgent:
+    """Simulates a turn where the agent called get_transactions — the frontend should
+    get the real rows (with clickable codes) from the ToolMessage's artifact."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="GD7 | 2025-07-01 | Ăn trưa | Ăn uống | -65,000đ",
+                    name="get_transactions",
+                    tool_call_id="call_tx_1",
+                    artifact={
+                        "transactions": [
+                            {
+                                "code": "GD7",
+                                "tx_date": "2025-07-01",
+                                "description": "Ăn trưa",
+                                "category_name": "Ăn uống",
+                                "type": "chi",
+                                "amount": -65000,
+                            }
+                        ]
+                    },
+                ),
+                AIMessage(content="Đây là các giao dịch gần đây của bạn."),
+            ]
+        }
+
+
+class _FakeTransactionDetailAgent:
+    """Simulates a turn where the agent called get_transaction_detail after the user
+    clicked a transaction code — the frontend should get the full real row."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Chi tiết GD7: 2025-07-01 | Ăn trưa | Ăn uống | -65,000đ",
+                    name="get_transaction_detail",
+                    tool_call_id="call_tx_2",
+                    artifact={
+                        "code": "GD7",
+                        "tx_date": "2025-07-01",
+                        "description": "Ăn trưa",
+                        "category_name": "Ăn uống",
+                        "type": "chi",
+                        "amount": -65000,
+                        "payment_method": None,
+                        "note": None,
+                        "status": "hoan_thanh",
+                        "source": "manual",
+                        "created_at": "2025-07-01T12:00:00",
+                    },
+                ),
+                AIMessage(content="Đây là chi tiết giao dịch GD7."),
+            ]
+        }
+
+
 class _FakeDashboardAgent:
     """Simulates a turn where the agent called request_dashboard_summary — the frontend
     should get the real numbers from the ToolMessage's artifact, never anything the
@@ -381,7 +442,44 @@ async def test_chat_surfaces_chart_data(client, monkeypatch):
     assert r.status_code == 200
     chart = r.json()["chart_data"]
     assert chart["chart_type"] == "pie"
-    assert chart["data"] == [{"label": "Ăn uống", "value": 260000, "income": None, "expense": None, "color": "#f59e0b"}]
+    assert chart["data"] == [{"label": "Ăn uống", "value": 260000, "income": None, "expense": None, "target": None, "color": "#f59e0b"}]
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_transaction_list(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Liệt kê giao dịch tháng này"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["transaction_list"]["transactions"] == [
+        {
+            "code": "GD7",
+            "tx_date": "2025-07-01",
+            "description": "Ăn trưa",
+            "category_name": "Ăn uống",
+            "type": "chi",
+            "amount": -65000,
+        }
+    ]
+    assert body["transaction_detail"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_transaction_detail(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionDetailAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Xem chi tiết giao dịch GD7"})
+    assert r.status_code == 200
+    detail = r.json()["transaction_detail"]
+    assert detail["code"] == "GD7"
+    assert detail["description"] == "Ăn trưa"
+    assert detail["amount"] == -65000
+    assert detail["status"] == "hoan_thanh"
 
 
 @pytest.mark.asyncio

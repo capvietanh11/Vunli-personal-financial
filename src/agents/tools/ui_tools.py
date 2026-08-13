@@ -54,6 +54,14 @@ def suggest_replies(suggestions: list[str]) -> str:
     return "Đã hiển thị các gợi ý tiếp theo cho người dùng."
 
 
+def _shift_period(period: str, delta_months: int) -> str:
+    """'2025-08' shifted by -2 -> '2025-06'."""
+    year, month = (int(p) for p in period.split("-"))
+    index = year * 12 + (month - 1) + delta_months
+    year, month = index // 12, index % 12 + 1
+    return f"{year:04d}-{month:02d}"
+
+
 def build_chart_tools(user_id: int) -> list[BaseTool]:
     """Tools that render a real chart in the chat UI instead of a text description.
 
@@ -63,7 +71,7 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
     """
 
     @tool(response_format="content_and_artifact")
-    async def request_chart(chart_type: str, period: str = "") -> tuple[str, dict]:
+    async def request_chart(chart_type: str, period: str = "", months: int = 0, category: str = "") -> tuple[str, dict]:
         """Hiển thị một biểu đồ trực quan trong khung chat, dùng số liệu thật tính từ dữ liệu
         của người dùng — KHÔNG phải do bạn ước lượng hay mô tả bằng văn bản.
 
@@ -72,12 +80,29 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
         chỉ cần nhận xét ngắn gọn về biểu đồ đã hiển thị, không cần liệt kê lại toàn bộ số liệu.
 
         Args:
-            chart_type: "spending_by_category" (tỉ lệ chi tiêu theo danh mục, biểu đồ tròn)
-                hoặc "income_expense_trend" (thu nhập vs chi tiêu theo tháng, biểu đồ cột,
-                luôn lấy 6 tháng gần nhất).
-            period: Tháng cần xem cho "spending_by_category", định dạng "YYYY-MM". Bỏ qua
-                (không dùng) với "income_expense_trend". Để trống để tự dùng tháng gần nhất
-                có giao dịch.
+            chart_type: BẮT BUỘC chọn đúng loại theo câu hỏi của người dùng:
+                - "spending_by_category": tỉ lệ chi tiêu theo TỪNG DANH MỤC (biểu đồ tròn).
+                  Dùng khi người dùng nói "theo danh mục", "chi vào đâu nhiều nhất".
+                - "income_expense_trend": thu nhập vs chi tiêu theo TỪNG THÁNG (biểu đồ cột).
+                  Dùng khi người dùng muốn so sánh thu/chi qua nhiều tháng.
+                - "goal_progress": tiến độ từng MỤC TIÊU tiết kiệm (biểu đồ cột: đã tiết kiệm
+                  vs còn thiếu). Dùng khi người dùng nói "theo mục tiêu", "tiến độ tiết kiệm".
+                - "category_trend": chi tiêu của MỘT danh mục cụ thể qua từng tháng (biểu đồ
+                  cột). Dùng khi người dùng muốn xem xu hướng của riêng một danh mục theo thời
+                  gian (ví dụ "chi tiêu ăn uống mấy tháng qua thế nào") — BẮT BUỘC kèm category.
+            period: Tháng "mốc" (kết thúc), định dạng "YYYY-MM" — chỉ áp dụng cho
+                "spending_by_category". Để trống để tự dùng tháng gần nhất có giao dịch.
+            months: BẮT BUỘC suy ra từ câu hỏi, đừng để mặc định nếu người dùng có nói khoảng
+                thời gian — ví dụ "3 tháng gần đây" → months=3, "cả năm"/"12 tháng" → months=12,
+                "quý này" → months=3. Ý nghĩa theo từng chart_type:
+                - "spending_by_category": số tháng gộp lại tính đến `period` (mặc định 1 =
+                  chỉ một tháng). Ví dụ months=3 sẽ cộng dồn chi tiêu theo danh mục của 3
+                  tháng gần nhất thay vì chỉ một tháng.
+                - "income_expense_trend" / "category_trend": số tháng hiển thị trên trục
+                  thời gian (mặc định 6, tối đa 24).
+                - "goal_progress": không dùng.
+            category: BẮT BUỘC khi chart_type="category_trend" — tên danh mục chi tiêu cần
+                xem xu hướng (ví dụ "Ăn uống"). Bỏ trống với các chart_type khác.
         """
         async with AsyncSessionLocal() as session:
             if chart_type == "spending_by_category":
@@ -93,20 +118,26 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                         return "Người dùng chưa có giao dịch nào, không thể vẽ biểu đồ.", {}
                     resolved_period = latest_date.strftime("%Y-%m")
 
-                breakdown = await spending_by_category(session, user_id, resolved_period)
+                span = max(1, months)
+                start_period = _shift_period(resolved_period, -(span - 1))
+                breakdown = await spending_by_category(
+                    session, user_id, start_period, resolved_period if span > 1 else None
+                )
                 if not breakdown:
-                    return f"Không có chi tiêu nào trong tháng {resolved_period} để vẽ biểu đồ.", {}
+                    return "Không có chi tiêu nào trong khoảng thời gian này để vẽ biểu đồ.", {}
 
                 points = [{"label": name, "value": total, "color": color} for name, total, color in breakdown]
                 summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
-                content = f"Đã hiển thị biểu đồ chi tiêu theo danh mục tháng {resolved_period}. Số liệu: {summary}."
+                period_label = resolved_period if span == 1 else f"{start_period} → {resolved_period}"
+                content = f"Đã hiển thị biểu đồ chi tiêu theo danh mục ({period_label}). Số liệu: {summary}."
                 return content, {
                     "chart_type": "pie",
-                    "title": f"Chi tiêu theo danh mục — Tháng {resolved_period}",
+                    "title": f"Chi tiêu theo danh mục — {period_label}",
                     "data": points,
                 }
 
             if chart_type == "income_expense_trend":
+                span = min(max(months or 6, 2), 24)
                 rows = (
                     await session.execute(
                         select(Transaction.tx_date, Transaction.amount).where(Transaction.user_id == user_id)
@@ -124,22 +155,78 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                     else:
                         bucket["expense"] += abs(amount)
 
-                months = sorted(buckets)[-6:]
+                recent_months = sorted(buckets)[-span:]
                 points = [
                     {"label": f"T{int(m.split('-')[1])}", "income": buckets[m]["income"], "expense": buckets[m]["expense"]}
-                    for m in months
+                    for m in recent_months
                 ]
                 summary = "; ".join(f"{p['label']}: thu {p['income']:,}đ, chi {p['expense']:,}đ" for p in points)
-                content = f"Đã hiển thị biểu đồ thu nhập và chi tiêu theo tháng. Số liệu: {summary}."
+                content = f"Đã hiển thị biểu đồ thu nhập và chi tiêu {len(points)} tháng gần nhất. Số liệu: {summary}."
                 return content, {
                     "chart_type": "bar",
-                    "title": "Thu nhập vs Chi tiêu theo tháng",
+                    "title": f"Thu nhập vs Chi tiêu — {len(points)} tháng gần nhất",
+                    "data": points,
+                }
+
+            if chart_type == "goal_progress":
+                goals = (await session.scalars(select(Goal).where(Goal.user_id == user_id))).all()
+                if not goals:
+                    return "Người dùng chưa có mục tiêu tiết kiệm nào, không thể vẽ biểu đồ.", {}
+
+                points = [
+                    {"label": g.name, "value": g.saved_amount, "target": g.target_amount}
+                    for g in sorted(goals, key=lambda g: g.saved_amount / g.target_amount if g.target_amount else 0)
+                ]
+                summary = "; ".join(f"{p['label']}: {p['value']:,}đ/{p['target']:,}đ" for p in points)
+                content = f"Đã hiển thị biểu đồ tiến độ mục tiêu tiết kiệm. Số liệu: {summary}."
+                return content, {
+                    "chart_type": "bar",
+                    "title": "Tiến độ mục tiêu tiết kiệm",
+                    "data": points,
+                }
+
+            if chart_type == "category_trend":
+                if not category:
+                    return "Cần chỉ rõ tên danh mục (category) để vẽ biểu đồ xu hướng theo danh mục.", {}
+
+                chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+                # Matched in Python, not SQL — SQLite's LOWER() is ASCII-only and mangles
+                # Vietnamese diacritics, same reasoning as elsewhere in this codebase.
+                cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
+                if cat is None:
+                    return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}
+
+                span = min(max(months or 6, 2), 24)
+                rows = (
+                    await session.execute(
+                        select(Transaction.tx_date, Transaction.amount).where(
+                            Transaction.user_id == user_id,
+                            Transaction.category_id == cat.id,
+                            Transaction.type == TxType.chi,
+                        )
+                    )
+                ).all()
+                if not rows:
+                    return f"Chưa có chi tiêu nào cho danh mục '{cat.name}'.", {}
+
+                buckets: dict[str, int] = {}
+                for tx_date, amount in rows:
+                    key = tx_date.strftime("%Y-%m")
+                    buckets[key] = buckets.get(key, 0) + abs(amount)
+
+                recent_months = sorted(buckets)[-span:]
+                points = [{"label": f"T{int(m.split('-')[1])}", "value": buckets[m]} for m in recent_months]
+                summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
+                content = f"Đã hiển thị biểu đồ xu hướng chi tiêu '{cat.name}' {len(points)} tháng gần nhất. Số liệu: {summary}."
+                return content, {
+                    "chart_type": "bar",
+                    "title": f"Xu hướng chi tiêu — {cat.name}",
                     "data": points,
                 }
 
             return (
-                f"Loại biểu đồ '{chart_type}' không được hỗ trợ. Dùng 'spending_by_category' hoặc "
-                "'income_expense_trend'.",
+                f"Loại biểu đồ '{chart_type}' không được hỗ trợ. Dùng 'spending_by_category', "
+                "'income_expense_trend', 'goal_progress', hoặc 'category_trend'.",
                 {},
             )
 

@@ -20,6 +20,8 @@ from src.models.schemas import (
     ChatResponse,
     DashboardSummary,
     GoalSimulation,
+    TransactionDetail,
+    TransactionListData,
     UserInputRequest,
     WebCitation,
 )
@@ -112,6 +114,24 @@ def _extract_goal_simulation(messages: list) -> GoalSimulation | None:
     for m in messages:
         if isinstance(m, ToolMessage) and m.name == "simulate_scenario" and m.artifact:
             return GoalSimulation(**m.artifact)
+    return None
+
+
+def _extract_transaction_list(messages: list) -> TransactionListData | None:
+    """If the agent called get_transactions this turn, read the rows off the
+    ToolMessage's artifact — computed server-side straight from the DB, same as charts."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "get_transactions" and m.artifact:
+            return TransactionListData(**m.artifact)
+    return None
+
+
+def _extract_transaction_detail(messages: list) -> TransactionDetail | None:
+    """If the agent called get_transaction_detail this turn, read the fields off the
+    ToolMessage's artifact — computed server-side straight from the DB, same as charts."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "get_transaction_detail" and m.artifact:
+            return TransactionDetail(**m.artifact)
     return None
 
 
@@ -264,6 +284,8 @@ async def chat(
         dashboard_data = _extract_dashboard_data(messages)
         budget_card = _extract_budget_card(messages)
         goal_simulation = _extract_goal_simulation(messages)
+        transaction_list = _extract_transaction_list(messages)
+        transaction_detail = _extract_transaction_detail(messages)
         suggested_replies = _extract_suggested_replies(messages)
         if suggested_replies:
             # suggest_replies was actually called — that's authoritative, but the model
@@ -319,6 +341,8 @@ async def chat(
             dashboard_data=dashboard_data,
             budget_card=budget_card,
             goal_simulation=goal_simulation,
+            transaction_list=transaction_list,
+            transaction_detail=transaction_detail,
             suggested_replies=suggested_replies,
             citations=citations,
         )

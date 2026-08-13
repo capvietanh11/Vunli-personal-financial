@@ -10,6 +10,10 @@ import GoogleIdentityButton from "@/components/GoogleIdentityButton";
 const demoAccounts = [
   { label: "Người dùng", email: "user@finmate.vn", password: "user123" },
   { label: "Quản trị viên", email: "admin@finmate.vn", password: "admin123" },
+  { label: "Trần Thị Bích", email: "bich@finmate.vn", password: "demo123" },
+  { label: "Lê Văn Hùng", email: "hung@finmate.vn", password: "demo123" },
+  { label: "Phạm Thị Lan", email: "lan@finmate.vn", password: "demo123" },
+  { label: "Đỗ Minh Quân", email: "quan@finmate.vn", password: "demo123" },
 ];
 
 const features = [

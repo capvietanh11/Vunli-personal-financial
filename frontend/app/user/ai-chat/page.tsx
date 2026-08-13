@@ -5,7 +5,8 @@ import { AlertTriangle, Bot, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type CsvImportConfirmRow, type CsvImportPreview,
-  type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal, type UserInputRequest,
+  type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal,
+  type TransactionDetail, type TransactionListData, type UserInputRequest,
   type WebCitation, approveProposal, clearChatHistory, confirmCsvImport, confirmOcrScan, getProposal,
   listCategories, listChatHistory, previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage,
   setMessageFeedback,
@@ -41,6 +42,8 @@ interface Message {
   dashboardData?: DashboardSummary;
   budgetCard?: BudgetCard;
   goalSimulation?: GoalSimulation;
+  transactionList?: TransactionListData;
+  transactionDetail?: TransactionDetail;
   suggestedReplies?: string[];
   citations?: WebCitation[];
   ocrResult?: OcrScanResult;
@@ -147,23 +150,49 @@ function MiniChart({ chart }: { chart: ChartData }) {
     );
   }
 
+  const isGoalChart = chart.data.some(d => d.target !== null && d.target !== undefined);
+  const isFlowChart = !isGoalChart && chart.data.some(d => d.income !== null || d.expense !== null);
+  const barData = isGoalChart
+    ? chart.data.map(d => ({ ...d, remaining: Math.max((d.target ?? 0) - (d.value ?? 0), 0) }))
+    : chart.data;
+
   return (
     <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-semibold text-slate-900">{chart.title}</p>
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-emerald-500" />Thu nhập</span>
-          <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-red-400" />Chi tiêu</span>
+          {isGoalChart ? (
+            <>
+              <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-emerald-500" />Đã tiết kiệm</span>
+              <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-slate-200" />Còn thiếu</span>
+            </>
+          ) : isFlowChart ? (
+            <>
+              <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-emerald-500" />Thu nhập</span>
+              <span className="flex items-center gap-1 text-[10px] text-slate-500"><span className="w-2 h-2 rounded-full bg-red-400" />Chi tiêu</span>
+            </>
+          ) : null}
         </div>
       </div>
       <ResponsiveContainer width="100%" height={180}>
-        <BarChart data={chart.data} barCategoryGap="30%">
+        <BarChart data={barData} barCategoryGap="30%">
           <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
           <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
           <YAxis tickFormatter={v => `${Number(v) / 1e6}tr`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={36} />
           <Tooltip formatter={(v) => fmtVnd(Number(v))} />
-          <Bar dataKey="income" name="Thu nhập" fill="#10b981" radius={[4, 4, 0, 0]} />
-          <Bar dataKey="expense" name="Chi tiêu" fill="#f87171" radius={[4, 4, 0, 0]} />
+          {isGoalChart ? (
+            <>
+              <Bar dataKey="value" name="Đã tiết kiệm" stackId="goal" fill="#10b981" />
+              <Bar dataKey="remaining" name="Còn thiếu" stackId="goal" fill="#e2e8f0" radius={[4, 4, 0, 0]} />
+            </>
+          ) : isFlowChart ? (
+            <>
+              <Bar dataKey="income" name="Thu nhập" fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="expense" name="Chi tiêu" fill="#f87171" radius={[4, 4, 0, 0]} />
+            </>
+          ) : (
+            <Bar dataKey="value" name="Giá trị" fill="#10b981" radius={[4, 4, 0, 0]} />
+          )}
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -300,6 +329,70 @@ function MiniGoalSimulation({ data }: { data: GoalSimulation }) {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function MiniTransactionList({ data, onPick }: { data: TransactionListData; onPick: (text: string) => void }) {
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[420px]">
+      <p className="text-xs font-semibold text-slate-900 mb-2">Danh sách giao dịch</p>
+      <div className="space-y-1">
+        {data.transactions.map(tx => (
+          <button key={tx.code} onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
+            className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-fast text-left">
+            <span className="flex-shrink-0 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold">{tx.code}</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-slate-900 truncate">{tx.description}</p>
+              <p className="text-[10px] text-slate-400">{tx.tx_date} · {tx.category_name ?? 'Khác'}</p>
+            </div>
+            <span className={`text-xs font-mono font-semibold flex-shrink-0 ${tx.type === 'thu' ? 'text-emerald-600' : 'text-slate-700'}`}>
+              {tx.type === 'thu' ? '+' : ''}{fmtVnd(tx.amount)}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const TX_SOURCE_LABEL: Record<string, string> = { manual: 'Nhập tay', csv_import: 'Import CSV', ocr: 'OCR hóa đơn', ai_agent: 'AI agent' };
+
+function MiniTransactionDetail({ data }: { data: TransactionDetail }) {
+  const isIncome = data.type === 'thu';
+  const statusLabel = data.status === 'hoan_thanh' ? 'Hoàn thành' : 'Chờ xử lý';
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+      <div className="flex items-center justify-between mb-3">
+        <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold">{data.code}</span>
+        <span className="text-[10px] text-slate-400">{statusLabel}</span>
+      </div>
+      <p className="text-sm font-semibold text-slate-900">{data.description}</p>
+      <p className={`text-lg font-bold font-mono mt-1 ${isIncome ? 'text-emerald-600' : 'text-slate-900'}`}>
+        {isIncome ? '+' : ''}{fmtVnd(data.amount)}
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Ngày</p>
+          <p className="font-semibold text-slate-900">{data.tx_date}</p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Danh mục</p>
+          <p className="font-semibold text-slate-900 truncate">{data.category_name ?? 'Khác'}</p>
+        </div>
+        {data.payment_method && (
+          <div className="rounded-xl bg-slate-50 p-2.5">
+            <p className="text-[10px] text-slate-500 font-medium mb-0.5">Phương thức</p>
+            <p className="font-semibold text-slate-900 truncate">{data.payment_method}</p>
+          </div>
+        )}
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Nguồn</p>
+          <p className="font-semibold text-slate-900 truncate">{TX_SOURCE_LABEL[data.source] ?? data.source}</p>
+        </div>
+      </div>
+      {data.note && <p className="text-xs text-slate-500 mt-2 italic">Ghi chú: {data.note}</p>}
     </div>
   );
 }
@@ -835,7 +928,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, suggested_replies, citations } = await sendChatMessage(text);
+      const { response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, suggested_replies, citations } = await sendChatMessage(text);
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
@@ -847,6 +940,8 @@ export default function AiChat() {
         dashboardData: dashboard_data ?? undefined,
         budgetCard: budget_card ?? undefined,
         goalSimulation: goal_simulation ?? undefined,
+        transactionList: transaction_list ?? undefined,
+        transactionDetail: transaction_detail ?? undefined,
         suggestedReplies: suggested_replies.length > 0 ? suggested_replies : undefined,
         citations: citations.length > 0 ? citations : undefined,
       };
@@ -979,6 +1074,8 @@ export default function AiChat() {
               {msg.dashboardData && <MiniDashboard data={msg.dashboardData} />}
               {msg.budgetCard && <MiniBudgetCard card={msg.budgetCard} />}
               {msg.goalSimulation && <MiniGoalSimulation data={msg.goalSimulation} />}
+              {msg.transactionList && <MiniTransactionList data={msg.transactionList} onPick={sendMessage} />}
+              {msg.transactionDetail && <MiniTransactionDetail data={msg.transactionDetail} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
               {msg.citations && msg.citations.length > 0 && (

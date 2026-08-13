@@ -20,6 +20,7 @@ from src.api.recurring import router as recurring_router
 from src.api.routes import router
 from src.api.transactions import router as transactions_router
 from src.api.usage import router as usage_router
+from src.api.wallet import router as wallet_router
 from src.config import get_settings
 from src.db.base import get_db
 from src.services.alerts import alert_scheduler_loop
@@ -95,6 +96,7 @@ app.include_router(notifications_router, prefix="/api/v1", tags=["notifications"
 app.include_router(proposals_router, prefix="/api/v1", tags=["proposals"])
 app.include_router(recurring_router, prefix="/api/v1", tags=["recurring"])
 app.include_router(usage_router, prefix="/api/v1", tags=["usage"])
+app.include_router(wallet_router, prefix="/api/v1", tags=["wallet"])
 app.include_router(admin_router, prefix="/api/v1", tags=["admin"])
 
 

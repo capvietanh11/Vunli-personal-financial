@@ -87,6 +87,8 @@ Mở `http://localhost:3000`. `frontend/lib/api.ts` mặc định trỏ tới `h
 | User | `user@finmate.vn` | `user123` |
 | Admin | `admin@finmate.vn` | `admin123` |
 
+Chạy `python scripts/seed_db.py` cũng tạo thêm 4 tài khoản mock (`bich@finmate.vn`, `hung@finmate.vn`, `lan@finmate.vn`, `quan@finmate.vn`, mật khẩu `demo123`), mỗi tài khoản có sẵn 3 tháng lịch sử giao dịch (~20 giao dịch/tháng, thu nhập khác nhau) — dùng để demo các tính năng cần nhiều dữ liệu/nhiều người dùng (admin observability, báo cáo, so sánh xu hướng).
+
 ### Chạy test
 
 ```bash

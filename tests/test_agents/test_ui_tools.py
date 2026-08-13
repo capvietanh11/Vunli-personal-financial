@@ -4,8 +4,8 @@ import pytest
 import pytest_asyncio
 
 from src.agents.tools import ui_tools
-from src.agents.tools.ui_tools import build_budget_card_tools, request_user_input, suggest_replies
-from src.db.models import Budget, Category, Role, Transaction, TxType, User
+from src.agents.tools.ui_tools import build_budget_card_tools, build_chart_tools, request_user_input, suggest_replies
+from src.db.models import Budget, Category, Goal, Role, Transaction, TxType, User
 from tests.conftest import make_test_session_factory
 
 
@@ -94,3 +94,137 @@ async def test_request_budget_card_no_budget_set(seeded_session_factory):
 
     assert artifact == {}
     assert "Chưa có ngân sách" in content
+
+
+@pytest_asyncio.fixture
+async def chart_session_factory(monkeypatch):
+    """Three months of transaction history (June/July/August 2025) across two
+    categories, plus goals — enough to exercise every request_chart variant."""
+    from src.db.base import Base
+
+    engine, test_session_local = make_test_session_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(id=1, full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=1, name="Ăn uống", icon="🍔", color="#f59e0b", type=TxType.chi, is_default=True))
+        session.add(Category(id=2, name="Di chuyển", icon="🚗", color="#3b82f6", type=TxType.chi, is_default=True))
+        for month, food, transport in ((6, 300_000, 100_000), (7, 400_000, 150_000), (8, 500_000, 200_000)):
+            session.add(Transaction(user_id=1, category_id=1, tx_date=date(2025, month, 5), description="ăn", type=TxType.chi, amount=-food))
+            session.add(Transaction(user_id=1, category_id=2, tx_date=date(2025, month, 6), description="đi lại", type=TxType.chi, amount=-transport))
+            session.add(Transaction(user_id=1, tx_date=date(2025, month, 1), description="lương", type=TxType.thu, amount=10_000_000))
+        session.add(Goal(id=1, user_id=1, name="Mua laptop", target_amount=20_000_000, saved_amount=15_000_000))
+        session.add(Goal(id=2, user_id=1, name="Du lịch", target_amount=8_000_000, saved_amount=1_000_000))
+        await session.commit()
+
+    monkeypatch.setattr("src.agents.tools.ui_tools.AsyncSessionLocal", test_session_local)
+    yield test_session_local
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_category_single_month(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="spending_by_category", period="2025-08")
+
+    assert artifact["chart_type"] == "pie"
+    values = {p["label"]: p["value"] for p in artifact["data"]}
+    assert values == {"Ăn uống": 500_000, "Di chuyển": 200_000}
+    assert "2025-08" in artifact["title"]
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_category_multi_month_range(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_category", period="2025-08", months=3
+    )
+
+    values = {p["label"]: p["value"] for p in artifact["data"]}
+    # sum of June + July + August for each category
+    assert values == {"Ăn uống": 300_000 + 400_000 + 500_000, "Di chuyển": 100_000 + 150_000 + 200_000}
+    assert "2025-06" in artifact["title"] and "2025-08" in artifact["title"]
+
+
+@pytest.mark.asyncio
+async def test_request_chart_income_expense_trend_respects_months_param(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="income_expense_trend", months=2)
+
+    assert len(artifact["data"]) == 2
+    assert artifact["data"][-1]["label"] == "T8"
+    assert artifact["data"][-1]["expense"] == 700_000  # 500k food + 200k transport in August
+
+
+@pytest.mark.asyncio
+async def test_request_chart_income_expense_trend_default_is_six_months(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="income_expense_trend")
+
+    # only 3 months of data exist, so it's capped at what's actually there
+    assert len(artifact["data"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_request_chart_goal_progress_includes_target_sorted_by_pct(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="goal_progress")
+
+    assert artifact["chart_type"] == "bar"
+    # "Du lịch" is at 1/8 = 12.5%, "Mua laptop" is at 15/20 = 75% — least-progressed first
+    assert [p["label"] for p in artifact["data"]] == ["Du lịch", "Mua laptop"]
+    du_lich = artifact["data"][0]
+    assert du_lich["value"] == 1_000_000
+    assert du_lich["target"] == 8_000_000
+
+
+@pytest.mark.asyncio
+async def test_request_chart_goal_progress_no_goals(chart_session_factory):
+    tools = build_chart_tools(user_id=2)  # different user, no goals seeded
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="goal_progress")
+
+    assert artifact == {}
+    assert "chưa có mục tiêu" in content
+
+
+@pytest.mark.asyncio
+async def test_request_chart_category_trend(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="category_trend", category="Ăn uống", months=3
+    )
+
+    assert artifact["chart_type"] == "bar"
+    assert [p["value"] for p in artifact["data"]] == [300_000, 400_000, 500_000]
+    assert "Ăn uống" in artifact["title"]
+
+
+@pytest.mark.asyncio
+async def test_request_chart_category_trend_requires_category(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="category_trend")
+
+    assert artifact == {}
+    assert "category" in content.lower() or "danh mục" in content.lower()
+
+
+@pytest.mark.asyncio
+async def test_request_chart_category_trend_unknown_category(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="category_trend", category="Không tồn tại"
+    )
+
+    assert artifact == {}
+    assert "Không tìm thấy danh mục" in content
+
+
+@pytest.mark.asyncio
+async def test_request_chart_unsupported_type_lists_all_four(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="bogus")
+
+    assert artifact == {}
+    for name in ("spending_by_category", "income_expense_trend", "goal_progress", "category_trend"):
+        assert name in content

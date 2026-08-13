@@ -138,6 +138,7 @@ export interface ChartPoint {
   value: number | null;
   income: number | null;
   expense: number | null;
+  target: number | null;
   color: string | null;
 }
 
@@ -201,6 +202,33 @@ export interface GoalSimulation {
   projections: GoalProjection[];
 }
 
+export interface TransactionListItem {
+  code: string;
+  tx_date: string;
+  description: string;
+  category_name: string | null;
+  type: TxType;
+  amount: number;
+}
+
+export interface TransactionListData {
+  transactions: TransactionListItem[];
+}
+
+export interface TransactionDetail {
+  code: string;
+  tx_date: string;
+  description: string;
+  category_name: string | null;
+  type: TxType;
+  amount: number;
+  payment_method: string | null;
+  note: string | null;
+  status: string;
+  source: string;
+  created_at: string;
+}
+
 export interface ChatResponse {
   response: string;
   analysis: string;
@@ -211,6 +239,8 @@ export interface ChatResponse {
   dashboard_data: DashboardSummary | null;
   budget_card: BudgetCard | null;
   goal_simulation: GoalSimulation | null;
+  transaction_list: TransactionListData | null;
+  transaction_detail: TransactionDetail | null;
   suggested_replies: string[];
   citations: WebCitation[];
 }
@@ -716,6 +746,29 @@ export async function confirmRecurringTransaction(id: number): Promise<Recurring
 
 export async function dismissRecurringTransaction(id: number): Promise<RecurringTransaction> {
   return request(`/api/v1/recurring-transactions/${id}/dismiss`, { method: 'PATCH' });
+}
+
+// ---- Wallet (MOCK — not connected to any real payment provider) ----
+
+export interface Wallet {
+  user_id: number;
+  balance: number;
+}
+
+export async function getWallet(): Promise<Wallet> {
+  return request('/api/v1/wallet');
+}
+
+export async function topupWallet(amount: number): Promise<Wallet> {
+  return request('/api/v1/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) });
+}
+
+export async function transferWalletToGoal(goal_id: number, amount: number, note?: string): Promise<Wallet> {
+  return request('/api/v1/wallet/transfer-to-goal', { method: 'POST', body: JSON.stringify({ goal_id, amount, note: note || null }) });
+}
+
+export async function transferWalletToPerson(recipient_name: string, amount: number, note?: string): Promise<Wallet> {
+  return request('/api/v1/wallet/transfer-to-person', { method: 'POST', body: JSON.stringify({ recipient_name, amount, note: note || null }) });
 }
 
 // ---- OCR receipt scan ----

@@ -35,6 +35,7 @@ class ChartPoint(BaseModel):
     value: int | None = None
     income: int | None = None
     expense: int | None = None
+    target: int | None = Field(default=None, description="Đặt cho goal_progress — mục tiêu cần đạt, để vẽ thanh 'còn thiếu'")
     color: str | None = None
 
 
@@ -80,6 +81,33 @@ class BudgetCard(BaseModel):
     limit: int
     remaining: int
     days_left: int
+
+
+class TransactionListItem(BaseModel):
+    code: str
+    tx_date: date
+    description: str
+    category_name: str | None = None
+    type: TxType
+    amount: int
+
+
+class TransactionListData(BaseModel):
+    transactions: list[TransactionListItem]
+
+
+class TransactionDetail(BaseModel):
+    code: str
+    tx_date: date
+    description: str
+    category_name: str | None = None
+    type: TxType
+    amount: int
+    payment_method: str | None = None
+    note: str | None = None
+    status: TxStatus
+    source: TxSource
+    created_at: datetime
 
 
 class GoalSimulationPoint(BaseModel):
@@ -147,6 +175,14 @@ class ChatResponse(BaseModel):
     goal_simulation: GoalSimulation | None = Field(
         default=None,
         description="Đặt khi agent gọi simulate_scenario — dự phóng what-if lên các mục tiêu tiết kiệm, số liệu tính thẳng từ DB",
+    )
+    transaction_list: TransactionListData | None = Field(
+        default=None,
+        description="Đặt khi agent gọi get_transactions — danh sách giao dịch kèm mã bấm được, số liệu tính thẳng từ DB",
+    )
+    transaction_detail: TransactionDetail | None = Field(
+        default=None,
+        description="Đặt khi agent gọi get_transaction_detail — chi tiết một giao dịch theo mã, số liệu tính thẳng từ DB",
     )
     suggested_replies: list[str] = Field(
         default_factory=list,
@@ -286,6 +322,27 @@ class GoalOut(BaseModel):
     saved_amount: int
     deadline: date | None
     created_at: datetime
+
+
+class WalletOut(BaseModel):
+    user_id: int
+    balance: int = Field(..., description="Tính live từ tổng các giao dịch (thu - chi), không lưu riêng")
+
+
+class WalletTopupRequest(BaseModel):
+    amount: int = Field(..., gt=0, description="Số tiền nạp mock vào ví (VND)")
+
+
+class WalletTransferToGoalRequest(BaseModel):
+    goal_id: int
+    amount: int = Field(..., gt=0)
+    note: str | None = None
+
+
+class WalletTransferToPersonRequest(BaseModel):
+    recipient_name: str = Field(..., min_length=1, max_length=255)
+    amount: int = Field(..., gt=0)
+    note: str | None = None
 
 
 class AuditLogOut(BaseModel):
@@ -508,6 +565,8 @@ class DemoDataResult(BaseModel):
     budgets: int
     goals: int
     already_seeded: bool
+    mock_users_seeded: int = 0
+    mock_transactions: int = 0
 
 
 # ---- Notifications ----
