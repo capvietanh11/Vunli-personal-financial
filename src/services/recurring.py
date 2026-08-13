@@ -18,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import RecurringFrequency, RecurringTransaction, Transaction, TxType
 
-_REF_NUMBER_RE = re.compile(r"\d{6,}")
+_MIXED_ALNUM_REF_RE = re.compile(r"\b(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{6,}\b", re.IGNORECASE)
+_DATE_LIKE_RE = re.compile(r"\b\d{6}\b")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 MIN_OCCURRENCES = 2
@@ -39,10 +40,22 @@ _FREQUENCY_MONTHS = {
 
 
 def normalize_description(description: str) -> str:
-    """Strip variable reference/invoice numbers and normalize whitespace/case so the
-    same recurring payment groups together even when the bank statement embeds a unique
-    id in every line (e.g. 'FT23011234567 Thanh toan Internet FPT')."""
-    text = _REF_NUMBER_RE.sub("", description)
+    """Strip variable reference codes and normalize whitespace/case so the same
+    recurring payment groups together even when the bank statement embeds a unique id
+    in every line (e.g. 'FT23011234567 Thanh toan Internet FPT').
+
+    Deliberately does NOT strip standalone digit runs of 7+ (e.g. '0374839201') — for
+    bank statements with little or no merchant name (common with MB Bank exports), the
+    counterparty's account number is often the ONLY stable identifier available, and is
+    exactly what should drive grouping (same account paid every ~30 days -> likely rent,
+    a fixed transfer, etc). Only two things get stripped as noise: mixed alphanumeric
+    reference/transaction codes (FT23011234567, MBVCB3592134, IBFT220110 — always unique
+    per transaction), and bare 6-digit runs, which are almost always an embedded
+    transaction date (YYMMDD/DDMMYY) that differs every occurrence and would otherwise
+    stop an identical recurring payment from ever matching itself.
+    """
+    text = _MIXED_ALNUM_REF_RE.sub("", description)
+    text = _DATE_LIKE_RE.sub("", text)
     text = _WHITESPACE_RE.sub(" ", text).strip().lower()
     return text
 

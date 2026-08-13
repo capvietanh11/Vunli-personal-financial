@@ -82,6 +82,8 @@ class NotificationType(enum.StrEnum):
     goal_milestone = "goal_milestone"
     goal_completed = "goal_completed"
     spending_pattern_alert = "spending_pattern_alert"
+    payday_spending_spike = "payday_spending_spike"
+    small_purchase_streak = "small_purchase_streak"
 
 
 class NotificationSeverity(enum.StrEnum):

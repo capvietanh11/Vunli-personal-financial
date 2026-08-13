@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +15,25 @@ MIN_MONTHS_FOR_PATTERN = 2
 # A bucket must run at least this many % above the user's own per-bucket average to
 # be worth flagging as "your usual overspend window".
 PATTERN_THRESHOLD_PCT = 30
+
+# Payday inference: a day-of-month counts as "the same payday" if income lands within
+# this many days of it (salary/allowance dates drift slightly month to month — a
+# weekend/holiday shift, a few days' processing delay — so an exact-day match would
+# miss the pattern most of the time).
+PAYDAY_DAY_TOLERANCE = 3
+PAYDAY_MIN_OCCURRENCES = 2
+
+# How many days right after payday count as the "just got paid" window, and how much
+# higher spending has to run in that window vs the rest of the month to be worth
+# flagging.
+PAYDAY_SPIKE_WINDOW_DAYS = 5
+PAYDAY_SPIKE_THRESHOLD_PCT = 30
+
+# A burst of several small purchases in a short window is a common impulse/emotional
+# spending signature (many small buys in quick succession, rather than one big one).
+SMALL_PURCHASE_MAX_AMOUNT = 100_000
+SMALL_PURCHASE_STREAK_WINDOW_DAYS = 3
+SMALL_PURCHASE_STREAK_MIN_COUNT = 4
 
 
 def _week_bucket(day: int) -> int:
@@ -177,4 +198,127 @@ async def detect_overspend_pattern(
         "avg_amount": bucket_avgs[top_bucket],
         "baseline_avg": round(overall_avg),
         "pct_above_baseline": pct_above,
+    }
+
+
+async def detect_payday(session: AsyncSession, user_id: int) -> int | None:
+    """Infers the user's recurring income day-of-month (salary, allowance from parents,
+    etc.) straight from their own income transaction history — nothing asked of the
+    user. Returns None when there isn't a consistent pattern yet (too little history,
+    or genuinely irregular income like freelance work).
+
+    Clusters income transactions by day-of-month: the anchor day is whichever one
+    collects the most transactions within +/- PAYDAY_DAY_TOLERANCE days, so a payday
+    landing on the 4th one month and the 6th the next both count as the same cycle
+    instead of requiring an exact day match."""
+    rows = (
+        await session.execute(
+            select(Transaction.tx_date).where(Transaction.user_id == user_id, Transaction.type == TxType.thu)
+        )
+    ).all()
+    days = [tx_date.day for (tx_date,) in rows]
+    if len(days) < PAYDAY_MIN_OCCURRENCES:
+        return None
+
+    best_day, best_count = None, 0
+    for candidate in sorted(set(days)):
+        count = sum(1 for d in days if abs(d - candidate) <= PAYDAY_DAY_TOLERANCE)
+        if count > best_count:
+            best_day, best_count = candidate, count
+    if best_count < PAYDAY_MIN_OCCURRENCES:
+        return None
+    return best_day
+
+
+async def detect_payday_spending_spike(
+    session: AsyncSession, user_id: int, max_months: int = 3, exclude_period: str | None = None
+) -> dict | None:
+    """Compares chi spending in the PAYDAY_SPIKE_WINDOW_DAYS right after the user's own
+    detected payday against their average daily spending the rest of the month — the
+    "vung tay ngay vua nhan luong" pattern. Code-computed off real transactions, same
+    principle as detect_overspend_pattern; the only difference is the window is anchored
+    to the user's own inferred payday instead of a fixed calendar week.
+
+    Simplification: the window is clamped to day 31 rather than wrapping into next
+    month for a payday very late in the month (e.g. day 29-31) — a rare edge case not
+    worth the added complexity for how it's used (a heads-up nudge, not a hard number).
+    """
+    payday = await detect_payday(session, user_id)
+    if payday is None:
+        return None
+
+    rows = (
+        await session.execute(
+            select(Transaction.tx_date, Transaction.amount).where(
+                Transaction.user_id == user_id, Transaction.type == TxType.chi
+            )
+        )
+    ).all()
+    all_months = {tx_date.strftime("%Y-%m") for tx_date, _ in rows}
+    all_months.discard(exclude_period)
+    months_used = sorted(all_months)[-max_months:]
+    if len(months_used) < MIN_MONTHS_FOR_PATTERN:
+        return None
+    month_set = set(months_used)
+
+    window_end_day = min(payday + PAYDAY_SPIKE_WINDOW_DAYS, 31)
+    window_days = window_end_day - payday + 1
+    rest_days = max(31 - window_days, 1)
+
+    window_total, rest_total = 0, 0
+    for tx_date, amount in rows:
+        if tx_date.strftime("%Y-%m") not in month_set:
+            continue
+        if payday <= tx_date.day <= window_end_day:
+            window_total += abs(amount)
+        else:
+            rest_total += abs(amount)
+
+    n = len(months_used)
+    window_avg_per_day = window_total / n / window_days
+    rest_avg_per_day = rest_total / n / rest_days
+    if rest_avg_per_day <= 0:
+        return None
+
+    pct_above = round((window_avg_per_day - rest_avg_per_day) / rest_avg_per_day * 100)
+    if pct_above < PAYDAY_SPIKE_THRESHOLD_PCT:
+        return None
+
+    return {
+        "payday": payday,
+        "window_end_day": window_end_day,
+        "months_used": months_used,
+        "window_avg_per_day": round(window_avg_per_day),
+        "baseline_avg_per_day": round(rest_avg_per_day),
+        "pct_above_baseline": pct_above,
+    }
+
+
+async def detect_small_purchase_streak(
+    session: AsyncSession, user_id: int, today: date | None = None
+) -> dict | None:
+    """Flags a burst of several small chi transactions in a short trailing window — a
+    common impulse/emotional-spending signature (many small buys in quick succession,
+    rather than one deliberate large one). A plain count/threshold check over real
+    transactions, no model involved."""
+    today = today or date.today()
+    window_start = today - timedelta(days=SMALL_PURCHASE_STREAK_WINDOW_DAYS - 1)
+    rows = (
+        await session.execute(
+            select(Transaction.amount).where(
+                Transaction.user_id == user_id,
+                Transaction.type == TxType.chi,
+                Transaction.tx_date.between(window_start, today),
+            )
+        )
+    ).all()
+    small_amounts = [abs(amount) for (amount,) in rows if abs(amount) <= SMALL_PURCHASE_MAX_AMOUNT]
+    if len(small_amounts) < SMALL_PURCHASE_STREAK_MIN_COUNT:
+        return None
+
+    return {
+        "count": len(small_amounts),
+        "total_amount": sum(small_amounts),
+        "window_start": window_start,
+        "window_end": today,
     }

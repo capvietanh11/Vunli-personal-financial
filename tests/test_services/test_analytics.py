@@ -6,6 +6,9 @@ import pytest_asyncio
 from src.db.models import Category, Role, Transaction, TxType, User
 from src.services.analytics import (
     detect_overspend_pattern,
+    detect_payday,
+    detect_payday_spending_spike,
+    detect_small_purchase_streak,
     income_expense_totals,
     recent_monthly_averages,
     spending_by_category,
@@ -187,3 +190,149 @@ async def test_detect_overspend_pattern_no_history(pattern_session_factory):
     async with pattern_session_factory() as session:
         pattern = await detect_overspend_pattern(session, user_id=999, exclude_period="2025-08")
     assert pattern is None
+
+
+@pytest_asyncio.fixture
+async def payday_session_factory():
+    from src.db.base import Base
+
+    engine, test_session_local = make_test_session_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(id=1, full_name="Regular payday", email="u1@finmate.vn", password_hash="x", role=Role.user))
+        session.add(User(id=2, full_name="Irregular income", email="u2@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=1, name="Ăn uống", icon="🍜", color="#f59e0b", type=TxType.chi, is_default=True))
+
+        # User 1: income lands within a few days of the 5th every month — a real payday
+        # pattern — and spending is heavily front-loaded right after it.
+        for month, income_day in ((6, 5), (7, 4)):
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date(2025, month, income_day), description="Luong",
+                    type=TxType.thu, amount=10_000_000,
+                )
+            )
+            for day, amount in ((income_day + 1, -800_000), (income_day + 2, -700_000), (20, -50_000)):
+                session.add(
+                    Transaction(
+                        user_id=1, category_id=1, tx_date=date(2025, month, day),
+                        description="x", type=TxType.chi, amount=amount,
+                    )
+                )
+        # In-progress August — must be excluded via exclude_period.
+        session.add(
+            Transaction(
+                user_id=1, tx_date=date(2025, 8, 5), description="Luong", type=TxType.thu, amount=10_000_000,
+            )
+        )
+
+        # User 2: income on wildly different days each time — no consistent payday.
+        for d in (date(2025, 6, 3), date(2025, 7, 22)):
+            session.add(Transaction(user_id=2, tx_date=d, description="Freelance", type=TxType.thu, amount=3_000_000))
+
+        await session.commit()
+
+    yield test_session_local
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_detect_payday_finds_consistent_income_day(payday_session_factory):
+    async with payday_session_factory() as session:
+        payday = await detect_payday(session, user_id=1)
+    assert payday in (4, 5)  # within PAYDAY_DAY_TOLERANCE of both occurrences
+
+
+@pytest.mark.asyncio
+async def test_detect_payday_none_for_irregular_income(payday_session_factory):
+    async with payday_session_factory() as session:
+        payday = await detect_payday(session, user_id=2)
+    assert payday is None
+
+
+@pytest.mark.asyncio
+async def test_detect_payday_none_with_too_little_history(payday_session_factory):
+    async with payday_session_factory() as session:
+        payday = await detect_payday(session, user_id=999)
+    assert payday is None
+
+
+@pytest.mark.asyncio
+async def test_detect_payday_spending_spike_flags_post_payday_window(payday_session_factory):
+    async with payday_session_factory() as session:
+        pattern = await detect_payday_spending_spike(session, user_id=1, exclude_period="2025-08")
+
+    assert pattern is not None
+    assert pattern["months_used"] == ["2025-06", "2025-07"]
+    assert pattern["window_avg_per_day"] > pattern["baseline_avg_per_day"]
+    assert pattern["pct_above_baseline"] >= 30
+
+
+@pytest.mark.asyncio
+async def test_detect_payday_spending_spike_none_without_payday(payday_session_factory):
+    async with payday_session_factory() as session:
+        pattern = await detect_payday_spending_spike(session, user_id=2, exclude_period="2025-08")
+    assert pattern is None
+
+
+@pytest_asyncio.fixture
+async def streak_session_factory():
+    from src.db.base import Base
+
+    engine, test_session_local = make_test_session_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(id=1, full_name="Streak", email="streak@finmate.vn", password_hash="x", role=Role.user))
+        session.add(User(id=2, full_name="NoStreak", email="nostreak@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=1, name="Mua sắm", icon="🛍️", color="#8b5cf6", type=TxType.chi, is_default=True))
+
+        # User 1: 4 small purchases within the trailing 3-day window — a real streak.
+        for day, amount in ((10, -30_000), (10, -40_000), (11, -20_000), (12, -50_000)):
+            session.add(
+                Transaction(
+                    user_id=1, category_id=1, tx_date=date(2025, 8, day),
+                    description="x", type=TxType.chi, amount=amount,
+                )
+            )
+        # One big purchase in the same window — must not count toward the streak.
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 8, 11),
+                description="big", type=TxType.chi, amount=-2_000_000,
+            )
+        )
+
+        # User 2: only 2 small purchases — below SMALL_PURCHASE_STREAK_MIN_COUNT.
+        for day, amount in ((10, -30_000), (11, -20_000)):
+            session.add(
+                Transaction(
+                    user_id=2, category_id=1, tx_date=date(2025, 8, day),
+                    description="x", type=TxType.chi, amount=amount,
+                )
+            )
+
+        await session.commit()
+
+    yield test_session_local
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_detect_small_purchase_streak_flags_burst_of_small_buys(streak_session_factory):
+    async with streak_session_factory() as session:
+        streak = await detect_small_purchase_streak(session, user_id=1, today=date(2025, 8, 12))
+
+    assert streak is not None
+    assert streak["count"] == 4
+    assert streak["total_amount"] == 30_000 + 40_000 + 20_000 + 50_000
+
+
+@pytest.mark.asyncio
+async def test_detect_small_purchase_streak_none_below_min_count(streak_session_factory):
+    async with streak_session_factory() as session:
+        streak = await detect_small_purchase_streak(session, user_id=2, today=date(2025, 8, 12))
+    assert streak is None

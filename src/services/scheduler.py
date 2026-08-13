@@ -11,7 +11,11 @@ from sqlalchemy import select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import AccountStatus, User
-from src.services.spending_pattern import check_and_notify_spending_pattern
+from src.services.spending_pattern import (
+    check_and_notify_payday_spike,
+    check_and_notify_purchase_streak,
+    check_and_notify_spending_pattern,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +33,16 @@ async def run_spending_pattern_check_all_users() -> None:
                 await check_and_notify_spending_pattern(session, user_id)
             except Exception:
                 logger.warning("Spending pattern check failed for user %s", user_id, exc_info=True)
+        async with AsyncSessionLocal() as session:
+            try:
+                await check_and_notify_payday_spike(session, user_id)
+            except Exception:
+                logger.warning("Payday spike check failed for user %s", user_id, exc_info=True)
+        async with AsyncSessionLocal() as session:
+            try:
+                await check_and_notify_purchase_streak(session, user_id)
+            except Exception:
+                logger.warning("Purchase streak check failed for user %s", user_id, exc_info=True)
 
 
 async def spending_pattern_scheduler_loop(interval_seconds: int) -> None:

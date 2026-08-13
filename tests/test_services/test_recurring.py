@@ -25,6 +25,38 @@ def test_normalize_strips_reference_numbers_and_case():
     assert "23011234567" not in a
 
 
+def test_normalize_keeps_counterparty_account_number_as_signal():
+    """MB Bank statements often have no merchant name at all — the counterparty account
+    number is the only stable identifier. It must survive normalization so recurring
+    transfers to the same account (rent, a fixed allowance, etc.) can still be grouped."""
+    assert normalize_description("0374839201") == "0374839201"
+    assert normalize_description("FT23011234567 chuyen tien 0374839201") == "chuyen tien 0374839201"
+
+
+def test_normalize_strips_embedded_transaction_date():
+    # A bare 6-digit run mid-description is almost always a transaction date (differs
+    # every occurrence) — must be stripped or an otherwise-identical recurring payment
+    # would never normalize to the same key twice.
+    a = normalize_description("IBFT 220110 TO 0374839201 tien nha")
+    b = normalize_description("IBFT 220209 TO 0374839201 tien nha")
+    assert a == b == "ibft to 0374839201 tien nha"
+
+
+def test_detects_recurring_pattern_from_account_number_only_description():
+    """The exact case that used to be silently dropped: a near-numeric-only MB Bank
+    description with no merchant name, where the counterparty account number is the
+    only thing repeating."""
+    transactions = [
+        _tx(date(2026, 1, 5), "0374839201", -3_000_000),
+        _tx(date(2026, 2, 5), "0374839201", -3_000_000),
+        _tx(date(2026, 3, 5), "0374839201", -3_000_000),
+    ]
+    candidates = detect_recurring_candidates(transactions)
+    assert len(candidates) == 1
+    assert candidates[0]["frequency"] == "monthly"
+    assert candidates[0]["occurrence_count"] == 3
+
+
 def test_detects_monthly_recurring_pattern():
     transactions = [
         _tx(date(2026, 1, 5), "Netflix subscription", -260_000),

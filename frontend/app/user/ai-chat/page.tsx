@@ -946,13 +946,8 @@ export default function AiChat() {
         citations: citations.length > 0 ? citations : undefined,
       };
       setMessages(m => [...m, aiMsg]);
-      if (citations.length > 0) {
-        setAllCitations(prev => {
-          const seen = new Set(prev.map(citationKey));
-          const fresh = citations.filter(c => !seen.has(citationKey(c)));
-          return [...fresh, ...prev];
-        });
-      }
+      // Sources panel reflects this answer only — replace, don't accumulate across turns.
+      setAllCitations(citations);
     } catch {
       const errMsg: Message = {
         id: Date.now() + 1,
@@ -1078,13 +1073,6 @@ export default function AiChat() {
               {msg.transactionDetail && <MiniTransactionDetail data={msg.transactionDetail} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
-              {msg.citations && msg.citations.length > 0 && (
-                <button onClick={() => setSourcesCollapsed(false)}
-                  className="mt-2 flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 transition-fast">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
-                  {msg.citations.length} nguồn tham khảo
-                </button>
-              )}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>
