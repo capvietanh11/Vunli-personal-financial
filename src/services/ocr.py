@@ -42,7 +42,7 @@ async def scan_receipt(image_bytes: bytes, mime_type: str, categories: list[Cate
     message = HumanMessage(
         content=[
             {"type": "text", "text": _build_prompt(categories)},
-            {"type": "image_url", "image_url": f"data:{mime_type};base64,{b64}"},
+            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
         ]
     )
     structured_llm = get_llm().with_structured_output(ReceiptExtraction)
