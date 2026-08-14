@@ -82,8 +82,14 @@ export default function RegisterPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-sky-50 px-5 py-9">
-      <div className="mx-auto w-full max-w-[560px]">
+    <main className="relative min-h-screen overflow-hidden bg-gradient-to-br from-emerald-50 via-white to-sky-50 px-5 py-9">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="animate-orb-drift absolute -left-24 -top-20 h-[360px] w-[360px] rounded-full bg-emerald-200/40 blur-3xl" />
+        <div className="animate-orb-drift absolute -bottom-28 -right-20 h-[340px] w-[340px] rounded-full bg-sky-200/40 blur-3xl" style={{ animationDelay: '-10s' }} />
+        <div className="animate-orb-drift absolute right-1/4 top-1/3 h-[200px] w-[200px] rounded-full bg-emerald-100/50 blur-3xl" style={{ animationDelay: '-16s' }} />
+      </div>
+
+      <div className="relative z-10 mx-auto w-full max-w-[560px]">
         <div className="mb-8 flex items-center justify-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500 text-xl font-bold text-white shadow-sm">F</div>
           <span className="text-2xl font-bold text-slate-950">FinMate</span>

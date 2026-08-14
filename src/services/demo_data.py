@@ -3,7 +3,7 @@ admin API (POST /admin/demo-data/seed and /reset)."""
 
 import calendar
 import random
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,25 +40,32 @@ DEFAULT_CATEGORIES = [
     {"name": "Thưởng", "icon": "🎁", "color": "#f59e0b", "type": TxType.thu},
 ]
 
-DEMO_TRANSACTIONS = [
-    {"date": date(2025, 8, 1), "desc": "Lương tháng 8", "type": TxType.thu, "cat": "Lương", "amount": 15_000_000},
-    {"date": date(2025, 8, 1), "desc": "Grab đi làm", "type": TxType.chi, "cat": "Di chuyển", "amount": -85_000},
-    {"date": date(2025, 7, 31), "desc": "Bún bò Huế", "type": TxType.chi, "cat": "Ăn uống", "amount": -65_000},
-    {"date": date(2025, 7, 31), "desc": "Shopee mua sắm", "type": TxType.chi, "cat": "Mua sắm", "amount": -450_000},
-    {"date": date(2025, 7, 30), "desc": "Tiền điện tháng 7", "type": TxType.chi, "cat": "Hóa đơn", "amount": -320_000},
-    {"date": date(2025, 7, 29), "desc": "Netflix", "type": TxType.chi, "cat": "Giải trí", "amount": -179_000},
-    {"date": date(2025, 7, 28), "desc": "Cà phê Highlands", "type": TxType.chi, "cat": "Ăn uống", "amount": -75_000},
-    {"date": date(2025, 7, 27), "desc": "Thưởng dự án", "type": TxType.thu, "cat": "Thưởng", "amount": 2_000_000},
-    {"date": date(2025, 7, 26), "desc": "Grab Food gọi đồ", "type": TxType.chi, "cat": "Ăn uống", "amount": -120_000},
-    {
-        "date": date(2025, 7, 25),
-        "desc": "Momo chuyển khoản",
-        "type": TxType.chi,
-        "cat": "Khác",
-        "amount": -500_000,
-        "status": TxStatus.cho_xu_ly,
-    },
-]
+def _demo_transactions(today: date) -> list[dict]:
+    """Anchored to `today` (not a fixed calendar date) so the demo account's newest
+    transaction always lands in the current month — a hardcoded date here previously
+    drifted stale over time and silently desynced from DEMO_BUDGETS' period, which
+    made the dashboard's budget-health widget show "—" for anyone running the seed
+    long after the original fixture date."""
+    return [
+        {"date": today, "desc": "Lương tháng này", "type": TxType.thu, "cat": "Lương", "amount": 15_000_000},
+        {"date": today, "desc": "Grab đi làm", "type": TxType.chi, "cat": "Di chuyển", "amount": -85_000},
+        {"date": today - timedelta(days=1), "desc": "Bún bò Huế", "type": TxType.chi, "cat": "Ăn uống", "amount": -65_000},
+        {"date": today - timedelta(days=1), "desc": "Shopee mua sắm", "type": TxType.chi, "cat": "Mua sắm", "amount": -450_000},
+        {"date": today - timedelta(days=2), "desc": "Tiền điện tháng trước", "type": TxType.chi, "cat": "Hóa đơn", "amount": -320_000},
+        {"date": today - timedelta(days=3), "desc": "Netflix", "type": TxType.chi, "cat": "Giải trí", "amount": -179_000},
+        {"date": today - timedelta(days=4), "desc": "Cà phê Highlands", "type": TxType.chi, "cat": "Ăn uống", "amount": -75_000},
+        {"date": today - timedelta(days=5), "desc": "Thưởng dự án", "type": TxType.thu, "cat": "Thưởng", "amount": 2_000_000},
+        {"date": today - timedelta(days=6), "desc": "Grab Food gọi đồ", "type": TxType.chi, "cat": "Ăn uống", "amount": -120_000},
+        {
+            "date": today - timedelta(days=7),
+            "desc": "Momo chuyển khoản",
+            "type": TxType.chi,
+            "cat": "Khác",
+            "amount": -500_000,
+            "status": TxStatus.cho_xu_ly,
+        },
+    ]
+
 
 DEMO_BUDGETS = [
     {"cat": "Ăn uống", "limit_amount": 2_000_000},
@@ -69,11 +76,15 @@ DEMO_BUDGETS = [
     {"cat": "Sức khỏe", "limit_amount": 500_000},
 ]
 
-DEMO_GOALS = [
-    {"name": "Mua laptop", "icon": "💻", "target_amount": 20_000_000, "saved_amount": 12_000_000, "deadline": date(2025, 12, 31)},
-    {"name": "Du lịch Đà Nẵng", "icon": "✈️", "target_amount": 8_000_000, "saved_amount": 3_500_000, "deadline": date(2026, 6, 30)},
-    {"name": "Quỹ khẩn cấp", "icon": "🛡️", "target_amount": 30_000_000, "saved_amount": 10_000_000, "deadline": date(2026, 12, 31)},
-]
+
+def _demo_goals(today: date) -> list[dict]:
+    """Deadlines anchored to `today` for the same reason as _demo_transactions — a
+    fixed past deadline would silently read as "overdue" once enough real time passed."""
+    return [
+        {"name": "Mua laptop", "icon": "💻", "target_amount": 20_000_000, "saved_amount": 12_000_000, "deadline": today + timedelta(days=120)},
+        {"name": "Du lịch Đà Nẵng", "icon": "✈️", "target_amount": 8_000_000, "saved_amount": 3_500_000, "deadline": today + timedelta(days=270)},
+        {"name": "Quỹ khẩn cấp", "icon": "🛡️", "target_amount": 30_000_000, "saved_amount": 10_000_000, "deadline": today + timedelta(days=470)},
+    ]
 
 
 # ---- Additional mock users with generated transaction history ----
@@ -209,7 +220,9 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     await session.flush()
 
-    existing_cats = (await session.scalars(select(Category))).all()
+    # Global-only: a personal category (some user's own) could coincidentally share a
+    # name with a default one without meaning the default already exists.
+    existing_cats = (await session.scalars(select(Category).where(Category.user_id.is_(None)))).all()
     categories_by_name = {c.name: c for c in existing_cats}
     for c in DEFAULT_CATEGORIES:
         if c["name"] in categories_by_name:
@@ -219,10 +232,11 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         categories_by_name[c["name"]] = category
     await session.flush()
 
+    today = date.today()
     tx_count = await session.scalar(select(Transaction).where(Transaction.user_id == demo_user.id).limit(1))
     seeded_transactions = False
     if tx_count is None:
-        for tx in DEMO_TRANSACTIONS:
+        for tx in _demo_transactions(today):
             session.add(
                 Transaction(
                     user_id=demo_user.id,
@@ -237,9 +251,12 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             )
         for b in DEMO_BUDGETS:
             session.add(
-                Budget(user_id=demo_user.id, category_id=categories_by_name[b["cat"]].id, period="2025-08", limit_amount=b["limit_amount"])
+                Budget(
+                    user_id=demo_user.id, category_id=categories_by_name[b["cat"]].id,
+                    period=today.strftime("%Y-%m"), limit_amount=b["limit_amount"],
+                )
             )
-        for g in DEMO_GOALS:
+        for g in _demo_goals(today):
             session.add(
                 Goal(
                     user_id=demo_user.id, name=g["name"], icon=g["icon"], target_amount=g["target_amount"],
@@ -255,9 +272,9 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     return {
         "users": 2 + len(MOCK_USERS),
         "categories": len(categories_by_name),
-        "transactions": len(DEMO_TRANSACTIONS) if seeded_transactions else 0,
+        "transactions": len(_demo_transactions(today)) if seeded_transactions else 0,
         "budgets": len(DEMO_BUDGETS) if seeded_transactions else 0,
-        "goals": len(DEMO_GOALS) if seeded_transactions else 0,
+        "goals": len(_demo_goals(today)) if seeded_transactions else 0,
         "already_seeded": not seeded_transactions,
         "mock_users_seeded": mock_users_seeded,
         "mock_transactions": mock_users_seeded * MOCK_MONTHS * MOCK_TX_PER_MONTH,

@@ -311,10 +311,19 @@ export interface Category {
   color: string;
   type: TxType;
   is_default: boolean;
+  user_id: number | null; // null = danh mục chung; có giá trị = danh mục riêng của user đó
 }
 
 export async function listCategories(type?: TxType): Promise<Category[]> {
   return request(`/api/v1/categories${toQueryString({ type })}`);
+}
+
+export async function createCategory(payload: { name: string; icon?: string; color?: string; type: TxType }): Promise<Category> {
+  return request('/api/v1/categories', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function deleteCategory(id: number): Promise<void> {
+  return request(`/api/v1/categories/${id}`, { method: 'DELETE' });
 }
 
 // ---- Transactions ----

@@ -1,7 +1,7 @@
 from datetime import date
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, TxType
@@ -45,7 +45,13 @@ def build_scenario_tools(user_id: int) -> list[BaseTool]:
             if not months_used:
                 return "Chưa có đủ dữ liệu giao dịch để mô phỏng kịch bản này (0 tháng có giao dịch).", {}
 
-            chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+            chi_categories = (
+                await session.scalars(
+                    select(Category).where(
+                        Category.type == TxType.chi, or_(Category.user_id.is_(None), Category.user_id == user_id)
+                    )
+                )
+            ).all()
             by_name = {c.name.lower(): c.name for c in chi_categories}
 
             resolved_changes: dict[str, int] = {}

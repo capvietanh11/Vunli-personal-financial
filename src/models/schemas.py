@@ -216,6 +216,14 @@ class CategoryOut(BaseModel):
     color: str
     type: TxType
     is_default: bool
+    user_id: int | None = Field(default=None, description="None = danh mục chung; có giá trị = danh mục riêng của user đó")
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    icon: str = "📦"
+    color: str = "#94a3b8"
+    type: TxType
 
 
 class TransactionCreate(BaseModel):
@@ -465,6 +473,7 @@ class AdminCategoryOut(BaseModel):
     type: TxType
     is_default: bool
     tx_count: int = Field(..., description="Số giao dịch đang dùng danh mục này (toàn hệ thống)")
+    user_id: None = Field(default=None, description="Luôn None — admin chỉ quản lý danh mục chung, không phải danh mục riêng")
 
 
 class AdminCategoryCreate(BaseModel):

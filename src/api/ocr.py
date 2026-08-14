@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
@@ -31,7 +31,9 @@ async def preview_ocr_scan(
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="File vượt quá giới hạn 10MB")
 
-    categories = list((await db.scalars(select(Category))).all())
+    categories = list(
+        (await db.scalars(select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user.id)))).all()
+    )
     try:
         extraction = await scan_receipt(content, file.content_type, categories)
     except Exception:

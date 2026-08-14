@@ -288,3 +288,76 @@ async def test_propose_create_transaction_rejects_invalid_date(seeded_session_fa
 
     async with seeded_session_factory() as session:
         assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_resolves_own_personal_category(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(Category(id=2, user_id=1, name="Trả nợ/mượn bạn bè", icon="🤝", color="#000", type=TxType.chi, is_default=False))
+        await session.commit()
+
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+    await propose.ainvoke(
+        {"tx_date": "2025-08-05", "description": "Trả Hùng", "tx_type": "chi", "amount": 3_000_000, "category_name": "Trả nợ/mượn bạn bè"}
+    )
+
+    async with seeded_session_factory() as session:
+        payload = json.loads((await session.execute(select(AuditLog))).scalar_one().action_payload)
+        assert payload["category_id"] == 2
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_does_not_resolve_another_users_personal_category(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(User(id=2, full_name="Other", email="other@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=2, user_id=2, name="Danh mục riêng của người khác", icon="🔒", color="#000", type=TxType.chi, is_default=False))
+        await session.commit()
+
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+    result = await propose.ainvoke(
+        {"tx_date": "2025-08-05", "description": "x", "tx_type": "chi", "amount": 10000, "category_name": "Danh mục riêng của người khác"}
+    )
+    assert "không tìm thấy danh mục" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_propose_create_category_creates_pending_proposal(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_category")
+
+    result = await propose.ainvoke({"name": "Trả nợ/mượn bạn bè", "tx_type": "chi", "icon": "🤝"})
+    assert "đề xuất #" in result
+    assert "Trả nợ/mượn bạn bè" in result
+
+    async with seeded_session_factory() as session:
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        assert proposal.action == "Tạo danh mục mới"
+        assert proposal.approval == ApprovalStatus.pending
+        payload = json.loads(proposal.action_payload)
+        assert payload == {"type": "create_category", "name": "Trả nợ/mượn bạn bè", "tx_type": "chi", "icon": "🤝"}
+
+        # Nothing actually created yet.
+        assert (await session.execute(select(Category).where(Category.name == "Trả nợ/mượn bạn bè"))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_category_rejects_duplicate_of_existing(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_category")
+
+    result = await propose.ainvoke({"name": "ăn uống", "tx_type": "chi"})  # matches seeded "Ăn uống", case-insensitive
+    assert "đã tồn tại" in result
+
+    async with seeded_session_factory() as session:
+        assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_category_rejects_invalid_tx_type(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_category")
+
+    result = await propose.ainvoke({"name": "Học phí", "tx_type": "invalid"})
+    assert "không hợp lệ" in result

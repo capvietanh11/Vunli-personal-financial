@@ -73,3 +73,19 @@ h1, h2, h3, h4, h5, h6 {
 .recharts-tooltip-wrapper {
   outline: none !important;
 }
+
+/* Ambient background orbs (login/register) — slow drift, never distracting */
+@keyframes orb-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(3%, -4%) scale(1.06); }
+}
+
+.animate-orb-drift {
+  animation: orb-drift 22s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-orb-drift {
+    animation: none;
+  }
+}

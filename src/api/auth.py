@@ -114,12 +114,16 @@ async def _create_challenge(
 def _set_session_cookie(response: Response, user_id: int, role: str) -> None:
     settings = get_settings()
     token = create_access_token(user_id, role)
+    # Browsers reject "SameSite=None" without "Secure" outright, so force secure
+    # whenever samesite is "none" — independent of app_env (a cross-origin tunnel
+    # demo is still "development" but still needs this pairing to work at all).
+    secure = settings.app_env == "production" or settings.auth_cookie_samesite == "none"
     response.set_cookie(
         key=settings.auth_cookie_name,
         value=token,
         httponly=True,
-        samesite="lax",
-        secure=settings.app_env == "production",
+        samesite=settings.auth_cookie_samesite,
+        secure=secure,
         max_age=settings.access_token_expire_minutes * 60,
         path="/",
     )
@@ -351,7 +355,10 @@ async def reset_forgotten_password(payload: ResetPasswordRequest, db: AsyncSessi
 @router.post("/logout", status_code=204)
 async def logout(response: Response):
     settings = get_settings()
-    response.delete_cookie(key=settings.auth_cookie_name, path="/")
+    secure = settings.app_env == "production" or settings.auth_cookie_samesite == "none"
+    response.delete_cookie(
+        key=settings.auth_cookie_name, path="/", samesite=settings.auth_cookie_samesite, secure=secure
+    )
 
 
 @router.get("/me", response_model=AuthUserOut)

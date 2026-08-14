@@ -34,11 +34,11 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 | AI Agent | LangGraph (`create_react_agent`) + Gemini (`langchain-google-genai`) |
 | Backend | FastAPI + Python 3.11, async SQLAlchemy 2.0 + Alembic |
 | Frontend | Next.js 15 + React 19 + TypeScript + Tailwind v4 |
-| Database | SQLite (dev, đang dùng) / PostgreSQL (prod-ready, chỉ đổi `DATABASE_URL`) |
+| Database | PostgreSQL (qua `docker compose up`, xem `docker-compose.yml`) — SQLite vẫn dùng được (chỉ đổi `DATABASE_URL`) nhưng không còn là mặc định |
 | Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
 | Auth | bcrypt password hash + JWT trong httpOnly cookie |
 | Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
-| Testing | pytest + pytest-asyncio (239 tests, in-memory SQLite, không gọi API thật) |
+| Testing | pytest + pytest-asyncio (299 tests, in-memory SQLite, không gọi API thật) |
 
 ## Quick Start
 
@@ -55,7 +55,10 @@ cp .env.example .env
 
 pip install -r requirements.txt
 
-# áp dụng migration (tạo bảng trong data/app.db nếu chưa có)
+# khởi động PostgreSQL (chỉ service DB, không cần build backend/frontend image)
+docker compose up -d postgres
+
+# áp dụng migration (tạo bảng trong Postgres)
 python -m alembic upgrade head
 
 # tùy chọn: seed dữ liệu demo (2 user, 9 danh mục, giao dịch/ngân sách/mục tiêu mẫu)
@@ -92,7 +95,7 @@ Chạy `python scripts/seed_db.py` cũng tạo thêm 4 tài khoản mock (`bich@
 ### Chạy test
 
 ```bash
-pytest -q                      # backend — 239 test, SQLite in-memory riêng mỗi test, không gọi API thật
+pytest -q                      # backend — 299 test, SQLite in-memory riêng mỗi test, không gọi API thật
 ruff check src tests           # lint
 cd frontend && npx tsc --noEmit  # frontend type-check
 ```
@@ -106,7 +109,7 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 | `LLM_PROVIDER` | — | `google` (mặc định) / `openai` / `openai_compatible` |
 | `GOOGLE_API_KEY` | ✅ (nếu dùng Gemini) | Bắt buộc để agent hoạt động thật |
 | `SECRET_KEY` | ✅ ngoài dev | Ký JWT session — đổi khỏi giá trị mặc định insecure |
-| `DATABASE_URL` | — | Mặc định `sqlite+aiosqlite:///./data/app.db`; đổi sang `postgresql+asyncpg://...` cho prod |
+| `DATABASE_URL` | — | Mặc định `postgresql+asyncpg://finmate:finmate@localhost:5432/finmate` (khớp `docker-compose.yml`); có thể đổi lại sang `sqlite+aiosqlite:///...` nếu muốn chạy không cần Postgres |
 | `CHROMA_PERSIST_DIR` | — | Nơi lưu vector index RAG |
 | `SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM_EMAIL` | ✅ ở prod | Gửi OTP thật và alert email — bỏ trống thì OTP debug-mode + alert chỉ log warning |
 | `ADMIN_ALERT_EMAIL` | — | Email nhận cảnh báo khi DB offline / thiếu API key / tỉ lệ lỗi vượt ngưỡng |

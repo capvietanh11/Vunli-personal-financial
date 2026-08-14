@@ -6,7 +6,7 @@ import pytest_asyncio
 from sqlalchemy import select
 
 from src.agents.tools.wallet_tools import build_wallet_tools
-from src.db.models import ApprovalStatus, AuditLog, Goal, Role, Transaction, TxSource, TxType, User
+from src.db.models import ApprovalStatus, AuditLog, Category, Goal, Role, Transaction, TxSource, TxType, User
 from src.services.wallet import get_wallet_balance
 from tests.conftest import make_test_session_factory
 
@@ -107,8 +107,43 @@ async def test_propose_wallet_transfer_to_person_creates_pending_proposal(seeded
             "type": "wallet_transfer_to_person",
             "recipient_name": "Nam",
             "amount": 200000,
+            "category_id": None,
             "reason": "trả tiền ăn trưa",
         }
+
+
+@pytest.mark.asyncio
+async def test_propose_wallet_transfer_to_person_resolves_category_name(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(Category(id=1, name="Trả nợ/mượn bạn bè", icon="💸", color="#000", type=TxType.chi, is_default=True))
+        await session.commit()
+
+    tools = build_wallet_tools(user_id=1)
+    result = await _tool(tools, "propose_wallet_transfer_to_person").ainvoke(
+        {"recipient_name": "Hùng", "amount": 3_000_000, "category_name": "trả nợ/mượn bạn bè"}
+    )
+    assert "đề xuất #" in result
+    assert "không tìm thấy danh mục" not in result
+
+    async with seeded_session_factory() as session:
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        payload = json.loads(proposal.action_payload)
+        assert payload["category_id"] == 1
+
+
+@pytest.mark.asyncio
+async def test_propose_wallet_transfer_to_person_unknown_category_still_creates_proposal(seeded_session_factory):
+    tools = build_wallet_tools(user_id=1)
+    result = await _tool(tools, "propose_wallet_transfer_to_person").ainvoke(
+        {"recipient_name": "Hùng", "amount": 3_000_000, "category_name": "Không tồn tại"}
+    )
+    assert "đề xuất #" in result
+    assert "không tìm thấy danh mục" in result
+
+    async with seeded_session_factory() as session:
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        payload = json.loads(proposal.action_payload)
+        assert payload["category_id"] is None
 
 
 @pytest.mark.asyncio

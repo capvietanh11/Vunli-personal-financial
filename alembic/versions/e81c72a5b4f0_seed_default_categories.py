@@ -39,7 +39,11 @@ def _categories_table() -> sa.Table:
         sa.column("name", sa.String(100)),
         sa.column("icon", sa.String(16)),
         sa.column("color", sa.String(16)),
-        sa.column("type", sa.String(10)),
+        # Must match the real column's type, not just its storage shape: Postgres's
+        # actual `categories.type` is a native "txtype" enum, and asyncpg won't
+        # implicitly cast a plain VARCHAR bind parameter to it (SQLite doesn't care
+        # either way, since it has no native enum type).
+        sa.column("type", sa.Enum("chi", "thu", name="txtype")),
         sa.column("is_default", sa.Boolean()),
     )
 

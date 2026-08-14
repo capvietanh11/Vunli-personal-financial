@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
+    # "lax" works for same-site setups (localhost, or frontend+backend behind one
+    # domain). Cross-origin deployments — e.g. frontend and backend on two different
+    # tunnel/subdomains — need "none", which browsers only honor when the cookie is
+    # also Secure (HTTPS), so secure is forced on automatically whenever this is "none".
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
 
     # LLM
     llm_provider: Literal["google", "openai", "openai_compatible"] = "openai"
@@ -45,9 +50,12 @@ class Settings(BaseSettings):
     web_cache_ttl_hours: int = Field(default=24, ge=1, le=720)
     web_cache_relevance_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
 
-    # Database — async drivers throughout so dev (SQLite) and prod (PostgreSQL)
-    # only differ by this URL: sqlite+aiosqlite:///... in dev, postgresql+asyncpg://... in prod
-    database_url: str = "sqlite+aiosqlite:///./data/app.db"
+    # Database — PostgreSQL everywhere (see docker-compose.yml's postgres service).
+    # SQLite is still supported (async driver swap is just this URL, e.g.
+    # sqlite+aiosqlite:///./data/app.db) and is what tests run on for speed/isolation
+    # (tests/conftest.py builds its own in-memory engine, ignoring this setting), but
+    # it's no longer the default for the running app.
+    database_url: str = "postgresql+asyncpg://finmate:finmate@localhost:5432/finmate"
 
     # Vector Store — persisted, gitignored index built from knowledge_base_dir by
     # scripts/ingest_knowledge.py; the source documents themselves are tracked in git.

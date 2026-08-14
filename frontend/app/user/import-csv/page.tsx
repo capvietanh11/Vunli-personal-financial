@@ -204,10 +204,10 @@ export default function ImportCSV() {
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
               className={`block border-2 border-dashed rounded-2xl p-14 text-center cursor-pointer transition-fast ${dragging ? 'border-emerald-400 bg-emerald-50 scale-[1.01]' : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-slate-100'}`}>
-              <input type="file" accept=".csv,.xlsx,.xls" onChange={handleFileInput} className="hidden" />
+              <input type="file" accept=".csv,.xlsx,.xls,.txt" onChange={handleFileInput} className="hidden" />
               <Upload className="w-10 h-10 mb-4 mx-auto text-slate-400" />
-              <p className="font-semibold text-slate-900 mb-1">Kéo & thả file CSV hoặc Excel vào đây</p>
-              <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file .csv/.xlsx (tối đa 10MB)</p>
+              <p className="font-semibold text-slate-900 mb-1">Kéo & thả file CSV, Excel hoặc TXT vào đây</p>
+              <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file .csv/.xlsx/.txt (tối đa 10MB)</p>
               <span className="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white inline-block">
                 Chọn file
               </span>

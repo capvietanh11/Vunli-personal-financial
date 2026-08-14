@@ -1,7 +1,7 @@
 from datetime import date
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, Transaction, TxType
@@ -189,7 +189,14 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                 if not category:
                     return "Cần chỉ rõ tên danh mục (category) để vẽ biểu đồ xu hướng theo danh mục.", {}
 
-                chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+                chi_categories = (
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType.chi,
+                            or_(Category.user_id.is_(None), Category.user_id == user_id),
+                        )
+                    )
+                ).all()
                 # Matched in Python, not SQL — SQLite's LOWER() is ASCII-only and mangles
                 # Vietnamese diacritics, same reasoning as elsewhere in this codebase.
                 cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
@@ -325,7 +332,13 @@ def build_budget_card_tools(user_id: int) -> list[BaseTool]:
         async with AsyncSessionLocal() as session:
             # Matched in Python, not SQL — SQLite's LOWER() doesn't fold Vietnamese
             # diacritics, so func.lower() would silently never match here.
-            chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+            chi_categories = (
+                await session.scalars(
+                    select(Category).where(
+                        Category.type == TxType.chi, or_(Category.user_id.is_(None), Category.user_id == user_id)
+                    )
+                )
+            ).all()
             cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
             if cat is None:
                 return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}

@@ -9,6 +9,7 @@ from src.db.models import (
     ApprovalStatus,
     AuditLog,
     Budget,
+    Category,
     Goal,
     Notification,
     OverallBudget,
@@ -551,6 +552,23 @@ async def test_approve_wallet_transfer_to_person_debits_wallet_and_creates_trans
 
 
 @pytest.mark.asyncio
+async def test_approve_wallet_transfer_to_person_sets_category(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        await _seed_wallet_balance(session, 1_000_000)
+        session.add(Category(id=2, name="Trả nợ/mượn bạn bè", icon="💸", color="#000", type=TxType.chi, is_default=True))
+        await session.commit()
+
+    proposal_id = await _seed_pending_wallet_to_person_proposal(session_factory, category_id=2)
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        tx = (await session.execute(select(Transaction).where(Transaction.amount == -200_000))).scalar_one()
+        assert tx.category_id == 2
+
+
+@pytest.mark.asyncio
 async def test_approve_wallet_transfer_to_person_insufficient_balance(client_with_db):
     client, session_factory = client_with_db
     async with session_factory() as session:
@@ -563,3 +581,77 @@ async def test_approve_wallet_transfer_to_person_insufficient_balance(client_wit
 
     async with session_factory() as session:
         assert await get_wallet_balance(session, 1) == 50_000  # unchanged — no debit transaction created
+
+
+async def _seed_pending_create_category_proposal(session_factory, **payload_overrides) -> int:
+    payload = {"type": "create_category", "name": "Trả nợ/mượn bạn bè", "tx_type": "chi", "icon": "🤝"}
+    payload.update(payload_overrides)
+
+    async with session_factory() as session:
+        proposal = AuditLog(
+            user_id=1,
+            action="Tạo danh mục mới",
+            old_value=None,
+            new_value=f"{payload['icon']} {payload['name']} ({payload['tx_type']})",
+            source=ActionSource.ai_agent,
+            approval=ApprovalStatus.pending,
+            result="pending",
+            action_payload=json.dumps(payload),
+        )
+        session.add(proposal)
+        await session.commit()
+        await session.refresh(proposal)
+        return proposal.id
+
+
+@pytest.mark.asyncio
+async def test_approve_create_category_creates_personal_category(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_create_category_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        category = (
+            await session.execute(select(Category).where(Category.name == "Trả nợ/mượn bạn bè"))
+        ).scalar_one()
+        assert category.user_id == 1
+        assert category.is_default is False
+        assert category.icon == "🤝"
+        assert category.type == TxType.chi
+
+
+@pytest.mark.asyncio
+async def test_approve_create_category_rejects_duplicate(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Category(user_id=1, name="Trả nợ/mượn bạn bè", icon="🤝", color="#000", type=TxType.chi, is_default=False))
+        await session.commit()
+
+    proposal_id = await _seed_pending_create_category_proposal(session_factory)
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 409
+
+    async with session_factory() as session:
+        count = len(
+            (await session.execute(select(Category).where(Category.name == "Trả nợ/mượn bạn bè"))).scalars().all()
+        )
+        assert count == 1  # still just the one seeded — approval didn't add a duplicate
+
+        proposal = await session.get(AuditLog, proposal_id)
+        assert proposal.approval == ApprovalStatus.pending  # left pending, not silently approved
+
+
+@pytest.mark.asyncio
+async def test_reject_create_category_does_not_create_it(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_create_category_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/reject")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        assert (
+            await session.execute(select(Category).where(Category.name == "Trả nợ/mượn bạn bè"))
+        ).scalars().first() is None

@@ -3,7 +3,7 @@ import re
 from datetime import date
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, OverallBudget, Transaction, TxType
@@ -275,7 +275,14 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
         async with AsyncSessionLocal() as session:
             if category:
-                chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+                chi_categories = (
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType.chi,
+                            or_(Category.user_id.is_(None), Category.user_id == user_id),
+                        )
+                    )
+                ).all()
                 matched = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
                 if matched is None:
                     return f"Không tìm thấy danh mục chi tiêu '{category}'."
@@ -386,7 +393,14 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                 return "Chưa có đủ lịch sử chi tiêu (cần ít nhất 1 tháng dữ liệu đã hoàn thành) để gợi ý ngân sách."
 
             if category:
-                chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+                chi_categories = (
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType.chi,
+                            or_(Category.user_id.is_(None), Category.user_id == user_id),
+                        )
+                    )
+                ).all()
                 matched = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
                 if matched is None:
                     return f"Không tìm thấy danh mục chi tiêu '{category}'."
