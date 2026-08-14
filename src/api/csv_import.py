@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
@@ -23,17 +23,19 @@ async def preview_csv_import(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if not file.filename or not file.filename.lower().endswith((".csv", ".xlsx", ".xls")):
-        raise HTTPException(status_code=400, detail="Vui lòng tải lên file .csv hoặc .xlsx")
+    if not file.filename or not file.filename.lower().endswith((".csv", ".xlsx", ".xls", ".txt")):
+        raise HTTPException(status_code=400, detail="Vui lòng tải lên file .csv, .xlsx hoặc .txt")
 
     content = await file.read()
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="File vượt quá giới hạn 10MB")
 
-    rows = await parse_csv_preview(db, content, file.filename)
+    rows = await parse_csv_preview(db, content, user.id, file.filename)
 
     if auto_categorize:
-        categories = (await db.scalars(select(Category))).all()
+        categories = (
+            await db.scalars(select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user.id)))
+        ).all()
         suggestions = await suggest_categories(rows, categories)
         for row in rows:
             if row.row_number in suggestions:

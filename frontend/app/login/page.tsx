@@ -97,36 +97,50 @@ export default function LoginPage() {
 
   return (
     <main className="min-h-screen bg-[#effcf7] lg:grid lg:grid-cols-[45%_55%]">
-      <section className="hidden min-h-screen flex-col justify-between bg-gradient-to-br from-[#079668] to-[#047453] px-14 py-14 text-white lg:flex">
-        <Logo />
-
-        <div className="max-w-[510px]">
-          <div className="mb-10 h-1 w-20 rounded-full bg-white/40" />
-          <h1 className="mb-6 text-[44px] font-bold leading-[1.25]">
-            Hiểu dòng tiền.<br />Làm chủ tài chính.
-          </h1>
-          <p className="mb-10 text-[21px] leading-9 text-white/90">
-            FinMate tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
-          </p>
-
-          <div className="grid grid-cols-2 gap-5">
-            {features.map((feature) => (
-              <div key={feature.title} className="min-h-32 rounded-2xl border border-white/15 bg-white/10 p-5">
-                <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {feature.icon}
-                </svg>
-                <h2 className="mt-3 font-semibold">{feature.title}</h2>
-                <p className="mt-1 text-sm leading-5 text-white/70">{feature.description}</p>
-              </div>
-            ))}
-          </div>
+      <section className="relative hidden min-h-screen overflow-hidden bg-gradient-to-br from-[#079668] to-[#047453] lg:block">
+        {/* Ambient background orbs — decorative only, kept out of the a11y tree */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="animate-orb-drift absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-white/10 blur-3xl" />
+          <div className="animate-orb-drift absolute -bottom-32 -right-16 h-[380px] w-[380px] rounded-full bg-emerald-300/20 blur-3xl" style={{ animationDelay: '-9s' }} />
+          <div className="animate-orb-drift absolute bottom-1/3 left-1/4 h-[220px] w-[220px] rounded-full bg-white/10 blur-3xl" style={{ animationDelay: '-15s' }} />
         </div>
 
-        <p className="text-sm text-white/80">© 2026 FinMate. Bảo lưu mọi quyền.</p>
+        <div className="relative z-10 flex h-full min-h-screen flex-col justify-between px-14 py-14 text-white">
+          <Logo />
+
+          <div className="max-w-[510px]">
+            <div className="mb-10 h-1 w-20 rounded-full bg-white/40" />
+            <h1 className="mb-6 text-[44px] font-bold leading-[1.25]">
+              Hiểu dòng tiền.<br />Làm chủ tài chính.
+            </h1>
+            <p className="mb-10 text-[21px] leading-9 text-white/90">
+              FinMate tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
+            </p>
+
+            <div className="grid grid-cols-2 gap-5">
+              {features.map((feature) => (
+                <div key={feature.title} className="min-h-32 rounded-2xl border border-white/15 bg-white/10 p-5">
+                  <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {feature.icon}
+                  </svg>
+                  <h2 className="mt-3 font-semibold">{feature.title}</h2>
+                  <p className="mt-1 text-sm leading-5 text-white/70">{feature.description}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-sm text-white/80">© 2026 FinMate. Bảo lưu mọi quyền.</p>
+        </div>
       </section>
 
-      <section className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
-        <div className="w-full max-w-[560px]">
+      <section className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-10 sm:px-10">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="animate-orb-drift absolute -right-20 -top-16 h-[300px] w-[300px] rounded-full bg-emerald-200/40 blur-3xl" />
+          <div className="animate-orb-drift absolute -bottom-24 -left-16 h-[260px] w-[260px] rounded-full bg-emerald-100/50 blur-3xl" style={{ animationDelay: '-11s' }} />
+        </div>
+
+        <div className="relative z-10 w-full max-w-[560px]">
           <div className="mb-8 flex justify-center text-emerald-700 lg:hidden">
             <Logo />
           </div>

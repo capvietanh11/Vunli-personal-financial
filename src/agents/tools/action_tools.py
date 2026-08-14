@@ -2,7 +2,7 @@ import json
 from datetime import date
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, OverallBudget, TxType
@@ -35,8 +35,15 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
         async with AsyncSessionLocal() as session:
             # Matched in Python, not SQL: SQLite's LOWER() is ASCII-only and mangles
             # Vietnamese diacritics (e.g. "Ăn uống"), so a SQL-side case-insensitive
-            # compare would silently miss real categories.
-            chi_categories = (await session.scalars(select(Category).where(Category.type == TxType.chi))).all()
+            # compare would silently miss real categories. Includes this user's
+            # personal categories, not just global ones.
+            chi_categories = (
+                await session.scalars(
+                    select(Category).where(
+                        Category.type == TxType.chi, or_(Category.user_id.is_(None), Category.user_id == user_id)
+                    )
+                )
+            ).all()
             category = next((c for c in chi_categories if c.name.lower() == category_name.lower()), None)
             if category is None:
                 return f"Không tìm thấy danh mục chi tiêu '{category_name}'. Không thể tạo đề xuất."
@@ -232,7 +239,12 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
                 # Matched in Python for the same reason as propose_budget_update: SQLite's
                 # LOWER() is ASCII-only and mangles Vietnamese diacritics.
                 same_type_categories = (
-                    await session.scalars(select(Category).where(Category.type == TxType(tx_type)))
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType(tx_type),
+                            or_(Category.user_id.is_(None), Category.user_id == user_id),
+                        )
+                    )
                 ).all()
                 matched = next((c for c in same_type_categories if c.name.lower() == category_name.lower()), None)
                 if matched:
@@ -270,4 +282,67 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì được ghi nhận."
         )
 
-    return [propose_budget_update, propose_overall_budget_update, propose_create_goal, propose_create_transaction]
+    @tool
+    async def propose_create_category(name: str, tx_type: str, icon: str = "📦") -> str:
+        """Đề xuất tạo MỘT danh mục cá nhân mới — dùng khi không có danh mục nào có sẵn
+        (chung hoặc riêng của người dùng) phù hợp với một khoản thu/chi mà người dùng vừa
+        mô tả, và người dùng đồng ý tạo danh mục mới thay vì chọn một danh mục có sẵn.
+
+        KHÔNG tạo ngay — chỉ tạo một đề xuất đang chờ người dùng phê duyệt trong giao
+        diện chat. Danh mục này là RIÊNG của người dùng hiện tại (không hiển thị cho
+        người dùng khác) — khác với danh mục chung do admin quản lý.
+
+        LƯU Ý: đề xuất giao dịch/chuyển khoản liên quan (nếu có) nên được tạo NGAY SAU
+        đề xuất này trong cùng lượt trả lời — nhưng vì danh mục mới chưa thực sự tồn tại
+        cho đến khi được phê duyệt, giao dịch đó sẽ tạm thời chưa phân loại được; hãy nói
+        rõ với người dùng là họ có thể tự sửa lại danh mục cho giao dịch sau khi phê
+        duyệt đề xuất danh mục mới.
+
+        Args:
+            name: Tên danh mục mới (ví dụ "Trả nợ/mượn bạn bè", "Học phí").
+            tx_type: "chi" cho danh mục chi tiêu, "thu" cho danh mục thu nhập.
+            icon: Một emoji đại diện phù hợp, để mặc định "📦" nếu không chắc.
+        """
+        if tx_type not in ("chi", "thu"):
+            return f"Loại danh mục '{tx_type}' không hợp lệ. Phải là 'chi' hoặc 'thu'."
+        if not name.strip():
+            return "Cần tên danh mục để tạo đề xuất."
+
+        async with AsyncSessionLocal() as session:
+            same_type_categories = (
+                await session.scalars(
+                    select(Category).where(
+                        Category.type == TxType(tx_type),
+                        or_(Category.user_id.is_(None), Category.user_id == user_id),
+                    )
+                )
+            ).all()
+            if any(c.name.lower() == name.lower() for c in same_type_categories):
+                return f"Danh mục '{name}' đã tồn tại (chung hoặc riêng của bạn) — không cần tạo mới."
+
+            proposal = AuditLog(
+                user_id=user_id,
+                action="Tạo danh mục mới",
+                old_value=None,
+                new_value=f"{icon} {name} ({tx_type})",
+                source=ActionSource.ai_agent,
+                approval=ApprovalStatus.pending,
+                result="pending",
+                action_payload=json.dumps({"type": "create_category", "name": name, "tx_type": tx_type, "icon": icon}),
+            )
+            session.add(proposal)
+            await session.commit()
+            await session.refresh(proposal)
+
+        return (
+            f"Đã tạo đề xuất #{proposal.id}: tạo danh mục riêng '{name}' ({tx_type}). "
+            "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì được tạo."
+        )
+
+    return [
+        propose_budget_update,
+        propose_overall_budget_update,
+        propose_create_goal,
+        propose_create_transaction,
+        propose_create_category,
+    ]

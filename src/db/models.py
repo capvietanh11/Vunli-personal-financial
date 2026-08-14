@@ -4,7 +4,7 @@ import enum
 from datetime import date, datetime
 
 from sqlalchemy import Enum as SqlEnum
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -146,10 +146,27 @@ class OtpChallenge(Base):
 
 
 class Category(Base):
+    """`user_id` NULL = global/system category (admin-managed, visible to everyone).
+    `user_id` set = personal category, visible only to that user — created either by
+    the user themselves or proposed by the AI agent (HITL). Uniqueness is enforced by
+    the two partial indexes below rather than one flat (name, type) constraint, since
+    two different users (or a user and the global set) are allowed to reuse the same
+    category name."""
+
     __tablename__ = "categories"
-    __table_args__ = (UniqueConstraint("name", "type", name="uq_category_name_type"),)
+    __table_args__ = (
+        Index(
+            "uq_category_global_name_type", "name", "type", unique=True,
+            sqlite_where=text("user_id IS NULL"), postgresql_where=text("user_id IS NULL"),
+        ),
+        Index(
+            "uq_category_personal_user_name_type", "user_id", "name", "type", unique=True,
+            sqlite_where=text("user_id IS NOT NULL"), postgresql_where=text("user_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, default=None)
     name: Mapped[str] = mapped_column(String(100))
     icon: Mapped[str] = mapped_column(String(16), default="")
     color: Mapped[str] = mapped_column(String(16), default="#94a3b8")

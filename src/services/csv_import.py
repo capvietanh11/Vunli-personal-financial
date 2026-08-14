@@ -1,5 +1,5 @@
-"""Parses an uploaded transactions statement (CSV or Excel .xlsx/.xls) into validated
-preview rows.
+"""Parses an uploaded transactions statement (CSV, Excel .xlsx/.xls, or plain-text
+.txt) into validated preview rows.
 
 Two shapes are understood:
 - The app's own simple template: date, description, type ("thu"|"chi"), amount,
@@ -12,6 +12,12 @@ Two shapes are understood:
 Both are handled by scanning the first rows for whichever one actually looks like a
 header (via _COLUMN_ALIASES), then reading positionally from there — no assumption
 that row 1 is the header or that column names are exactly "date"/"description"/etc.
+
+.txt is treated as delimited text with an unknown separator (some banks export
+comma/semicolon/tab/pipe-delimited statements with a .txt extension instead of .csv)
+— the delimiter is sniffed per file, falling back to comma, then fed through the exact
+same grid pipeline as .csv. It is NOT for free-form notes/prose; a .txt file still
+needs the same row/column shape as a CSV to be parsed.
 """
 
 import csv
@@ -19,7 +25,7 @@ import io
 from datetime import date, datetime
 
 from openpyxl import load_workbook
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Category, TxType
@@ -85,6 +91,19 @@ def _read_csv_grid(content: bytes) -> list[list[str]]:
     return list(csv.reader(io.StringIO(text)))
 
 
+def _read_txt_grid(content: bytes) -> list[list[str]]:
+    """.txt bank exports use whatever delimiter that bank's software happened to pick
+    (comma, semicolon, tab, pipe) — sniff it from a sample instead of assuming comma,
+    falling back to comma if the sample is too small/regular for Sniffer to tell."""
+    text = content.decode("utf-8-sig")
+    sample = text[:4096]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+    except csv.Error:
+        dialect = csv.excel
+    return list(csv.reader(io.StringIO(text), dialect))
+
+
 def _read_xlsx_grid(content: bytes) -> list[list[str]]:
     workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     try:
@@ -129,16 +148,21 @@ def _cell(row: list[str], column_map: dict[str, int], field: str) -> str:
     return row[idx].strip()
 
 
-async def parse_csv_preview(db: AsyncSession, content: bytes, filename: str = "") -> list[CsvImportRow]:
-    is_excel = filename.lower().endswith((".xlsx", ".xls"))
+async def parse_csv_preview(db: AsyncSession, content: bytes, user_id: int, filename: str = "") -> list[CsvImportRow]:
+    lower_name = filename.lower()
     try:
-        grid = _read_xlsx_grid(content) if is_excel else _read_csv_grid(content)
+        if lower_name.endswith((".xlsx", ".xls")):
+            grid = _read_xlsx_grid(content)
+        elif lower_name.endswith(".txt"):
+            grid = _read_txt_grid(content)
+        else:
+            grid = _read_csv_grid(content)
     except Exception:
         return [
             CsvImportRow(
                 row_number=0, tx_date=None, description=None, type=None, amount=None,
                 category_name=None, matched_category_id=None, note=None, valid=False,
-                error="Không đọc được file — hãy kiểm tra định dạng (.csv hoặc .xlsx) và thử lại.",
+                error="Không đọc được file — hãy kiểm tra định dạng (.csv, .xlsx hoặc .txt) và thử lại.",
             )
         ]
 
@@ -157,7 +181,9 @@ async def parse_csv_preview(db: AsyncSession, content: bytes, filename: str = ""
     column_map, header_row_index = header
     has_debit_credit = "debit" in column_map and "credit" in column_map
 
-    categories = (await db.scalars(select(Category))).all()
+    categories = (
+        await db.scalars(select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user_id)))
+    ).all()
     category_lookup = {(c.name.lower(), c.type): c.id for c in categories}
 
     rows: list[CsvImportRow] = []

@@ -1,10 +1,10 @@
 import json
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from src.db.base import AsyncSessionLocal
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Goal
+from src.db.models import ActionSource, ApprovalStatus, AuditLog, Category, Goal, TxType
 from src.services.wallet import get_wallet_balance
 
 
@@ -75,7 +75,9 @@ def build_wallet_tools(user_id: int) -> list[BaseTool]:
         )
 
     @tool
-    async def propose_wallet_transfer_to_person(recipient_name: str, amount: int, reason: str = "") -> str:
+    async def propose_wallet_transfer_to_person(
+        recipient_name: str, amount: int, category_name: str = "", reason: str = ""
+    ) -> str:
         """Đề xuất chuyển tiền từ ví (mock) cho MỘT người khác — dùng khi người dùng nói
         kiểu "chuyển 200k cho Nam", "trả Lan 500k tiền ăn trưa".
 
@@ -83,9 +85,17 @@ def build_wallet_tools(user_id: int) -> list[BaseTool]:
         giao diện chat. Đây là chuyển khoản MOCK (không kết nối ví điện tử thật) — số tiền
         chỉ được trừ khỏi số dư ví nội bộ và ghi nhận thành một giao dịch chi.
 
+        QUAN TRỌNG: chỉ đây tên người nhận, KHÔNG tự nói lên khoản tiền dùng để làm gì —
+        nếu người dùng chưa nói rõ mục đích (ví dụ chỉ "chuyển 3 triệu cho Hoàng Thế Hùng"
+        mà không kèm lý do), PHẢI hỏi lại bằng request_user_input trước khi gọi công cụ
+        này, theo QUY TẮC KHÔNG ĐOÁN MÒ DANH MỤC — xem chi tiết trong system prompt.
+
         Args:
             recipient_name: Tên người nhận (ví dụ "Nam", "Lan").
             amount: Số tiền cần chuyển (VND nguyên, dương).
+            category_name: Tên danh mục chi phù hợp với mục đích chuyển khoản (ví dụ "Ăn
+                uống", "Trả nợ/mượn bạn bè"). Để trống nếu người dùng chủ động nói không
+                rõ/không cần phân loại.
             reason: Lý do/ghi chú chuyển khoản nếu người dùng có nhắc tới, để trống nếu không có.
         """
         if amount <= 0:
@@ -94,6 +104,26 @@ def build_wallet_tools(user_id: int) -> list[BaseTool]:
             return "Cần tên người nhận để tạo đề xuất."
 
         async with AsyncSessionLocal() as session:
+            category_id = None
+            category_note = ""
+            if category_name:
+                # Matched in Python, not SQL: SQLite's LOWER() is ASCII-only and mangles
+                # Vietnamese diacritics — same reasoning as propose_create_transaction.
+                # Includes this user's personal categories, not just global ones.
+                chi_categories = (
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType.chi,
+                            or_(Category.user_id.is_(None), Category.user_id == user_id),
+                        )
+                    )
+                ).all()
+                matched = next((c for c in chi_categories if c.name.lower() == category_name.lower()), None)
+                if matched:
+                    category_id = matched.id
+                else:
+                    category_note = f" (không tìm thấy danh mục '{category_name}', để chưa phân loại)"
+
             balance = await get_wallet_balance(session, user_id)
             wallet_display = f"Số dư ví hiện tại: {balance:,}đ"
             if balance < amount:
@@ -112,6 +142,7 @@ def build_wallet_tools(user_id: int) -> list[BaseTool]:
                         "type": "wallet_transfer_to_person",
                         "recipient_name": recipient_name,
                         "amount": amount,
+                        "category_id": category_id,
                         "reason": reason or None,
                     }
                 ),
@@ -121,7 +152,7 @@ def build_wallet_tools(user_id: int) -> list[BaseTool]:
             await session.refresh(proposal)
 
         return (
-            f"Đã tạo đề xuất #{proposal.id}: chuyển {amount:,}đ từ ví cho {recipient_name}. "
+            f"Đã tạo đề xuất #{proposal.id}: chuyển {amount:,}đ từ ví cho {recipient_name}{category_note}. "
             f"{wallet_display}. Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì được chuyển."
         )
 

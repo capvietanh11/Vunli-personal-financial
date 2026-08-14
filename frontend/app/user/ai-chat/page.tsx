@@ -7,7 +7,7 @@ import {
   type BudgetCard, type Category, type ChartData, type CsvImportConfirmRow, type CsvImportPreview,
   type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal,
   type TransactionDetail, type TransactionListData, type UserInputRequest,
-  type WebCitation, approveProposal, clearChatHistory, confirmCsvImport, confirmOcrScan, getProposal,
+  type WebCitation, apiGetMe, approveProposal, clearChatHistory, confirmCsvImport, confirmOcrScan, getProposal,
   listCategories, listChatHistory, previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage,
   setMessageFeedback,
 } from '@/lib/api';
@@ -37,6 +37,7 @@ interface Message {
   messageId?: number;
   feedback?: 'up' | 'down';
   proposalId?: number;
+  proposalStatus?: 'approved' | 'rejected';
   userInputRequest?: UserInputRequest;
   chartData?: ChartData;
   dashboardData?: DashboardSummary;
@@ -680,9 +681,10 @@ function MiniUserInput({ req, onAnswer }: { req: UserInputRequest; onAnswer: (te
 interface HITLModalProps {
   proposalId: number;
   onClose: () => void;
+  onResolved: (approval: 'approved' | 'rejected') => void;
 }
 
-function HITLModal({ proposalId, onClose }: HITLModalProps) {
+function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -693,9 +695,17 @@ function HITLModal({ proposalId, onClose }: HITLModalProps) {
     setProposal(null);
     setError('');
     getProposal(proposalId)
-      .then(setProposal)
+      .then(fetched => {
+        setProposal(fetched);
+        // Covers reopening a proposal already resolved earlier (e.g. after a page
+        // reload, where the chat message's local state doesn't know the outcome yet).
+        if (fetched.approval === 'approved' || fetched.approval === 'rejected') {
+          onResolved(fetched.approval);
+        }
+      })
       .catch(() => setError('Không thể tải đề xuất. Vui lòng thử lại.'))
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposalId]);
 
   const decide = async (approve: boolean) => {
@@ -703,6 +713,7 @@ function HITLModal({ proposalId, onClose }: HITLModalProps) {
     try {
       const updated = approve ? await approveProposal(proposalId) : await rejectProposal(proposalId);
       setProposal(updated);
+      onResolved(updated.approval as 'approved' | 'rejected');
     } catch {
       setError('Không thể xử lý đề xuất. Vui lòng thử lại.');
     } finally {
@@ -822,7 +833,7 @@ function renderAiText(text: string) {
 const WELCOME_MESSAGE: Message = {
   id: 0,
   role: 'ai',
-  text: 'Xin chào! Tôi là **FinMate AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!',
+  text: 'Xin chào! Tôi là **FinMate AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n📎 Mẹo: bấm nút ghim cạnh ô nhập để đính kèm ảnh hóa đơn (mình tự đọc bằng OCR) hoặc file sao kê CSV/Excel/TXT ngay tại đây.',
 };
 
 export default function AiChat() {
@@ -834,6 +845,7 @@ export default function AiChat() {
   const [sourcesCollapsed, setSourcesCollapsed] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [userFirstName, setUserFirstName] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -843,6 +855,12 @@ export default function AiChat() {
 
   useEffect(() => {
     listCategories('chi').then(setCategories).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    apiGetMe()
+      .then(me => setUserFirstName(me.full_name.trim().split(/\s+/).pop() ?? ''))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -898,6 +916,10 @@ export default function AiChat() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading, historyLoading]);
+
+  const markProposalResolved = (proposalId: number, approval: 'approved' | 'rejected') => {
+    setMessages(m => m.map(x => x.proposalId === proposalId ? { ...x, proposalStatus: approval } : x));
+  };
 
   const handleClearHistory = async () => {
     if (!(await confirm('Xóa toàn bộ lịch sử trò chuyện với FinMate AI?'))) return;
@@ -965,12 +987,12 @@ export default function AiChat() {
     event.target.value = ''; // allow re-selecting the same file later
     if (!file || loading) return;
 
-    const isStatement = /\.(csv|xlsx|xls)$/i.test(file.name);
+    const isStatement = /\.(csv|xlsx|xls|txt)$/i.test(file.name);
     const isImage = file.type.startsWith('image/');
     if (!isStatement && !isImage) {
       setMessages(m => [...m, {
         id: Date.now(), role: 'ai',
-        text: 'Chỉ hỗ trợ ảnh hóa đơn (JPG/PNG/WEBP) hoặc file sao kê CSV/Excel (.csv, .xlsx).',
+        text: 'Chỉ hỗ trợ ảnh hóa đơn (JPG/PNG/WEBP) hoặc file sao kê CSV/Excel/TXT (.csv, .xlsx, .txt).',
       }]);
       return;
     }
@@ -1055,12 +1077,22 @@ export default function AiChat() {
                   </button>
                 </div>
               )}
-              {msg.proposalId !== undefined && (
+              {msg.proposalId !== undefined && msg.proposalStatus === undefined && (
                 <button onClick={() => setActiveProposalId(msg.proposalId!)}
                   className="mt-2 flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
                   Xem đề xuất
                 </button>
+              )}
+              {msg.proposalId !== undefined && msg.proposalStatus !== undefined && (
+                <div className={`mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold ${
+                  msg.proposalStatus === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'
+                }`}>
+                  {msg.proposalStatus === 'approved'
+                    ? <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                    : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>}
+                  {msg.proposalStatus === 'approved' ? 'Đã phê duyệt' : 'Đã từ chối'}
+                </div>
               )}
               {msg.userInputRequest !== undefined && !loading && msg.id === messages[messages.length - 1].id && (
                 <MiniUserInput req={msg.userInputRequest} onAnswer={sendMessage} />
@@ -1093,7 +1125,10 @@ export default function AiChat() {
         {loading && (
           <div className="flex gap-3 justify-start">
             <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
-            <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-md px-4 py-3">
+            <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-md px-4 py-3 flex items-center gap-2.5">
+              <span className="text-sm text-slate-500">
+                FinMate AI đang chuẩn bị câu trả lời{userFirstName ? ` cho ${userFirstName}` : ''}, bạn chờ tí nhé
+              </span>
               <div className="flex gap-1 items-center h-5">
                 {[0, 1, 2].map(i => (
                   <span key={i} className="w-2 h-2 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
@@ -1108,8 +1143,8 @@ export default function AiChat() {
       {/* Input */}
       <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">
         <div className="flex gap-2.5">
-          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls" className="hidden" onChange={handleFileSelected} />
-          <button onClick={() => fileInputRef.current?.click()} disabled={loading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel"
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
+          <button onClick={() => fileInputRef.current?.click()} disabled={loading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel/TXT"
             className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">
             <Paperclip className="w-4 h-4" />
           </button>
@@ -1130,7 +1165,13 @@ export default function AiChat() {
         </div>
       </div>
 
-      {activeProposalId !== null && <HITLModal proposalId={activeProposalId} onClose={() => setActiveProposalId(null)} />}
+      {activeProposalId !== null && (
+        <HITLModal
+          proposalId={activeProposalId}
+          onClose={() => setActiveProposalId(null)}
+          onResolved={approval => markProposalResolved(activeProposalId, approval)}
+        />
+      )}
       {ConfirmDialog}
     </div>
     {allCitations.length > 0 && (

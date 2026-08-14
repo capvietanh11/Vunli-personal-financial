@@ -2,7 +2,7 @@ import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
@@ -175,12 +175,36 @@ async def approve_proposal(
         db.add(
             Transaction(
                 user_id=proposal.user_id,
+                category_id=payload.get("category_id"),
                 tx_date=date.today(),
                 description=f"Chuyển tiền cho {payload['recipient_name']}",
                 type=TxType.chi,
                 amount=-payload["amount"],
                 note=payload.get("reason"),
                 source=TxSource.ai_agent,
+            )
+        )
+    elif payload["type"] == "create_category":
+        # Matched in Python, not SQL: SQLite's LOWER()/LIKE are ASCII-only and mangle
+        # Vietnamese diacritics — same reasoning as every other category lookup in
+        # this codebase (see src/agents/tools/action_tools.py).
+        same_scope = (
+            await db.scalars(
+                select(Category).where(
+                    Category.type == TxType(payload["tx_type"]),
+                    or_(Category.user_id.is_(None), Category.user_id == proposal.user_id),
+                )
+            )
+        ).all()
+        if any(c.name.lower() == payload["name"].lower() for c in same_scope):
+            raise HTTPException(status_code=409, detail=f"Danh mục '{payload['name']}' đã tồn tại")
+        db.add(
+            Category(
+                user_id=proposal.user_id,
+                name=payload["name"],
+                icon=payload.get("icon") or "📦",
+                type=TxType(payload["tx_type"]),
+                is_default=False,
             )
         )
     else:
@@ -198,6 +222,13 @@ async def approve_proposal(
         await evaluate_overall_budget_notification(db, proposal.user_id, period)
     elif payload["type"] == "wallet_transfer_to_goal":
         await evaluate_goal_notification(db, proposal.user_id, payload["goal_id"])
+    elif payload["type"] == "wallet_transfer_to_person":
+        # Now that this can carry a real category (see propose_wallet_transfer_to_person),
+        # it should count toward budgets exactly like any other chi transaction.
+        period = date.today().strftime("%Y-%m")
+        if payload.get("category_id") is not None:
+            await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
+        await evaluate_overall_budget_notification(db, proposal.user_id, period)
 
     return await _to_proposal_out(db, proposal)
 

@@ -86,9 +86,9 @@ async def test_preview_missing_required_columns(client_with_db):
 
 
 @pytest.mark.asyncio
-async def test_preview_rejects_non_csv_file(client_with_db):
+async def test_preview_rejects_unsupported_file_type(client_with_db):
     client, _ = client_with_db
-    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file("not a csv", filename="notes.txt"))
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file("not a statement", filename="notes.pdf"))
     assert r.status_code == 400
 
 
@@ -156,6 +156,53 @@ async def test_preview_reads_real_bank_statement_shape(client_with_db):
     # flagged invalid rather than silently misread as transactions.
     invalid_rows = [row for row in body["rows"] if not row["valid"]]
     assert len(invalid_rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_preview_accepts_txt_comma_delimited(client_with_db):
+    txt_content = (
+        "date,description,type,amount,category,note\n"
+        "01/08/2025,Bún bò Huế,chi,65000,Ăn uống,trưa\n"
+        "01/08/2025,Lương tháng 8,thu,15000000,,\n"
+    )
+    client, _ = client_with_db
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file(txt_content, filename="sao_ke.txt"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 2
+    assert body["valid_count"] == 2
+    assert body["rows"][0]["matched_category_id"] == 1
+
+
+@pytest.mark.asyncio
+async def test_preview_accepts_txt_semicolon_delimited(client_with_db):
+    # Some bank .txt exports use ; instead of , — the delimiter is sniffed per file.
+    txt_content = (
+        "date;description;type;amount\n"
+        "01/08/2025;Bún bò Huế;chi;65000\n"
+        "01/08/2025;Lương tháng 8;thu;15000000\n"
+    )
+    client, _ = client_with_db
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file(txt_content, filename="sao_ke.txt"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 2
+    assert body["valid_count"] == 2
+    assert body["rows"][0]["amount"] == 65000
+    assert body["rows"][1]["amount"] == 15000000
+
+
+@pytest.mark.asyncio
+async def test_preview_txt_missing_required_columns(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/import-csv/preview",
+        files=_csv_file("foo,bar\n1,2\n", filename="sao_ke.txt"),
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["invalid_count"] == 1
+    assert "Thiếu cột bắt buộc" in body["rows"][0]["error"]
 
 
 @pytest.mark.asyncio
