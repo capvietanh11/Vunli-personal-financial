@@ -1,5 +1,7 @@
 import pytest
 
+from src.db.models import Category, Role, TxType, User
+
 
 @pytest.mark.asyncio
 async def test_list_categories(client):
@@ -149,3 +151,76 @@ async def test_goal_flow(client):
     r = await client.delete(f"/api/v1/goals/{goal_id}")
     assert r.status_code == 204
     assert (await client.get("/api/v1/goals")).json() == []
+
+
+async def _seed_other_users_personal_category(session_factory) -> int:
+    """A personal category owned by a second, unrelated user — returns its id.
+    `client_with_db`'s authenticated demo_user is always a different row (seeded
+    first), so referencing this id as that user is exactly the IDOR scenario."""
+    async with session_factory() as session:
+        victim = User(full_name="Victim", email="victim@finmate.vn", password_hash="x", role=Role.user)
+        session.add(victim)
+        await session.flush()
+        category = Category(
+            name="Quỹ đen bí mật", icon="🤫", color="#000", type=TxType.chi, is_default=False, user_id=victim.id
+        )
+        session.add(category)
+        await session.commit()
+        return category.id
+
+
+@pytest.mark.asyncio
+async def test_create_budget_rejects_other_users_personal_category(client_with_db):
+    client, session_factory = client_with_db
+    other_category_id = await _seed_other_users_personal_category(session_factory)
+
+    r = await client.post(
+        "/api/v1/budgets", json={"category_id": other_category_id, "period": "2025-08", "limit_amount": 1_000_000}
+    )
+    assert r.status_code == 404
+    # Also confirms the category's name never leaks back to the caller anywhere.
+    assert "Quỹ đen bí mật" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_create_transaction_rejects_other_users_personal_category(client_with_db):
+    client, session_factory = client_with_db
+    other_category_id = await _seed_other_users_personal_category(session_factory)
+
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Test", "type": "chi", "category_id": other_category_id, "amount": -50000},
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_update_transaction_rejects_other_users_personal_category(client_with_db):
+    client, session_factory = client_with_db
+    other_category_id = await _seed_other_users_personal_category(session_factory)
+
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Test", "type": "chi", "category_id": 1, "amount": -50000},
+    )
+    tx_id = r.json()["id"]
+
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"category_id": other_category_id})
+    assert r.status_code == 404
+
+    # The original, legitimate category must be untouched by the rejected update.
+    r = await client.get("/api/v1/transactions")
+    assert r.json()[0]["category_id"] == 1
+
+
+@pytest.mark.asyncio
+async def test_create_transaction_allows_global_category(client_with_db):
+    """Sanity check the fix isn't overly strict: a global (admin-managed) category —
+    user_id NULL — must still work for everyone, exactly as before this change."""
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Test", "type": "chi", "category_id": 1, "amount": -50000},
+    )
+    assert r.status_code == 201
+    assert r.json()["category_id"] == 1

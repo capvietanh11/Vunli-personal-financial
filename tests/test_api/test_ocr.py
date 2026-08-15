@@ -1,11 +1,24 @@
 import pytest
 from sqlalchemy import select
 
-from src.db.models import Transaction, TxSource
+from src.db.models import Category, Role, Transaction, TxSource, TxType, User
 
 
 def _image_file(content: bytes = b"\xff\xd8\xff\xe0fakejpegbytes", filename: str = "receipt.jpg", content_type: str = "image/jpeg"):
     return {"file": (filename, content, content_type)}
+
+
+async def _seed_other_users_personal_category(session_factory) -> int:
+    async with session_factory() as session:
+        victim = User(full_name="Victim", email="victim@finmate.vn", password_hash="x", role=Role.user)
+        session.add(victim)
+        await session.flush()
+        category = Category(
+            name="Quỹ đen bí mật", icon="🤫", color="#000", type=TxType.chi, is_default=False, user_id=victim.id
+        )
+        session.add(category)
+        await session.commit()
+        return category.id
 
 
 @pytest.mark.asyncio
@@ -128,3 +141,15 @@ async def test_confirm_rejects_zero_amount(client_with_db):
         json={"tx_date": "2025-08-01", "description": "Test", "type": "chi", "amount": 0},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_confirm_rejects_other_users_personal_category(client_with_db):
+    client, session_factory = client_with_db
+    other_category_id = await _seed_other_users_personal_category(session_factory)
+
+    r = await client.post(
+        "/api/v1/transactions/ocr/confirm",
+        json={"tx_date": "2025-08-01", "description": "Test", "type": "chi", "amount": 95000, "category_id": other_category_id},
+    )
+    assert r.status_code == 404

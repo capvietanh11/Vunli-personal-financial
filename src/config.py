@@ -83,7 +83,13 @@ class Settings(BaseSettings):
     otp_expire_minutes: int = Field(default=5, ge=1, le=30)
     otp_resend_seconds: int = Field(default=60, ge=10, le=600)
     otp_max_attempts: int = Field(default=5, ge=1, le=10)
-    otp_debug: bool = True  # debug OTP is returned only outside production
+    # When true (and app_env != "production"), the real OTP is both skipped from
+    # email delivery AND returned in the API response — convenient for local dev
+    # without SMTP configured, but a full unauthenticated account-takeover primitive
+    # if it's ever true on a real deployment. Defaults to False so "forgot to set an
+    # env var" fails safe; opt in explicitly per-environment (e.g. in a local .env)
+    # rather than relying on app_env alone to gate it.
+    otp_debug: bool = False
 
     # Email delivery (SMTP). Used for email OTP and password recovery.
     smtp_host: str = ""

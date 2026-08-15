@@ -6,6 +6,7 @@ from src.db.base import get_db
 from src.db.models import Transaction, TxType, User
 from src.models.schemas import TransactionCreate, TransactionOut, TransactionUpdate
 from src.services.auth import get_current_user
+from src.services.categories import resolve_owned_category_id
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 
 router = APIRouter()
@@ -56,7 +57,9 @@ async def list_transactions(
 async def create_transaction(
     payload: TransactionCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    tx = Transaction(user_id=user.id, **payload.model_dump())
+    data = payload.model_dump()
+    data["category_id"] = await resolve_owned_category_id(db, data["category_id"], user.id)
+    tx = Transaction(user_id=user.id, **data)
     db.add(tx)
     await db.commit()
     await db.refresh(tx)
@@ -69,7 +72,10 @@ async def update_transaction(
     tx_id: int, payload: TransactionUpdate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     tx = await _get_owned_transaction(db, tx_id, user.id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    if "category_id" in updates:
+        updates["category_id"] = await resolve_owned_category_id(db, updates["category_id"], user.id)
+    for field, value in updates.items():
         setattr(tx, field, value)
     await db.commit()
     await db.refresh(tx)
