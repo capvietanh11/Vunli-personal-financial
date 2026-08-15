@@ -21,6 +21,7 @@ const todayIso = () => {
 };
 const STATUS_LABEL: Record<string, string> = { hoan_thanh: 'hoàn thành', cho_xu_ly: 'chờ xử lý' };
 const TRANSACTIONS_PER_PAGE = 7;
+const TRANSACTIONS_POLL_MS = 30_000;
 
 interface TxModalProps {
   categories: Category[];
@@ -213,8 +214,8 @@ export default function Transactions() {
 
   const categoriesById = Object.fromEntries(categories.map(c => [c.id, c]));
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const [tx, cats] = await Promise.all([
@@ -235,13 +236,20 @@ export default function Transactions() {
         sessionStorage.removeItem('finmate:highlightTransactionId');
       }
     } catch {
-      setError('Không thể tải giao dịch. Vui lòng kiểm tra kết nối tới máy chủ.');
+      if (!silent) setError('Không thể tải giao dịch. Vui lòng kiểm tra kết nối tới máy chủ.');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+    // Polling (not WebSocket) so a transaction synced by the SePay webhook shows up
+    // without a manual refresh — same pattern as UserSidebarLayout's notification poll.
+    // silent=true skips the full-page loading state so the table doesn't flicker every tick.
+    const interval = setInterval(() => loadData(true), TRANSACTIONS_POLL_MS);
+    return () => clearInterval(interval);
+  }, []);
 
   const filtered = txList.filter(tx => {
     const catName = tx.category_id ? categoriesById[tx.category_id]?.name : 'Khác';
@@ -332,7 +340,19 @@ export default function Transactions() {
                 {paged.map(tx => (
                   <tr key={tx.id} className={`border-b border-slate-100 transition-all ${highlightedId === tx.id ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300' : 'hover:bg-slate-50'}`}>
                     <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">{formatDate(tx.tx_date)}</td>
-                    <td className="py-3.5 px-4 font-medium text-slate-900">{tx.description}</td>
+                    <td className="py-3.5 px-4 font-medium text-slate-900">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span>{tx.description}</span>
+                        {tx.source === 'sepay' && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-600 whitespace-nowrap">SePay</span>
+                        )}
+                        {tx.classification_status === 'needs_review' && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-600 whitespace-nowrap" title="Danh mục do AI đề xuất có độ tin cậy thấp — kiểm tra lại và sửa nếu cần">
+                            Cần xem lại
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="py-3.5 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
                         {tx.type === 'thu' ? 'Thu nhập' : 'Chi tiêu'}

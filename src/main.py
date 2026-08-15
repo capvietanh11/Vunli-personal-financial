@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.admin import router as admin_router
 from src.api.auth import router as auth_router
+from src.api.bank_accounts import router as bank_accounts_router
 from src.api.budgets import router as budgets_router
 from src.api.categories import router as categories_router
 from src.api.csv_import import router as csv_import_router
@@ -18,6 +19,7 @@ from src.api.ocr import router as ocr_router
 from src.api.proposals import router as proposals_router
 from src.api.recurring import router as recurring_router
 from src.api.routes import router
+from src.api.sepay import router as sepay_router
 from src.api.transactions import router as transactions_router
 from src.api.usage import router as usage_router
 from src.api.wallet import router as wallet_router
@@ -98,6 +100,8 @@ app.include_router(recurring_router, prefix="/api/v1", tags=["recurring"])
 app.include_router(usage_router, prefix="/api/v1", tags=["usage"])
 app.include_router(wallet_router, prefix="/api/v1", tags=["wallet"])
 app.include_router(admin_router, prefix="/api/v1", tags=["admin"])
+app.include_router(bank_accounts_router, prefix="/api/v1", tags=["bank-accounts"])
+app.include_router(sepay_router, prefix="/api/v1", tags=["sepay"])
 
 
 @app.get("/health")

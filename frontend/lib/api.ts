@@ -330,10 +330,13 @@ export async function deleteCategory(id: number): Promise<void> {
 
 export type TxStatus = 'hoan_thanh' | 'cho_xu_ly';
 
+export type ClassificationStatus = 'classified' | 'needs_review' | 'failed' | 'skipped';
+
 export interface Transaction {
   id: number;
   user_id: number;
   category_id: number | null;
+  bank_account_id: number | null;
   tx_date: string;
   description: string;
   type: TxType;
@@ -342,6 +345,9 @@ export interface Transaction {
   note: string | null;
   status: TxStatus;
   source: string;
+  reference_code: string | null;
+  classification_confidence: number | null;
+  classification_status: ClassificationStatus | null;
   created_at: string;
 }
 
@@ -809,4 +815,45 @@ export interface OcrConfirmInput {
 
 export async function confirmOcrScan(payload: OcrConfirmInput): Promise<Transaction> {
   return request('/api/v1/transactions/ocr/confirm', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+// ---- Bank accounts (SePay sync) ----
+
+export type BalanceSource = 'real' | 'estimated';
+export type BankConnectionStatus = 'connected' | 'disconnected' | 'error';
+
+export interface BankAccount {
+  id: number;
+  bank_name: string;
+  account_number_masked: string;
+  current_balance: number | null;
+  balance_source: BalanceSource | null;
+  connection_status: BankConnectionStatus;
+  last_synced_at: string | null;
+  created_at: string;
+}
+
+export interface SepayAvailableAccount {
+  sepay_bank_account_id: string;
+  bank_name: string;
+  account_number_masked: string;
+  account_holder_name: string | null;
+}
+
+export async function listBankAccounts(): Promise<BankAccount[]> {
+  return request('/api/v1/bank-accounts');
+}
+
+export async function listAvailableSepayAccounts(): Promise<SepayAvailableAccount[]> {
+  return request('/api/v1/bank-accounts/sepay/available');
+}
+
+export async function linkBankAccount(sepayBankAccountId: string): Promise<BankAccount> {
+  return request('/api/v1/bank-accounts/link', {
+    method: 'POST', body: JSON.stringify({ sepay_bank_account_id: sepayBankAccountId }),
+  });
+}
+
+export async function unlinkBankAccount(id: number): Promise<void> {
+  return request(`/api/v1/bank-accounts/${id}`, { method: 'DELETE' });
 }

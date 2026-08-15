@@ -99,6 +99,28 @@ class Settings(BaseSettings):
     smtp_from_email: str = ""
     smtp_use_tls: bool = True
 
+    # SePay bank-sync integration (src/api/sepay.py webhook, src/api/bank_accounts.py).
+    # One SePay merchant account backs the whole app — SEPAY_API_TOKEN calls SePay's
+    # own API (GET /v2/bank-accounts) to list bank accounts already linked there, which
+    # the user then picks from to link in FinMate. SEPAY_MODE is informational only
+    # (surfaced in the UI as "Test Mode"); SePay's sandbox/live behavior is controlled
+    # on their own dashboard, not by this app.
+    sepay_api_base_url: str = "https://userapi.sepay.vn"
+    sepay_api_token: str = ""
+    sepay_mode: Literal["test", "live"] = "test"
+    # Webhook auth — SePay supports both; HMAC-SHA256 is what SePay recommends for
+    # production (see src/api/sepay.py _verify_webhook_signature), API Key is the
+    # simpler fallback. Only the one matching sepay_webhook_auth_method needs to be set.
+    sepay_webhook_auth_method: Literal["hmac", "apikey"] = "hmac"
+    sepay_webhook_secret: str = ""  # HMAC-SHA256 signing secret ("whsec_...")
+    sepay_webhook_api_key: str = ""  # API Key mode alternative
+    # HMAC secret for account_number_hash (src/db/models.py BankAccount) — never the
+    # bank account number itself, so a leaked DB dump can't recover real account numbers.
+    sepay_account_hash_secret: str = "dev-insecure-change-in-production"
+    # Below this, an auto-classified transaction is marked needs_review instead of
+    # classified (src/services/categorization.py suggest_category_for_transaction).
+    sepay_classification_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

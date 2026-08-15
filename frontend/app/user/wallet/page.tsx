@@ -2,21 +2,88 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bot, Send, Wallet as WalletIcon } from 'lucide-react';
+import { Bot, Landmark, Send, Wallet as WalletIcon } from 'lucide-react';
 import {
-  type Goal, type Wallet, getWallet, listGoals, topupWallet, transferWalletToGoal, transferWalletToPerson,
+  type BankAccount, type Goal, type SepayAvailableAccount, type Wallet,
+  getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts, listGoals,
+  topupWallet, transferWalletToGoal, transferWalletToPerson, unlinkBankAccount,
 } from '@/lib/api';
+import { useConfirm } from '@/components/ConfirmDialog';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
+const BANK_ACCOUNTS_POLL_MS = 30_000;
+
+function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLinked: (acc: BankAccount) => void }) {
+  const [available, setAvailable] = useState<SepayAvailableAccount[] | null>(null);
+  const [error, setError] = useState('');
+  const [linkingId, setLinkingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    listAvailableSepayAccounts()
+      .then(setAvailable)
+      .catch(err => setError(err instanceof Error ? err.message : 'Không tải được danh sách tài khoản từ SePay.'));
+  }, []);
+
+  const handleLink = async (acc: SepayAvailableAccount) => {
+    setLinkingId(acc.sepay_bank_account_id);
+    setError('');
+    try {
+      const linked = await linkBankAccount(acc.sepay_bank_account_id);
+      onLinked(linked);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể liên kết tài khoản này.');
+    } finally {
+      setLinkingId(null);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+      <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
+        <h3 className="font-semibold text-lg text-slate-900 mb-1">Liên kết tài khoản ngân hàng</h3>
+        <p className="text-xs text-slate-400 mb-4">Chọn tài khoản đã thêm vào SePay (my.sepay.vn) để đồng bộ giao dịch tự động vào FinMate.</p>
+        {error && <p className="text-red-500 text-xs mb-3">{error}</p>}
+        {available === null ? (
+          <p className="text-sm text-slate-400 text-center py-4">Đang tải...</p>
+        ) : available.length === 0 ? (
+          <p className="text-sm text-slate-400 text-center py-4">Không có tài khoản nào khả dụng — thêm tài khoản trong SePay trước, hoặc tài khoản đã được liên kết hết.</p>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {available.map(acc => (
+              <button key={acc.sepay_bank_account_id} onClick={() => handleLink(acc)} disabled={linkingId !== null}
+                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left disabled:opacity-60">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900 truncate">{acc.bank_name}</p>
+                  <p className="text-xs text-slate-500">{acc.account_number_masked}{acc.account_holder_name ? ` · ${acc.account_holder_name}` : ''}</p>
+                </div>
+                <span className="text-xs font-semibold text-emerald-600 whitespace-nowrap">
+                  {linkingId === acc.sepay_bank_account_id ? 'Đang liên kết...' : 'Liên kết'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        <button onClick={onClose} className="w-full mt-4 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
+          Đóng
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function WalletPage() {
   const router = useRouter();
+  const { confirm, ConfirmDialog } = useConfirm();
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
+  const [showLinkBank, setShowLinkBank] = useState(false);
 
   const [topupAmount, setTopupAmount] = useState('');
   const [topupBusy, setTopupBusy] = useState(false);
@@ -45,7 +112,28 @@ export default function WalletPage() {
     }
   };
 
-  useEffect(() => { loadData(); }, []);
+  const loadBankAccounts = () => {
+    listBankAccounts().then(setBankAccounts).catch(() => {});
+  };
+
+  useEffect(() => {
+    loadData();
+    loadBankAccounts();
+    // Polling (not WebSocket) so a balance/status change from a real SePay webhook
+    // shows up without a manual refresh — same pattern as UserSidebarLayout's notification poll.
+    const interval = setInterval(loadBankAccounts, BANK_ACCOUNTS_POLL_MS);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleUnlinkBank = async (acc: BankAccount) => {
+    if (!(await confirm(`Hủy liên kết "${acc.bank_name} ${acc.account_number_masked}"? Giao dịch đã đồng bộ trước đó vẫn được giữ lại.`))) return;
+    try {
+      await unlinkBankAccount(acc.id);
+      setBankAccounts(accs => accs.filter(a => a.id !== acc.id));
+    } catch {
+      // best-effort — list stays as-is, user can retry
+    }
+  };
 
   const handleTopup = async () => {
     const amount = parseAmount(topupAmount);
@@ -112,11 +200,8 @@ export default function WalletPage() {
   return (
     <div className="p-6 space-y-5 max-w-4xl">
       <div>
-        <div className="flex items-center gap-2 mb-1">
-          <h2 className="text-xl font-semibold text-slate-900">Ví điện tử</h2>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold uppercase tracking-wide">Mock — chưa kết nối ví thật</span>
-        </div>
-        <p className="text-sm text-slate-500">Nạp tiền mô phỏng, chuyển vào mục tiêu tiết kiệm, hoặc chuyển cho người khác.</p>
+        <h2 className="text-xl font-semibold text-slate-900">Ví điện tử</h2>
+        <p className="text-sm text-slate-500">Theo dõi số dư, liên kết ngân hàng để tự động đồng bộ giao dịch, hoặc dùng công cụ mô phỏng bên dưới để thử FinMate AI.</p>
       </div>
 
       {error && <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>}
@@ -130,7 +215,61 @@ export default function WalletPage() {
         <div>
           <p className="text-xs text-slate-500 font-medium mb-0.5">Số dư ví hiện tại</p>
           <p className="text-3xl font-extrabold tracking-tight text-slate-900 font-mono">{fmt(wallet?.balance ?? 0)}</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">Tổng tất cả giao dịch — kể cả giao dịch ngân hàng tự động đồng bộ bên dưới.</p>
         </div>
+      </div>
+
+      {/* Linked bank accounts */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+        <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-blue-600" />
+            <h3 className="font-semibold text-slate-900">Ngân hàng liên kết</h3>
+          </div>
+          <button onClick={() => setShowLinkBank(true)}
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast">
+            + Liên kết tài khoản ngân hàng
+          </button>
+        </div>
+        <p className="text-xs text-slate-400 mb-4">
+          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào FinMate, không cần nhập tay. Nhãn "SePay" sẽ hiện trên các giao dịch được đồng bộ.
+        </p>
+        {bankAccounts.length === 0 ? (
+          <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl">
+            <Landmark className="w-6 h-6 text-slate-300 mx-auto mb-2" />
+            <p className="text-sm text-slate-500">Chưa liên kết tài khoản ngân hàng nào.</p>
+            <p className="text-xs text-slate-400 mt-0.5">Liên kết để giao dịch chuyển khoản thật tự động về đây.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {bankAccounts.map(acc => (
+              <div key={acc.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
+                <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg flex-shrink-0 bg-blue-50">🏦</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium text-slate-900 truncate">{acc.bank_name} {acc.account_number_masked}</p>
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                      acc.connection_status === 'connected' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'
+                    }`}>
+                      {acc.connection_status === 'connected' ? 'Đã liên kết' : 'Mất kết nối'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {acc.current_balance === null
+                      ? 'Chưa có dữ liệu số dư — chờ giao dịch đầu tiên'
+                      : acc.balance_source === 'real'
+                        ? `Số dư ngân hàng: ${fmt(acc.current_balance)}`
+                        : `Số dư ước tính: ${fmt(acc.current_balance)} (ngân hàng không cung cấp số dư thật)`}
+                  </p>
+                </div>
+                <button onClick={() => handleUnlinkBank(acc)} aria-label={`Hủy liên kết ${acc.bank_name}`}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Ask agent */}
@@ -150,59 +289,73 @@ export default function WalletPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Top up */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
-          <h3 className="font-semibold text-slate-900 text-sm mb-1">Nạp tiền (mock)</h3>
-          <p className="text-xs text-slate-400 mb-3">Mô phỏng tiền vào ví — không kết nối ngân hàng thật.</p>
-          <input type="text" value={topupAmount} onChange={e => setTopupAmount(e.target.value)} placeholder="VD: 1.000.000"
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <button onClick={handleTopup} disabled={topupBusy}
-            className="mt-3 w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-            {topupBusy ? 'Đang nạp...' : 'Nạp tiền'}
-          </button>
+      <div>
+        <div className="flex items-center gap-2 mb-2">
+          <h3 className="text-sm font-semibold text-slate-700">Công cụ mô phỏng ví</h3>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold uppercase tracking-wide">Mock — không phải ngân hàng thật</span>
         </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Top up */}
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+            <h3 className="font-semibold text-slate-900 text-sm mb-1">Nạp tiền (mock)</h3>
+            <p className="text-xs text-slate-400 mb-3">Mô phỏng tiền vào ví — dùng để test AI Agent, không liên quan tài khoản ngân hàng đã liên kết ở trên.</p>
+            <input type="text" value={topupAmount} onChange={e => setTopupAmount(e.target.value)} placeholder="VD: 1.000.000"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <button onClick={handleTopup} disabled={topupBusy}
+              className="mt-3 w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+              {topupBusy ? 'Đang nạp...' : 'Nạp tiền'}
+            </button>
+          </div>
 
-        {/* Transfer to goal */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
-          <h3 className="font-semibold text-slate-900 text-sm mb-1">Chuyển vào mục tiêu</h3>
-          <p className="text-xs text-slate-400 mb-3">Trừ ví, cộng vào tiến độ mục tiêu tiết kiệm.</p>
-          <select value={goalId} onChange={e => setGoalId(e.target.value ? Number(e.target.value) : '')}
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
-            <option value="">Chọn mục tiêu...</option>
-            {goals.map(g => <option key={g.id} value={g.id}>{g.icon} {g.name}</option>)}
-          </select>
-          <input type="text" value={goalAmount} onChange={e => setGoalAmount(e.target.value)} placeholder="Số tiền, VD: 500.000"
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <input type="text" value={goalNote} onChange={e => setGoalNote(e.target.value)} placeholder="Ghi chú (tùy chọn)"
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <button onClick={handleTransferToGoal} disabled={goalBusy || goals.length === 0}
-            className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-            <Send className="w-3.5 h-3.5" />{goalBusy ? 'Đang chuyển...' : 'Chuyển vào mục tiêu'}
-          </button>
-          {goals.length === 0 && <p className="text-[11px] text-slate-400 mt-1.5">Chưa có mục tiêu tiết kiệm nào.</p>}
-        </div>
+          {/* Transfer to goal */}
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+            <h3 className="font-semibold text-slate-900 text-sm mb-1">Chuyển vào mục tiêu</h3>
+            <p className="text-xs text-slate-400 mb-3">Trừ ví, cộng vào tiến độ mục tiêu tiết kiệm.</p>
+            <select value={goalId} onChange={e => setGoalId(e.target.value ? Number(e.target.value) : '')}
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
+              <option value="">Chọn mục tiêu...</option>
+              {goals.map(g => <option key={g.id} value={g.id}>{g.icon} {g.name}</option>)}
+            </select>
+            <input type="text" value={goalAmount} onChange={e => setGoalAmount(e.target.value)} placeholder="Số tiền, VD: 500.000"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <input type="text" value={goalNote} onChange={e => setGoalNote(e.target.value)} placeholder="Ghi chú (tùy chọn)"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <button onClick={handleTransferToGoal} disabled={goalBusy || goals.length === 0}
+              className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+              <Send className="w-3.5 h-3.5" />{goalBusy ? 'Đang chuyển...' : 'Chuyển vào mục tiêu'}
+            </button>
+            {goals.length === 0 && <p className="text-[11px] text-slate-400 mt-1.5">Chưa có mục tiêu tiết kiệm nào.</p>}
+          </div>
 
-        {/* Transfer to person */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
-          <h3 className="font-semibold text-slate-900 text-sm mb-1">Chuyển cho người khác</h3>
-          <p className="text-xs text-slate-400 mb-3">Trừ ví, ghi nhận thành một khoản chi (mock).</p>
-          <input type="text" value={recipient} onChange={e => setRecipient(e.target.value)} placeholder="Tên người nhận"
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <input type="text" value={personAmount} onChange={e => setPersonAmount(e.target.value)} placeholder="Số tiền, VD: 200.000"
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <input type="text" value={personNote} onChange={e => setPersonNote(e.target.value)} placeholder="Ghi chú (tùy chọn)"
-            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <button onClick={handleTransferToPerson} disabled={personBusy}
-            className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-            <Send className="w-3.5 h-3.5" />{personBusy ? 'Đang chuyển...' : 'Chuyển tiền'}
-          </button>
+          {/* Transfer to person */}
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+            <h3 className="font-semibold text-slate-900 text-sm mb-1">Chuyển cho người khác</h3>
+            <p className="text-xs text-slate-400 mb-3">Trừ ví, ghi nhận thành một khoản chi (mock).</p>
+            <input type="text" value={recipient} onChange={e => setRecipient(e.target.value)} placeholder="Tên người nhận"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <input type="text" value={personAmount} onChange={e => setPersonAmount(e.target.value)} placeholder="Số tiền, VD: 200.000"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <input type="text" value={personNote} onChange={e => setPersonNote(e.target.value)} placeholder="Ghi chú (tùy chọn)"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <button onClick={handleTransferToPerson} disabled={personBusy}
+              className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+              <Send className="w-3.5 h-3.5" />{personBusy ? 'Đang chuyển...' : 'Chuyển tiền'}
+            </button>
+          </div>
         </div>
       </div>
 
       <p className="text-center text-[11.5px] text-slate-400">
         Mọi khoản chuyển từ ví đều được ghi nhận là giao dịch — <button onClick={() => router.push('/user/transactions')} className="text-emerald-600 hover:underline">xem lịch sử giao dịch</button>
       </p>
+
+      {showLinkBank && (
+        <LinkBankAccountModal
+          onClose={() => setShowLinkBank(false)}
+          onLinked={acc => setBankAccounts(accs => [...accs, acc])}
+        />
+      )}
+      {ConfirmDialog}
     </div>
   );
 }

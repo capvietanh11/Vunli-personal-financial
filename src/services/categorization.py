@@ -11,7 +11,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from src.db.models import Category
+from src.db.models import Category, TxType
 from src.models.schemas import CsvImportRow
 from src.services.llm import get_llm, llm_api_key_configured
 
@@ -74,3 +74,43 @@ async def suggest_categories(
         for s in result.suggestions
         if s.category_id in valid_ids and s.row_number in candidate_row_numbers
     }
+
+
+class _SingleCategorization(BaseModel):
+    category_id: int | None = Field(description="Best-matching category id from the provided list, or null if none fit")
+    confidence: float = Field(ge=0.0, le=1.0, description="Confidence from 0 to 1 that this category is correct")
+
+
+async def suggest_category_for_transaction(
+    description: str, tx_type: TxType, categories: list[Category]
+) -> tuple[int | None, float]:
+    """Single-transaction variant of suggest_categories, used by the SePay webhook
+    (src/services/bank_sync.py) to classify one bank-synced transaction at receive
+    time rather than in a CSV batch. Same fail-soft contract: returns (None, 0.0)
+    on any missing API key, network error, or malformed model output — the caller
+    is responsible for marking the transaction needs_review in that case, never for
+    dropping it (see src/api/sepay.py)."""
+    same_type = [c for c in categories if c.type == tx_type]
+    if not same_type or not llm_api_key_configured():
+        return None, 0.0
+
+    cat_lines = "\n".join(f'- id={c.id}, tên="{c.name}"' for c in same_type)
+    prompt = (
+        "Bạn đang phân loại một giao dịch tài chính vào danh mục có sẵn.\n"
+        "Danh mục có sẵn (chỉ được chọn category_id từ danh sách này):\n"
+        f"{cat_lines}\n\n"
+        f'Nội dung giao dịch: "{description}"\n\n'
+        "Trả về category_id phù hợp nhất, hoặc null nếu không có danh mục nào phù hợp rõ ràng. "
+        "Đừng đoán bừa — nếu không chắc, trả về confidence thấp hoặc category_id null."
+    )
+    try:
+        structured_llm = get_llm().with_structured_output(_SingleCategorization)
+        result = await structured_llm.ainvoke(prompt)
+    except Exception:
+        logger.warning("AI category suggestion failed for a SePay transaction", exc_info=True)
+        return None, 0.0
+
+    valid_ids = {c.id for c in same_type}
+    if result.category_id not in valid_ids:
+        return None, result.confidence
+    return result.category_id, result.confidence

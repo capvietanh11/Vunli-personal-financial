@@ -8,7 +8,10 @@ from src.db.models import (
     AgentStatus,
     ApprovalStatus,
     AuthProvider,
+    BalanceSource,
+    BankConnectionStatus,
     ChatRole,
+    ClassificationStatus,
     NotificationSeverity,
     NotificationType,
     RecurringFrequency,
@@ -253,6 +256,7 @@ class TransactionOut(BaseModel):
     id: int
     user_id: int
     category_id: int | None
+    bank_account_id: int | None = None
     tx_date: date
     description: str
     type: TxType
@@ -261,6 +265,9 @@ class TransactionOut(BaseModel):
     note: str | None
     status: TxStatus
     source: TxSource
+    reference_code: str | None = None
+    classification_confidence: float | None = None
+    classification_status: ClassificationStatus | None = None
     created_at: datetime
 
 
@@ -377,6 +384,36 @@ class ProposalOut(BaseModel):
     approval: ApprovalStatus
     result: str
     created_at: datetime
+
+
+# ---- Bank accounts (SePay sync) ----
+
+
+class BankAccountOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    bank_name: str
+    account_number_masked: str
+    current_balance: int | None
+    balance_source: BalanceSource | None
+    connection_status: BankConnectionStatus
+    last_synced_at: datetime | None
+    created_at: datetime
+
+
+class SepayAvailableAccountOut(BaseModel):
+    """One bank account already added to the app's single SePay merchant account
+    (from GET /v2/bank-accounts) that no FinMate user has linked yet."""
+
+    sepay_bank_account_id: str
+    bank_name: str
+    account_number_masked: str
+    account_holder_name: str | None = None
+
+
+class BankAccountLinkRequest(BaseModel):
+    sepay_bank_account_id: str = Field(..., min_length=1)
 
 
 # ---- Auth ----
