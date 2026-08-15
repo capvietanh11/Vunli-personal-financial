@@ -1,7 +1,7 @@
 ===========================================================================
                     SPENDING RISK MODEL EVALUATION REPORT
 ===========================================================================
-Generated Date      : 2026-08-15 00:01:00
+Generated Date      : 2026-08-15 11:37:18
 Selected ML Model   : LightGBM (Class-Weighted)
 Optimal Threshold   : 0.0900 (Selected on Validation Set)
 Random State        : 42

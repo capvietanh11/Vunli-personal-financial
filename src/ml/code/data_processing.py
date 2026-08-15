@@ -36,7 +36,7 @@ Leakage controls
     • Calendar-day rolling windows are used (not row-count windows) to avoid
       bias from sparse transaction days.
 
-Python  : 3.10+
+Python  : 3.11.5
 """
 
 from __future__ import annotations
