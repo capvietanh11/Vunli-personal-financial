@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import {
-  type AuthUser, type Category, type TxType, apiChangePassword, apiGetMe, apiUpdateProfile,
-  createCategory, deleteCategory, listCategories,
+  type AuthUser, type Category, type TxType,
+  apiChangePassword, apiGetMe, apiUpdateProfile, createCategory, deleteCategory, listCategories,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useConfirm } from '@/components/ConfirmDialog';

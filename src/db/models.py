@@ -52,6 +52,7 @@ class TxSource(enum.StrEnum):
     csv_import = "csv_import"
     ocr = "ocr"
     ai_agent = "ai_agent"
+    sepay = "sepay"
 
 
 class ChatRole(enum.StrEnum):
@@ -104,6 +105,32 @@ class RecurringStatus(enum.StrEnum):
     dismissed = "dismissed"
 
 
+class BankProvider(enum.StrEnum):
+    sepay = "sepay"
+
+
+class BankConnectionStatus(enum.StrEnum):
+    connected = "connected"
+    disconnected = "disconnected"
+    error = "error"
+
+
+class BalanceSource(enum.StrEnum):
+    real = "real"
+    estimated = "estimated"
+
+
+class ClassificationStatus(enum.StrEnum):
+    """Outcome of auto-categorization for one bank-synced transaction — distinct
+    from TxStatus (which tracks whether the money has settled, not whether it's
+    been sorted into a category)."""
+
+    classified = "classified"
+    needs_review = "needs_review"
+    failed = "failed"
+    skipped = "skipped"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -126,6 +153,7 @@ class User(Base):
     goals: Mapped[list[Goal]] = relationship(back_populates="user", cascade="all, delete-orphan")
     chat_messages: Mapped[list[ChatMessage]] = relationship(back_populates="user", cascade="all, delete-orphan")
     notifications: Mapped[list[Notification]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    bank_accounts: Mapped[list[BankAccount]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class OtpChallenge(Base):
@@ -177,12 +205,64 @@ class Category(Base):
     budgets: Mapped[list[Budget]] = relationship(back_populates="category")
 
 
+class BankAccount(Base):
+    """A bank account linked for automatic transaction sync via a payment gateway
+    (currently SePay — see src/api/sepay.py webhook + src/services/bank_sync.py).
+    One SePay merchant account (SEPAY_API_TOKEN) backs the whole app;
+    `sepay_bank_account_id` is the id SePay assigns that bank account (from
+    GET /v2/bank-accounts), used to route an incoming webhook to the right
+    FinMate user. `account_number_hash` is an HMAC of the full account number
+    (never stored in the clear) used as a fallback matcher when a webhook's
+    `accountNumber` needs to be looked up directly. `current_balance` is the
+    balance SePay/the bank reported for THIS account — independent of the
+    app-wide wallet balance, which stays computed live from `transactions`
+    (see src/services/wallet.py) and is unaffected by this table."""
+
+    __tablename__ = "bank_accounts"
+    __table_args__ = (
+        UniqueConstraint("provider", "sepay_bank_account_id", name="uq_bank_account_provider_sepay_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[BankProvider] = mapped_column(SqlEnum(BankProvider), default=BankProvider.sepay)
+    bank_name: Mapped[str] = mapped_column(String(100))
+    account_number_masked: Mapped[str] = mapped_column(String(30))
+    account_number_hash: Mapped[str] = mapped_column(String(64), index=True)
+    sepay_bank_account_id: Mapped[str] = mapped_column(String(64))
+    current_balance: Mapped[int | None] = mapped_column(default=None)
+    balance_source: Mapped[BalanceSource | None] = mapped_column(SqlEnum(BalanceSource), default=None)
+    connection_status: Mapped[BankConnectionStatus] = mapped_column(
+        SqlEnum(BankConnectionStatus), default=BankConnectionStatus.connected
+    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    user: Mapped[User] = relationship(back_populates="bank_accounts")
+    transactions: Mapped[list[Transaction]] = relationship(back_populates="bank_account")
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
+    __table_args__ = (
+        # Allows NULL freely (manual/csv/ocr/ai_agent transactions never set
+        # external_transaction_id) while still stopping the same provider transaction
+        # id from being inserted twice — same partial-unique-index pattern as
+        # Category's global/personal split above.
+        Index(
+            "uq_transaction_source_external_id", "source", "external_transaction_id", unique=True,
+            sqlite_where=text("external_transaction_id IS NOT NULL"),
+            postgresql_where=text("external_transaction_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
+    bank_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bank_accounts.id", ondelete="SET NULL"), index=True, default=None
+    )
     tx_date: Mapped[date] = mapped_column(index=True)
     description: Mapped[str] = mapped_column(String(500))
     type: Mapped[TxType] = mapped_column(SqlEnum(TxType))
@@ -191,10 +271,21 @@ class Transaction(Base):
     note: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[TxStatus] = mapped_column(SqlEnum(TxStatus), default=TxStatus.hoan_thanh)
     source: Mapped[TxSource] = mapped_column(SqlEnum(TxSource), default=TxSource.manual)
+    # The following are only ever set for source=sepay (bank-synced) transactions.
+    external_transaction_id: Mapped[str | None] = mapped_column(String(100), default=None)
+    reference_code: Mapped[str | None] = mapped_column(String(100), default=None)
+    classification_confidence: Mapped[float | None] = mapped_column(default=None)
+    classification_status: Mapped[ClassificationStatus | None] = mapped_column(
+        SqlEnum(ClassificationStatus), default=None
+    )
+    # Sanitized copy of the provider payload for reconciliation — never includes the
+    # webhook's own auth header/signature (stripped before storing, see src/api/sepay.py).
+    raw_payload: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     user: Mapped[User] = relationship(back_populates="transactions")
     category: Mapped[Category | None] = relationship(back_populates="transactions")
+    bank_account: Mapped[BankAccount | None] = relationship(back_populates="transactions")
 
 
 class Budget(Base):

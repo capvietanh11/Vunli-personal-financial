@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import (
     AgentLog,
     AuditLog,
+    BankAccount,
+    BankProvider,
     Budget,
     Category,
     ChatMessage,
@@ -23,6 +25,14 @@ from src.db.models import (
     User,
 )
 from src.services.auth import hash_password
+from src.services.bank_sync import hash_account_number, mask_account_number
+
+# Matches the fixture payload documented for local SePay webhook testing
+# (see docs/... and README section on simulating a SePay webhook): a webhook with
+# bank_account_xid="bank_demo_001" or account_number="0123456789" routes to the
+# demo user via this seeded link, without needing a real SePay account for local dev.
+DEMO_SEPAY_BANK_ACCOUNT_XID = "bank_demo_001"
+DEMO_SEPAY_ACCOUNT_NUMBER = "0123456789"
 
 DEMO_USER_EMAIL = "user@finmate.vn"
 DEMO_ADMIN_EMAIL = "admin@finmate.vn"
@@ -264,6 +274,21 @@ async def seed_demo_data(session: AsyncSession) -> dict:
                 )
             )
         seeded_transactions = True
+
+    has_bank_account = await session.scalar(
+        select(BankAccount).where(BankAccount.user_id == demo_user.id).limit(1)
+    )
+    if has_bank_account is None:
+        session.add(
+            BankAccount(
+                user_id=demo_user.id,
+                provider=BankProvider.sepay,
+                bank_name="MBBank",
+                account_number_masked=mask_account_number(DEMO_SEPAY_ACCOUNT_NUMBER),
+                account_number_hash=hash_account_number(DEMO_SEPAY_ACCOUNT_NUMBER),
+                sepay_bank_account_id=DEMO_SEPAY_BANK_ACCOUNT_XID,
+            )
+        )
 
     await session.flush()
     mock_users_seeded = await _seed_mock_users(session, categories_by_name)
