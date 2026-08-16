@@ -38,7 +38,13 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 | Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
 | Auth | bcrypt password hash + JWT trong httpOnly cookie |
 | Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
-| Testing | pytest + pytest-asyncio (299 tests, in-memory SQLite, không gọi API thật) |
+| Testing | pytest + pytest-asyncio (346 tests, in-memory SQLite, không gọi API thật) |
+
+## Live Demo
+
+- Frontend: https://frontend-production-25367.up.railway.app
+- Backend API: https://backend-production-8e93.up.railway.app (`/health`, `/docs`)
+- Tài khoản demo: xem bảng ở mục [Quick Start](#quick-start) bên dưới.
 
 ## Quick Start
 
@@ -49,7 +55,8 @@ Cần **2 terminal** — backend và frontend là 2 process riêng.
 ```bash
 # từ thư mục gốc repo
 cp .env.example .env
-# mở .env, điền GOOGLE_API_KEY=<Gemini API key của bạn>
+# mở .env, điền OPENAI_API_KEY=<key của bạn> (provider chat mặc định)
+# và GOOGLE_API_KEY=<Gemini key của bạn> (luôn cần — dùng cho embeddings/RAG)
 # đổi SECRET_KEY=<giá trị random> — bắt buộc ngoài môi trường dev cá nhân
 #   tạo bằng: python -c "import secrets; print(secrets.token_hex(32))"
 
@@ -95,7 +102,7 @@ Chạy `python scripts/seed_db.py` cũng tạo thêm 4 tài khoản mock (`bich@
 ### Chạy test
 
 ```bash
-pytest -q                      # backend — 299 test, SQLite in-memory riêng mỗi test, không gọi API thật
+pytest -q                      # backend — 346 test, SQLite in-memory riêng mỗi test, không gọi API thật
 ruff check src tests           # lint
 cd frontend && npx tsc --noEmit  # frontend type-check
 ```
@@ -106,15 +113,18 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 
 | Biến | Bắt buộc | Ghi chú |
 |---|---|---|
-| `LLM_PROVIDER` | — | `google` (mặc định) / `openai` / `openai_compatible` |
-| `GOOGLE_API_KEY` | ✅ (nếu dùng Gemini) | Bắt buộc để agent hoạt động thật |
+| `LLM_PROVIDER` | — | `openai` (mặc định) / `google` / `openai_compatible` — chọn model chat/tool-calling |
+| `OPENAI_API_KEY` | ✅ (nếu `LLM_PROVIDER=openai`, mặc định) | Bắt buộc để agent hoạt động thật với provider mặc định |
+| `GOOGLE_API_KEY` | ✅ (luôn cần) | Dùng cho embeddings (RAG) bất kể chọn provider chat nào; cũng cần nếu `LLM_PROVIDER=google` |
 | `SECRET_KEY` | ✅ ngoài dev | Ký JWT session — đổi khỏi giá trị mặc định insecure |
 | `DATABASE_URL` | — | Mặc định `postgresql+asyncpg://finmate:finmate@localhost:5432/finmate` (khớp `docker-compose.yml`); có thể đổi lại sang `sqlite+aiosqlite:///...` nếu muốn chạy không cần Postgres |
 | `CHROMA_PERSIST_DIR` | — | Nơi lưu vector index RAG |
 | `SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM_EMAIL` | ✅ ở prod | Gửi OTP thật và alert email — bỏ trống thì OTP debug-mode + alert chỉ log warning |
 | `ADMIN_ALERT_EMAIL` | — | Email nhận cảnh báo khi DB offline / thiếu API key / tỉ lệ lỗi vượt ngưỡng |
-| `WEB_SEARCH_ENABLED` | — | Bật/tắt tool tra cứu web có trích dẫn (Gemini Google Search grounding) |
+| `WEB_SEARCH_ENABLED` | — | Bật/tắt tool tra cứu web có trích dẫn (real citations) |
+| `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET` | ✅ (nếu dùng liên kết ngân hàng thật) | Token API + secret xác thực webhook cho tính năng đồng bộ giao dịch ngân hàng qua SePay — đầy đủ ở `.env.example` |
 | `NEXT_PUBLIC_API_URL` (frontend) | — | URL backend, đặt trong `frontend/.env.local` |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend) | — | Bật nút "Đăng nhập bằng Google" — bỏ trống thì nút này tự ẩn |
 
 ## Câu hỏi mẫu để thử (Sample queries)
 
@@ -187,7 +197,7 @@ Xem chi tiết tại [`docs/architecture_diagram.md`](docs/architecture_diagram.
 - [x] README.md
 - [x] Architecture Diagram (`docs/architecture_diagram.md`, `ARCHITECTURE.md`)
 - [x] AI Logs (auto-collected, `.ai-log/`)
-- [ ] Live URL / Deploy
+- [x] Live URL / Deploy ([xem mục Live Demo](#live-demo))
 - [ ] Video Demo
 - [ ] Pitch Deck (`presentation/`)
 - [x] Weekly Journal (`JOURNAL.md`)

@@ -235,6 +235,8 @@ Not a table: the **mocked e-wallet** has no `wallets` table at all (one existed 
 
 ## Deployment Architecture
 
+**Local dev** (`docker-compose.yml`):
+
 ```mermaid
 graph LR
     subgraph Docker[docker-compose.yml]
@@ -250,6 +252,21 @@ graph LR
 ```
 
 Chroma's vector index (`data/chroma/`) is a bind-mounted directory, not a separate container.
+
+**Production** (Railway — live at the URLs in [`README.md`](README.md#live-demo)): three independently-deployed services in one Railway project, each built from its own Dockerfile via `railway up`. The frontend and backend are separate services (not a single docker-compose stack) so they scale/redeploy independently; Postgres is Railway's managed plugin, reachable only from other services on the private network (`*.railway.internal`), not from a developer's machine.
+
+```mermaid
+graph LR
+    User([Internet]) -->|HTTPS| FE[frontend service<br/>Next.js standalone<br/>*.up.railway.app]
+    User -->|HTTPS| BE[backend service<br/>FastAPI + agent<br/>*.up.railway.app]
+    FE -->|REST, NEXT_PUBLIC_API_URL| BE
+    BE -->|railway.internal, private network| PG[(Postgres plugin<br/>managed volume)]
+    BE -.->|chat + web search| Gemini[(Gemini API)]
+    BE -.-> SMTP[(SMTP — OTP + alerts)]
+    BE -.->|webhook| SePay[(SePay bank sync)]
+```
+
+Each service is redeployed manually via `railway up <dir> --path-as-root --service <name>` rather than GitHub auto-deploy, since the repo is private and Railway's GitHub App hasn't been granted access to it. The Chroma RAG index is rebuilt in-container via `railway ssh` + `scripts/ingest_knowledge.py` and does not currently persist across redeploys (no attached volume on the backend service).
 
 ## Security
 

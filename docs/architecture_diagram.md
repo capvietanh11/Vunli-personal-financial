@@ -121,6 +121,8 @@ graph LR
 
 ## Deployment Architecture
 
+Local dev (`docker-compose.yml`):
+
 ```mermaid
 graph LR
     subgraph Docker["Docker Compose"]
@@ -133,3 +135,5 @@ graph LR
     BE -.->|API calls| Gemini[(Gemini API)]
     BE -.->|SMTP| Mail[(Email — OTP + alerts)]
 ```
+
+Production (Railway, live — see [`README.md`](../README.md#live-demo)): 3 independent services (frontend, backend, managed Postgres), full diagram + rationale in [`ARCHITECTURE.md`](../ARCHITECTURE.md#deployment-architecture).
