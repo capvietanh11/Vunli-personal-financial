@@ -21,6 +21,7 @@ from src.config import get_settings
 from src.db.models import (
     BalanceSource,
     BankAccount,
+    BankConnectionStatus,
     Category,
     ClassificationStatus,
     Transaction,
@@ -151,7 +152,7 @@ def _apply_balance_update(bank_account: BankAccount, tx: NormalizedSepayTransact
 
 @dataclass
 class SepaySyncOutcome:
-    status: str  # "created" | "duplicate" | "unmatched_account"
+    status: str  # "created" | "duplicate" | "unmatched_account" | "account_disconnected"
     transaction: Transaction | None = None
 
 
@@ -176,6 +177,17 @@ async def process_sepay_transaction(db: AsyncSession, raw_payload: dict) -> Sepa
             tx.external_id,
         )
         return SepaySyncOutcome(status="unmatched_account")
+
+    if bank_account.connection_status != BankConnectionStatus.connected:
+        # The user unlinked this account in FinMate, but the real bank connection
+        # at the SePay merchant level is still live and keeps sending webhooks —
+        # stop syncing without reassigning the account to anyone else.
+        logger.info(
+            "SePay webhook: ignoring transaction for disconnected bank_account_id=%s (external_id=%s)",
+            bank_account.id,
+            tx.external_id,
+        )
+        return SepaySyncOutcome(status="account_disconnected")
 
     categories = (
         await db.scalars(
