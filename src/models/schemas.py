@@ -416,6 +416,11 @@ class BankAccountLinkRequest(BaseModel):
     sepay_bank_account_id: str = Field(..., min_length=1)
 
 
+class BankHubLinkTokenOut(BaseModel):
+    hosted_link_url: str
+    expires_at: str | None = None
+
+
 # ---- Auth ----
 
 

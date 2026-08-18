@@ -107,6 +107,7 @@ class RecurringStatus(enum.StrEnum):
 
 class BankProvider(enum.StrEnum):
     sepay = "sepay"
+    sepay_bankhub = "sepay_bankhub"
 
 
 class BankConnectionStatus(enum.StrEnum):
@@ -147,6 +148,9 @@ class User(Base):
     role: Mapped[Role] = mapped_column(SqlEnum(Role), default=Role.user)
     status: Mapped[AccountStatus] = mapped_column(SqlEnum(AccountStatus), default=AccountStatus.active)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # SePay Bank Hub company xid for this user (src/services/bankhub_client.py) — created
+    # lazily on their first self-service bank link, never eagerly at signup.
+    bankhub_company_xid: Mapped[str | None] = mapped_column(String(64), unique=True, default=None)
 
     transactions: Mapped[list[Transaction]] = relationship(back_populates="user", cascade="all, delete-orphan")
     budgets: Mapped[list[Budget]] = relationship(back_populates="user", cascade="all, delete-orphan")

@@ -857,3 +857,18 @@ export async function linkBankAccount(sepayBankAccountId: string): Promise<BankA
 export async function unlinkBankAccount(id: number): Promise<void> {
   return request(`/api/v1/bank-accounts/${id}`, { method: 'DELETE' });
 }
+
+// ---- Bank Hub (self-service bank linking — each user connects THEIR OWN account) ----
+
+export interface BankHubLinkToken {
+  hosted_link_url: string;
+  expires_at: string | null;
+}
+
+export async function createBankHubLinkToken(): Promise<BankHubLinkToken> {
+  return request('/api/v1/bankhub/link-token', { method: 'POST' });
+}
+
+export async function syncBankHubAccounts(): Promise<BankAccount[]> {
+  return request('/api/v1/bankhub/sync', { method: 'POST' });
+}

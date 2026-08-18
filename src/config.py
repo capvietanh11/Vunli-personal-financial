@@ -115,6 +115,18 @@ class Settings(BaseSettings):
     # classified (src/services/categorization.py suggest_category_for_transaction).
     sepay_classification_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
 
+    # SePay Bank Hub (src/services/bankhub_client.py, src/api/bankhub.py) — lets each
+    # FinMate user self-link THEIR OWN bank account via a hosted iframe flow (fill
+    # info + bank OTP, no admin involved), unlike the sepay_* settings above where
+    # every linkable account must first be added by hand to one shared SePay merchant.
+    # Sandbox and production use different base URLs and different client credentials.
+    sepay_bankhub_base_url: str = "https://bankhub-api-sandbox.sepay.vn"
+    sepay_bankhub_client_id: str = ""
+    sepay_bankhub_client_secret: str = ""
+    # Verifies incoming Balance Change IPN (Authorization: "Apikey <this>") — set to
+    # whatever "Notify API Key" is configured for this merchant on the Bank Hub dashboard.
+    sepay_bankhub_notify_api_key: str = ""
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

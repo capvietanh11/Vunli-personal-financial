@@ -5,14 +5,56 @@ import { useRouter } from 'next/navigation';
 import { Bot, Landmark, Send, Wallet as WalletIcon } from 'lucide-react';
 import {
   type BankAccount, type Goal, type SepayAvailableAccount, type Wallet,
-  getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts, listGoals,
-  topupWallet, transferWalletToGoal, transferWalletToPerson, unlinkBankAccount,
+  createBankHubLinkToken, getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts, listGoals,
+  syncBankHubAccounts, topupWallet, transferWalletToGoal, transferWalletToPerson, unlinkBankAccount,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const BANK_ACCOUNTS_POLL_MS = 30_000;
+
+// SePay Bank Hub — self-service hosted iframe flow (each user links THEIR OWN bank
+// account). No npm package; SePay only ships a vanilla <script> SDK (see
+// developer.sepay.vn/en/bankhub/sdk), so it's loaded on demand instead of imported.
+const BANKHUB_SDK_URL = 'https://bankhub.sepay.vn/assets/sdk/1.0.0/bankhub.min.js';
+
+interface BankHubInstance {
+  initLink: (hostedLinkUrl: string) => void;
+  open: () => void;
+  destroy: () => void;
+}
+interface BankHubConstructor {
+  new (opts: {
+    mode: 'modal';
+    onSuccess: (result: unknown) => void;
+    onExit: (result: unknown) => void;
+    onOpen?: (data: unknown) => void;
+    onExpired: (data: unknown) => void;
+  }): BankHubInstance;
+}
+declare global {
+  interface Window { BankHub?: BankHubConstructor }
+}
+
+function loadBankHubSdk(): Promise<BankHubConstructor> {
+  return new Promise((resolve, reject) => {
+    if (window.BankHub) { resolve(window.BankHub); return; }
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${BANKHUB_SDK_URL}"]`);
+    const onReady = () => (window.BankHub ? resolve(window.BankHub) : reject(new Error('Bank Hub SDK không khả dụng')));
+    if (existing) {
+      existing.addEventListener('load', onReady);
+      existing.addEventListener('error', () => reject(new Error('Không tải được Bank Hub SDK')));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = BANKHUB_SDK_URL;
+    script.async = true;
+    script.onload = onReady;
+    script.onerror = () => reject(new Error('Không tải được Bank Hub SDK'));
+    document.body.appendChild(script);
+  });
+}
 
 function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLinked: (acc: BankAccount) => void }) {
   const [available, setAvailable] = useState<SepayAvailableAccount[] | null>(null);
@@ -84,6 +126,7 @@ export default function WalletPage() {
 
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [showLinkBank, setShowLinkBank] = useState(false);
+  const [bankHubBusy, setBankHubBusy] = useState(false);
 
   const [topupAmount, setTopupAmount] = useState('');
   const [topupBusy, setTopupBusy] = useState(false);
@@ -124,6 +167,45 @@ export default function WalletPage() {
     const interval = setInterval(loadBankAccounts, BANK_ACCOUNTS_POLL_MS);
     return () => clearInterval(interval);
   }, []);
+
+  const handleLinkViaBankHub = async () => {
+    setBankHubBusy(true);
+    setError('');
+    try {
+      const BankHub = await loadBankHubSdk();
+      const { hosted_link_url } = await createBankHubLinkToken();
+
+      const instance = new BankHub({
+        mode: 'modal',
+        onSuccess: async () => {
+          try {
+            const accs = await syncBankHubAccounts();
+            setBankAccounts(accs);
+            setNotice('Đã liên kết tài khoản ngân hàng của bạn thành công.');
+          } catch {
+            setError('Liên kết thành công nhưng đồng bộ chưa xong — thử tải lại trang.');
+          } finally {
+            instance.destroy();
+            setBankHubBusy(false);
+          }
+        },
+        onExit: () => {
+          instance.destroy();
+          setBankHubBusy(false);
+        },
+        onExpired: () => {
+          instance.destroy();
+          setBankHubBusy(false);
+          setError('Phiên liên kết đã hết hạn, vui lòng thử lại.');
+        },
+      });
+      instance.initLink(hosted_link_url);
+      instance.open();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể mở luồng liên kết ngân hàng.');
+      setBankHubBusy(false);
+    }
+  };
 
   const handleUnlinkBank = async (acc: BankAccount) => {
     if (!(await confirm(`Hủy liên kết "${acc.bank_name} ${acc.account_number_masked}"? Giao dịch đã đồng bộ trước đó vẫn được giữ lại.`))) return;
@@ -226,13 +308,19 @@ export default function WalletPage() {
             <Landmark className="w-4 h-4 text-blue-600" />
             <h3 className="font-semibold text-slate-900">Ngân hàng liên kết</h3>
           </div>
-          <button onClick={() => setShowLinkBank(true)}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast">
-            + Liên kết tài khoản ngân hàng
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setShowLinkBank(true)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-fast">
+              Chọn từ danh sách demo
+            </button>
+            <button onClick={handleLinkViaBankHub} disabled={bankHubBusy}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+              {bankHubBusy ? 'Đang mở...' : '+ Liên kết ngân hàng của bạn'}
+            </button>
+          </div>
         </div>
         <p className="text-xs text-slate-400 mb-4">
-          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào FinMate, không cần nhập tay. Nhãn "SePay" sẽ hiện trên các giao dịch được đồng bộ.
+          Liên kết ngân hàng của chính bạn (điền thông tin + xác nhận OTP ngay trong FinMate, không cần rời khỏi app) để giao dịch chuyển khoản tự động ghi nhận, không cần nhập tay.
         </p>
         {bankAccounts.length === 0 ? (
           <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl">
