@@ -35,7 +35,7 @@ async def mark_notification_read(
     if notification is None or notification.user_id != user.id:
         raise HTTPException(status_code=404, detail="Notification not found")
     if notification.read_at is None:
-        notification.read_at = datetime.now(UTC)
+        notification.read_at = datetime.now(UTC).replace(tzinfo=None)
         await db.commit()
         await db.refresh(notification)
     return notification
@@ -46,6 +46,6 @@ async def mark_all_notifications_read(db: AsyncSession = Depends(get_db), user: 
     await db.execute(
         update(Notification)
         .where(Notification.user_id == user.id, Notification.read_at.is_(None))
-        .values(read_at=datetime.now(UTC))
+        .values(read_at=datetime.now(UTC).replace(tzinfo=None))
     )
     await db.commit()

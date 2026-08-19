@@ -48,6 +48,8 @@ const NOTIF_REF_HREF: Record<string, string> = {
   overall_budget: '/user/budget',
   goal: '/user/goals',
   spending_pattern: '/user/reports',
+  payday_spending_spike: '/user/reports',
+  small_purchase_streak: '/user/reports',
 };
 
 function NotificationBell() {

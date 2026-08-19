@@ -48,7 +48,7 @@ async def _get_access_token() -> str:
         except httpx.HTTPError as e:
             raise BankHubApiError(f"Could not reach Bank Hub: {e}") from e
 
-    if res.status_code != 200:
+    if res.status_code >= 400:
         raise BankHubApiError(f"Bank Hub token request failed ({res.status_code}): {res.text}")
 
     body = res.json()
