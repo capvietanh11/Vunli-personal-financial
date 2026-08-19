@@ -21,6 +21,16 @@
 
 ---
 
+## 2026-08-19
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Claude | Fix "Failed to fetch" khi đăng nhập, sau khi merge `v0` xong (local dev) | ✅ Done | Nguyên nhân: merge `v0` để lại **2 alembic head song song** — nhánh mình có migration `a9c4e1f7b2d8` (Bank Hub), nhánh `v0` có chuỗi 5 migration khác (payday, admin RBAC, RAG logs...), cả 2 tách từ cùng điểm `e7b2f5a9c3d1` nhưng chưa gộp. DB dev chỉ mới áp migration của mình, thiếu cột/bảng mới của v0 → mọi query đụng bảng `users` (kể cả login) đều crash 500 (không có CORS header nên browser báo "Failed to fetch"). Đã chạy `alembic merge heads` (tạo migration `0142d29e7563`) rồi `alembic upgrade head` — còn đúng 1 head, login lại 401/200 bình thường. **Lưu ý:** production DB đang ở migration `b7e2c1d4f890` (ghi log hôm qua là "không tồn tại trong repo") — giờ migration đó đã có trong repo (đến từ `v0`), khi deploy production nhớ chạy `alembic upgrade head` để áp cả 2 nhánh, không chỉ riêng migration Bank Hub | - |
+
+**Tổng kết ngày:** Merge xong nhánh `v0` vào `anh/google-phone-otp` từ hôm qua nhưng còn sót vấn đề alembic 2-head khiến local dev không đăng nhập được — đã fix và verify lại toàn bộ (test + login) chạy được.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |
