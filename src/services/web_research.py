@@ -310,23 +310,25 @@ async def research_finance_web(query: str, force_live: bool = False) -> WebResea
         logger.warning("OpenAI web search failed", exc_info=True)
         return WebResearchResult("", [], "miss", [], "Khong the ket noi dich vu tim kiem web luc nay.")
 
-    # tool_choice is NOT forced on the first attempt: the model sometimes skips calling
-    # web_search_preview and answers from its own knowledge, which yields no citations
-    # even though the request itself succeeded. Retry with the tool forced, and MERGE
-    # citations across attempts (deduped by URL), whenever the running total is still
-    # under-sourced (fewer than 2 distinct citations) — a single call often grounds its
-    # answer in only one page even when it browsed several, so combining attempts is
-    # what actually gets us multiple independent sources rather than one repeated call.
+    # tool_choice IS forced on every attempt: this tool is only ever invoked (per the
+    # agent's system prompt) for time-sensitive facts the model shouldn't answer from
+    # its own training data, so letting the first attempt skip search — the classic
+    # "maybe it already knows" optimization — just wastes a full ~8s round-trip in
+    # practice here without ever producing an answer we'd trust. Retry (up to
+    # web_search_max_attempts) and MERGE citations across attempts (deduped by URL)
+    # whenever the running total is still under-sourced (fewer than 2 distinct
+    # citations) — a single call often grounds its answer in only one page even when
+    # it browsed several, so combining attempts is what actually gets multiple
+    # independent sources rather than one repeated call.
     answer, citations, search_queries = "", [], []
-    for attempt, forced in enumerate((False, True, True)):
+    for attempt in range(settings.web_search_max_attempts):
         try:
             kwargs: dict[str, Any] = {
                 "model": settings.web_research_model or settings.model_name,
                 "input": _research_prompt(clean_query),
-                "tools": [{"type": "web_search_preview", "search_context_size": "high"}],
+                "tools": [{"type": "web_search_preview", "search_context_size": settings.web_search_context_size}],
+                "tool_choice": {"type": "web_search_preview"},
             }
-            if forced:
-                kwargs["tool_choice"] = {"type": "web_search_preview"}
             response = await client.responses.create(**kwargs)
         except Exception:
             logger.warning("OpenAI web search failed", exc_info=True)
