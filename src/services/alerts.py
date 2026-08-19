@@ -7,13 +7,15 @@ still-broken dependency doesn't re-send every interval_seconds)."""
 
 import asyncio
 import logging
+import math
+from datetime import date, datetime, time
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import AsyncSessionLocal
-from src.db.models import AgentLog, AgentStatus
+from src.db.models import AgentLog, AgentStatus, ClassificationStatus, Transaction
 from src.services.email import send_email_sync
 from src.services.health import check_database, check_llm_status
 
@@ -37,6 +39,76 @@ async def _recent_error_rate(db: AsyncSession) -> float | None:
         return None
     errors = sum(1 for s in recent_statuses if s == AgentStatus.error)
     return errors / len(recent_statuses) * 100
+
+
+async def evaluate_ops_alerts(db: AsyncSession) -> list[dict]:
+    """Single source of truth for the admin status page and email scheduler."""
+    settings = get_settings()
+    today_start = datetime.combine(date.today(), time.min)
+    recent_logs = (
+        await db.scalars(select(AgentLog).order_by(AgentLog.created_at.desc()).limit(100))
+    ).all()
+    latencies = sorted(log.latency_ms for log in recent_logs if log.latency_ms is not None)
+    p95 = latencies[min(math.ceil(len(latencies) * 0.95) - 1, len(latencies) - 1)] if latencies else None
+    daily_cost = await db.scalar(
+        select(func.sum(AgentLog.cost_usd)).where(
+            AgentLog.created_at >= today_start,
+            AgentLog.cost_usd.is_not(None),
+        )
+    )
+    backlog = await db.scalar(
+        select(func.count(Transaction.id)).where(
+            Transaction.classification_status == ClassificationStatus.needs_review
+        )
+    ) or 0
+    error_rate = await _recent_error_rate(db)
+
+    def threshold_status(value: float | int | None, threshold: float | int) -> str:
+        if value is None:
+            return "unknown"
+        if value >= threshold:
+            return "critical"
+        if value >= threshold * 0.8:
+            return "warning"
+        return "normal"
+
+    database_online = await check_database(db)
+    llm_online = check_llm_status() == "online"
+    return [
+        {
+            "key": "database_offline", "label": "Database", "status": "normal" if database_online else "critical",
+            "value": 1 if database_online else 0, "threshold": 1, "unit": "status",
+            "message": "Kết nối cơ sở dữ liệu bình thường" if database_online else "Không thể kết nối cơ sở dữ liệu",
+        },
+        {
+            "key": "missing_api_key", "label": "AI provider / API key", "status": "normal" if llm_online else "critical",
+            "value": 1 if llm_online else 0, "threshold": 1, "unit": "status",
+            "message": "AI provider sẵn sàng" if llm_online else "Thiếu API key hoặc provider chưa sẵn sàng",
+        },
+        {
+            "key": "error_rate_spike", "label": "Tỉ lệ lỗi AI agent (gần đây)", "status": threshold_status(error_rate, settings.error_rate_alert_threshold),
+            "value": round(error_rate, 1) if error_rate is not None else None,
+            "threshold": settings.error_rate_alert_threshold, "unit": "%",
+            "message": f"Tính trên {ERROR_RATE_WINDOW} lần gọi agent gần nhất (cần tối thiểu 5 mẫu) — khác với "
+            "'Error rate' trên trang Tổng quan, vốn tính trên toàn bộ lịch sử.",
+        },
+        {
+            "key": "latency_p95_spike", "label": "Latency P95", "status": threshold_status(p95, settings.latency_p95_alert_threshold_ms),
+            "value": p95, "threshold": settings.latency_p95_alert_threshold_ms, "unit": "ms",
+            "message": "Tính trên tối đa 100 lần gọi agent gần nhất",
+        },
+        {
+            "key": "daily_cost_spike", "label": "AI cost hôm nay", "status": threshold_status(daily_cost, settings.daily_ai_cost_alert_threshold_usd),
+            "value": round(daily_cost, 4) if daily_cost is not None else None,
+            "threshold": settings.daily_ai_cost_alert_threshold_usd, "unit": "USD",
+            "message": "Chỉ tính các model có cấu hình bảng giá",
+        },
+        {
+            "key": "review_backlog", "label": "Review backlog", "status": threshold_status(backlog, settings.review_backlog_alert_threshold),
+            "value": backlog, "threshold": settings.review_backlog_alert_threshold, "unit": "items",
+            "message": "Giao dịch AI confidence thấp đang chờ người duyệt",
+        },
+    ]
 
 
 async def _send_alert_email(subject: str, body: str) -> None:
@@ -65,35 +137,15 @@ def _clear(key: str) -> None:
 async def check_and_send_alerts(db: AsyncSession) -> None:
     """Evaluate every threshold condition once. Safe to call on any schedule — each
     check is read-only and independent of the others."""
-    settings = get_settings()
-
-    if await check_database(db):
-        _clear("database_offline")
-    else:
+    for alert in await evaluate_ops_alerts(db):
+        if alert["status"] in {"normal", "unknown"}:
+            _clear(alert["key"])
+            continue
         await _fire(
-            "database_offline",
-            "[FinMate] Database offline",
-            "Health check thất bại: không kết nối được cơ sở dữ liệu. Kiểm tra ngay.",
-        )
-
-    if check_llm_status() == "online":
-        _clear("missing_api_key")
-    else:
-        await _fire(
-            "missing_api_key",
-            "[FinMate] AI model chưa cấu hình API key",
-            "llm_api_key_configured() trả về False — AI agent sẽ không hoạt động cho tới khi cấu hình lại.",
-        )
-
-    error_rate = await _recent_error_rate(db)
-    if error_rate is None or error_rate < settings.error_rate_alert_threshold:
-        _clear("error_rate_spike")
-    else:
-        await _fire(
-            "error_rate_spike",
-            "[FinMate] Tỉ lệ lỗi AI agent tăng cao",
-            f"Tỉ lệ lỗi trong {ERROR_RATE_WINDOW} lần gọi agent gần nhất: {error_rate:.1f}% "
-            f"(ngưỡng cảnh báo: {settings.error_rate_alert_threshold}%).",
+            alert["key"],
+            f"[FinMate] {alert['label']} ở mức {alert['status']}",
+            f"{alert['message']}. Giá trị: {alert['value']} {alert['unit']}; "
+            f"ngưỡng: {alert['threshold']} {alert['unit']}.",
         )
 
 

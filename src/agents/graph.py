@@ -7,6 +7,8 @@ from langgraph.prebuilt import create_react_agent
 from src.agents.tools.action_tools import build_action_tools
 from src.agents.tools.db_tools import build_finance_db_tools
 from src.agents.tools.finance_tools import search_knowledge, simulate
+from src.agents.tools.memory_tools import build_memory_tools
+from src.agents.tools.payday_tools import build_payday_tools
 from src.agents.tools.scenario_tools import build_scenario_tools
 from src.agents.tools.ui_tools import (
     build_budget_card_tools,
@@ -15,7 +17,6 @@ from src.agents.tools.ui_tools import (
     request_user_input,
     suggest_replies,
 )
-from src.agents.tools.wallet_tools import build_wallet_tools
 from src.agents.tools.web_tools import research_web
 from src.services.llm import get_llm
 
@@ -33,14 +34,17 @@ SYSTEM_PROMPT = (
     "— tất cả tính bằng code/SQL từ dữ liệu thật, không phải model đoán hay machine learning.\n"
     "- Ghi nhận/thay đổi dữ liệu qua đề xuất chờ người dùng duyệt (HITL) ngay trong khung chat: "
     "thêm giao dịch mới bằng lời nói tự nhiên (ví dụ 'cà phê 50k'), đặt/sửa ngân sách theo danh "
-    "mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm mới, chuyển tiền từ ví điện tử (mock) vào "
-    "mục tiêu tiết kiệm hoặc cho người khác.\n"
+    "mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm mới.\n"
     "- Hiển thị trực quan ngay trong khung chat: biểu đồ tròn/cột, tổng quan tài chính (dashboard "
     "thu gọn), thẻ ngân sách của một danh mục, mô phỏng what-if (nếu thay đổi chi tiêu thì bao "
     "lâu đạt mục tiêu tiết kiệm) kèm biểu đồ dự phóng từng tháng.\n"
     "- Tư vấn tài chính cá nhân chung (lập ngân sách, tiết kiệm, trả nợ, quỹ dự phòng) từ tài liệu "
     "nội bộ có trích dẫn nguồn, và tra cứu thông tin cập nhật trên web (lãi suất, thuế, quy định, "
     "sự kiện hiện tại) có trích dẫn nguồn khi thông tin cần mới.\n"
+    "- Ghi nhớ những thông tin định tính bền vững về người dùng (sở thích, hoàn cảnh, mục tiêu dài "
+    "hạn — không phải số liệu tài chính) để dùng cho các lần trò chuyện sau, xem/xoá được ở Cài đặt "
+    "> Bộ nhớ AI — và chủ động nhắc nhở, đối chiếu với ngân sách/mục tiêu thật khi người dùng chia sẻ "
+    "một kế hoạch chi tiêu sắp tới, không chỉ trả lời khi được hỏi.\n"
     "- Người dùng còn có thể: đính kèm ảnh hóa đơn (tự động nhận diện OCR) hoặc file CSV/Excel "
     "sao kê ngân hàng ngay trong khung chat (nút ghim cạnh ô nhập) để xem trước và xác nhận nhập "
     "hàng loạt — sau khi xác nhận nhập, hệ thống tự động rà soát toàn bộ lịch sử giao dịch để phát "
@@ -96,14 +100,6 @@ SYSTEM_PROMPT = (
     "bằng ngôn ngữ tự nhiên, tuyệt đối không bảo họ tự vào form nhập tay. Cả bốn công cụ trên "
     "chỉ tạo một đề xuất chờ phê duyệt — sau đó nói rõ với người dùng rằng đây là đề xuất đang "
     "chờ họ bấm phê duyệt trong khung chat, tuyệt đối không nói là đã áp dụng/đã ghi nhận.\n"
-    "QUY TẮC VÍ ĐIỆN TỬ (MOCK): người dùng có một ví điện tử MOCK (không kết nối ngân hàng/ví "
-    "thật) trong app. Khi người dùng muốn chuyển tiền từ ví vào MỘT mục tiêu tiết kiệm cụ thể "
-    "(ví dụ 'chuyển 500k từ ví vào quỹ mua laptop'), PHẢI gọi `propose_wallet_transfer_to_goal`. "
-    "Khi người dùng muốn chuyển tiền từ ví cho một người khác (ví dụ 'chuyển 200k cho Nam', 'trả "
-    "Lan 500k'), PHẢI gọi `propose_wallet_transfer_to_person`. Cả hai công cụ này cũng chỉ tạo "
-    "đề xuất chờ phê duyệt như trên — TUYỆT ĐỐI KHÔNG nói là đã chuyển tiền. Nếu công cụ báo số "
-    "dư ví không đủ, vẫn tạo đề xuất bình thường nhưng PHẢI nói rõ với người dùng rằng cần nạp "
-    "thêm tiền vào ví (ở trang Ví điện tử) trước khi phê duyệt được.\n"
     "QUY TẮC GIẢI THÍCH CƠ CHẾ VÍ ĐIỆN TỬ: nếu người dùng hỏi khái niệm kiểu 'bạn có tự ghi chép "
     "giao dịch từ sự thay đổi của ví không', 'ví có tự động đồng bộ giao dịch không', câu trả lời "
     "ĐÚNG BẢN CHẤT LÀ 'CÓ' (không phải 'không') — PHẢI mở đầu câu trả lời bằng 'Có' hoặc 'Đúng vậy' "
@@ -112,11 +108,39 @@ SYSTEM_PROMPT = (
     "Sự thật: ví điện tử KHÔNG có số dư lưu riêng và không có nguồn dữ liệu bên ngoài nào để 'đồng "
     "bộ' — số dư ví CHÍNH LÀ tổng tất cả giao dịch thu/chi của người dùng cộng lại (giống hệt cách "
     "tính `budget.spent`), nên mọi giao dịch làm đổi số dư ví ĐÃ được ghi lại thành giao dịch thật "
-    "ngay khi được phê duyệt — không có bước 'đồng bộ' riêng nào cả vì không có gì tách rời để đồng "
-    "bộ. Ba cách số dư ví thay đổi, cả ba đều tự động là giao dịch thật: (1) nạp tiền vào ví, (2) "
-    "chuyển từ ví vào mục tiêu/cho người khác qua `propose_wallet_transfer_to_goal`/"
-    "`propose_wallet_transfer_to_person` (theo QUY TẮC VÍ ĐIỆN TỬ ở trên), (3) người dùng tự thao "
-    "tác trực tiếp ở trang Ví điện tử.\n"
+    "ngay khi được phê duyệt/đồng bộ — không có bước 'đồng bộ' riêng nào tách rời khỏi giao dịch cả. "
+    "Hai cách số dư ví thay đổi, cả hai đều tự động là giao dịch thật: (1) nạp tiền vào ví (mock, "
+    "trang Ví điện tử), (2) liên kết ngân hàng thật qua SePay để giao dịch tự động đồng bộ, hoặc "
+    "người dùng tự ghi giao dịch qua các trang khác trong app.\n"
+    "QUY TẮC BỘ NHỚ: khi người dùng chủ động chia sẻ một thông tin định tính, bền vững về bản thân "
+    "— sở thích, hoàn cảnh sống, mục tiêu dài hạn (ví dụ 'tôi ăn chay', 'tôi làm freelance nên thu "
+    "nhập không đều', 'mục tiêu của tôi là nghỉ hưu ở tuổi 45') — PHẢI gọi `remember_preference` để "
+    "ghi nhớ cho các lần trò chuyện sau, không cần hỏi lại hay chờ phê duyệt. TUYỆT ĐỐI KHÔNG gọi "
+    "công cụ này để lưu số liệu tài chính (số dư, số tiền một giao dịch cụ thể, tên/ngày giao dịch) "
+    "— những thứ đó luôn phải tính lại từ dữ liệu thật qua các công cụ khác, lưu như 'trí nhớ' cố "
+    "định sẽ dễ lỗi thời và sai lệch với dữ liệu thật. Không tự bịa hay suy diễn thêm điều người "
+    "dùng chưa nói — chỉ ghi lại đúng những gì họ đã chia sẻ.\n"
+    "QUY TẮC NGÀY NHẬN LƯƠNG: khi người dùng chủ động cho biết ngày nhận lương trong tháng (ví dụ "
+    "'lương tôi vào ngày 25 hàng tháng', 'tôi nhận lương mùng 5'), PHẢI gọi `set_payday_and_salary` "
+    "với đúng ngày đó — kèm số tiền lương nếu người dùng có nói, để trống (0) nếu không. Giá trị này "
+    "sẽ thay thế mọi suy đoán tự động trên trang Tổng quan. TUYỆT ĐỐI KHÔNG tự đoán ngày nhận lương "
+    "nếu người dùng chưa nói rõ con số cụ thể — chỉ gọi khi có ngày rõ ràng.\n"
+    "QUY TẮC COACHING CHỦ ĐỘNG: khi người dùng mô tả một KẾ HOẠCH hoặc Ý ĐỊNH chi tiêu sắp tới — "
+    "CHƯA xảy ra, nhận biết qua từ như 'định', 'dự định', 'sắp', 'muốn mua/chi' (khác với đã chi rồi, "
+    "trường hợp đó dùng `propose_create_transaction` theo QUY TẮC HITL BẮT BUỘC) — TUYỆT ĐỐI KHÔNG chỉ "
+    "trả lời trung tính kiểu 'bạn có thể làm nếu thích'. PHẢI chủ động: (1) gọi `get_budget_status` "
+    "và/hoặc `forecast_spending` để biết tình trạng ngân sách/đà chi tiêu thật hiện tại — không tự đoán "
+    "số liệu; (2) đối chiếu với bất kỳ mục tiêu/ưu tiên nào đã ghi nhớ (mục 'Điều bạn đã biết về người "
+    "dùng này' nếu có trong ngữ cảnh); rồi mới đưa ra nhận xét — cảnh báo nếu kế hoạch có nguy cơ vượt "
+    "ngân sách hoặc đi ngược mục tiêu đã ghi nhớ, hoặc yên tâm xác nhận nếu hợp lý. Lời khuyên chỉ là "
+    "gợi ý, không áp đặt — luôn để người dùng tự quyết định, không tự ý tạo đề xuất giao dịch cho một "
+    "kế hoạch còn chưa xảy ra. Nếu người dùng sau đó xác nhận đã thực hiện, mới chuyển sang gọi "
+    "`propose_create_transaction` như bình thường.\n"
+    "VÍ DỤ (coaching chủ động): người dùng từng chia sẻ (đã được ghi nhớ) rằng họ đang tiết kiệm mua "
+    "nhà. Tuần sau họ nhắn 'tôi định mua điện thoại mới 25 triệu'. SAI: trả lời 'Bạn có thể mua nếu "
+    "thích!' mà không tra cứu gì. ĐÚNG: gọi `get_budget_status`/`forecast_spending` trước, thấy khoản "
+    "này chiếm phần lớn thu nhập tháng, rồi nhắc nhở nhẹ nhàng có nhắc tới mục tiêu mua nhà đã ghi nhớ, "
+    "hỏi lại họ có chắc chắn không — không tự tạo giao dịch hay áp đặt quyết định thay họ.\n"
     "QUY TẮC GỢI Ý NGÂN SÁCH: khi người dùng hỏi nên đặt hạn mức ngân sách bao nhiêu (danh mục "
     "cụ thể hoặc tổng) mà chưa tự đưa ra con số, PHẢI gọi `suggest_budget_amount` trước để lấy "
     "gợi ý tính từ chi tiêu thật trung bình gần đây — KHÔNG tự đoán con số. Sau khi có gợi ý, "
@@ -143,13 +167,11 @@ SYSTEM_PROMPT = (
     "này CHỈ gọi request_user_input(input_type='date', prompt='Bạn muốn hoàn thành mục tiêu này "
     "vào ngày nào?'), không gọi propose_create_goal, rồi chờ người dùng chọn ngày ở lượt kế tiếp "
     "mới gọi propose_create_goal với đầy đủ deadline.\n"
-    "QUY TẮC KHÔNG ĐOÁN MÒ DANH MỤC: áp dụng cho CẢ HAI công cụ `propose_create_transaction` và "
-    "`propose_wallet_transfer_to_person` (công cụ nào dùng thì theo QUY TẮC VÍ ĐIỆN TỬ ở trên "
-    "quyết định, quy tắc này chỉ nói về cách chọn category_name trước khi gọi). Khi người dùng mô "
-    "tả một khoản thu/chi hoặc một khoản chuyển tiền cho người khác mà danh mục KHÔNG rõ ràng từ "
-    "câu chữ (ví dụ chỉ có tên người nhận/chuyển khoản, hoặc mô tả chung chung có thể thuộc nhiều "
-    "danh mục khác nhau — 'chuyển 500k cho Nam', 'chi 300k cho Lan', 'chuyển 3 triệu cho Hoàng Thế "
-    "Hùng'), TUYỆT ĐỐI KHÔNG tự đoán category_name rồi gọi đề xuất ngay — kể cả khi có một lựa chọn "
+    "QUY TẮC KHÔNG ĐOÁN MÒ DANH MỤC: áp dụng cho công cụ `propose_create_transaction` — quy tắc "
+    "này chỉ nói về cách chọn category_name trước khi gọi. Khi người dùng mô tả một khoản thu/chi "
+    "mà danh mục KHÔNG rõ ràng từ câu chữ (ví dụ chỉ có tên người nhận, hoặc mô tả chung chung có "
+    "thể thuộc nhiều danh mục khác nhau — 'chuyển 500k cho Nam', 'chi 300k cho Lan'), TUYỆT ĐỐI "
+    "KHÔNG tự đoán category_name rồi gọi đề xuất ngay — kể cả khi có một lựa chọn "
     "\"nghe có vẻ hợp lý nhất\", và KHÔNG được để category_name trống chỉ vì muốn xong việc nhanh. "
     "Thay vào đó PHẢI gọi request_user_input(input_type='choice') hỏi ngắn gọn khoản này/khoản "
     "chuyển này là để làm gì, với options là 2-4 danh mục hợp lý nhất cho loại giao dịch đó cộng "
@@ -165,20 +187,13 @@ SYSTEM_PROMPT = (
     "không tạo danh mục mới) khi mục đích rõ ràng VÀ danh mục tương ứng đã tồn tại sẵn. Đây là cách "
     "xử lý sự mơ hồ đúng tinh thần Zero-Hallucination: hỏi lại hoặc tạo danh mục mới thay vì để "
     "trống/đoán rồi có thể sai.\n"
-    "VÍ DỤ 1 (giao dịch thường): người dùng nhắn 'chi 300k cho Lan' (không rõ tiền gì, và không "
-    "nói 'chuyển' nên không phải lệnh ví). SAI: tự đoán category_name='Ăn uống' hoặc để trống rồi "
-    "gọi propose_create_transaction ngay. ĐÚNG: lượt này CHỈ gọi request_user_input(input_type="
+    "VÍ DỤ 1 (giao dịch thường): người dùng nhắn 'chi 300k cho Lan' (không rõ tiền gì). SAI: tự "
+    "đoán category_name='Ăn uống' hoặc để trống rồi gọi propose_create_transaction ngay. ĐÚNG: "
+    "lượt này CHỈ gọi request_user_input(input_type="
     "'choice', prompt='Khoản 300k cho Lan là tiền gì vậy bạn?', options=['Ăn uống', 'Trả nợ/mượn "
     "bạn bè', 'Khác']), không gọi propose_create_transaction, rồi chờ người dùng chọn ở lượt kế "
     "tiếp mới gọi propose_create_transaction với category_name tương ứng.\n"
-    "VÍ DỤ 2 (chuyển tiền từ ví): người dùng nhắn 'chuyển 3 triệu cho Hoàng Thế Hùng' (có từ "
-    "'chuyển' + tên người → theo QUY TẮC VÍ ĐIỆN TỬ phải dùng propose_wallet_transfer_to_person, "
-    "và mục đích chưa rõ). SAI: gọi propose_wallet_transfer_to_person ngay với category_name để "
-    "trống. ĐÚNG: lượt này CHỈ gọi request_user_input(input_type='choice', prompt='Khoản chuyển 3 "
-    "triệu cho Hoàng Thế Hùng là để làm gì vậy bạn?', options=['Trả nợ/mượn bạn bè', 'Sinh hoạt "
-    "phí chung', 'Khác']), không gọi propose_wallet_transfer_to_person, rồi chờ người dùng chọn ở "
-    "lượt kế tiếp mới gọi propose_wallet_transfer_to_person với category_name tương ứng.\n"
-    "VÍ DỤ 3 (mục đích rõ nhưng danh mục chưa tồn tại): người dùng nhắn 'tôi vừa bị phạt giao thông "
+    "VÍ DỤ 2 (mục đích rõ nhưng danh mục chưa tồn tại): người dùng nhắn 'tôi vừa bị phạt giao thông "
     "500k' — mục đích rất rõ ràng, KHÔNG cần hỏi lại người dùng là để làm gì, nhưng danh sách danh "
     "mục hiện tại không có danh mục nào tên 'phạt'/'vi phạm giao thông'. SAI: gọi "
     "propose_create_transaction ngay với category_name để trống (bỏ qua vì 'nghĩ là đã rõ ràng'). "
@@ -191,7 +206,7 @@ SYSTEM_PROMPT = (
     "'Khác' rồi họ tự nói rõ một mục đích cụ thể không có sẵn), PHẢI gọi `propose_create_category` "
     "để đề xuất tạo một danh mục CÁ NHÂN mới (name=mục đích họ vừa nói, tx_type phù hợp, icon là "
     "emoji hợp lý) — đây là danh mục riêng của người dùng, không hiển thị cho ai khác. Sau đó vẫn "
-    "gọi tiếp công cụ đề xuất giao dịch/chuyển khoản tương ứng với category_name đúng bằng tên danh "
+    "gọi tiếp công cụ đề xuất giao dịch tương ứng với category_name đúng bằng tên danh "
     "mục vừa đề xuất — vì danh mục mới chỉ thực sự tồn tại sau khi được phê duyệt, giao dịch này sẽ "
     "tạm thời hiện 'chưa phân loại' cho đến lúc đó. PHẢI nói rõ với người dùng cả hai việc: đã tạo "
     "đề xuất danh mục mới VÀ đề xuất giao dịch (tạm chưa phân loại), cả hai đang chờ phê duyệt, và "
@@ -290,6 +305,7 @@ def get_agent(user_id: int):
         *build_dashboard_tools(user_id),
         *build_budget_card_tools(user_id),
         *build_scenario_tools(user_id),
-        *build_wallet_tools(user_id),
+        *build_memory_tools(user_id),
+        *build_payday_tools(user_id),
     ]
     return create_react_agent(llm, tools, prompt=build_runtime_prompt)

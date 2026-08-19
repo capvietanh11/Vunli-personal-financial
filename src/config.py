@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     embedding_model_name: str = "models/gemini-embedding-001"
     openai_compatible_embedding_model: str = ""
     embedding_dimensions: int | None = Field(default=None, ge=1)
+    # Below this Chroma relevance score, search_knowledge treats a candidate as noise
+    # rather than padding the result out to k regardless of quality. Calibrated against
+    # the real local corpus: genuinely relevant top-1 scores land ~0.55-0.79, off-topic
+    # queries top out ~0.40-0.45 — 0.48 sits with margin on both sides.
+    knowledge_base_relevance_threshold: float = Field(default=0.48, ge=0.0, le=1.0)
 
     # Web-grounded research via OpenAI's web_search_preview tool, intentionally
     # separate from the normal chat model so it can be disabled or pointed at
@@ -71,7 +76,15 @@ class Settings(BaseSettings):
     # string disables delivery; the check still runs and logs a warning either way.
     admin_alert_email: str = ""
     error_rate_alert_threshold: float = Field(default=20.0, ge=0.0, le=100.0)
+    latency_p95_alert_threshold_ms: int = Field(default=8000, ge=100)
+    daily_ai_cost_alert_threshold_usd: float = Field(default=10.0, ge=0.0)
+    review_backlog_alert_threshold: int = Field(default=25, ge=1)
     alert_check_interval_minutes: int = Field(default=15, ge=1)
+
+    # Included in every agent trace so a production regression can be tied to the
+    # exact prompt/deployment without storing raw prompts or user messages.
+    prompt_version: str = "finmate-v1"
+    agent_version: str = "local"
 
     # Auth — override secret_key via .env in any shared/deployed environment
     secret_key: str = "dev-insecure-secret-change-in-production"
@@ -117,9 +130,61 @@ class Settings(BaseSettings):
     # HMAC secret for account_number_hash (src/db/models.py BankAccount) — never the
     # bank account number itself, so a leaked DB dump can't recover real account numbers.
     sepay_account_hash_secret: str = "dev-insecure-change-in-production"
-    # Below this, an auto-classified transaction is marked needs_review instead of
-    # classified (src/services/categorization.py suggest_category_for_transaction).
-    sepay_classification_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+
+    # Shared threshold for every AI category-suggestion call site (SePay webhook,
+    # propose_create_transaction, recurring-transaction detection, the category
+    # backfill script) — below this, a suggestion is marked needs_review instead of
+    # applied outright (src/services/categorization.py).
+    classification_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+
+    # Baseline per-process abuse protection. A multi-instance deployment should also
+    # enforce distributed limits at the gateway/Redis layer.
+    auth_rate_limit_per_minute: int = Field(default=10, ge=1)
+    chat_rate_limit_per_minute: int = Field(default=30, ge=1)
+
+
+def validate_production_settings(settings: Settings) -> None:
+    """Fail closed on unsafe production defaults instead of merely logging them."""
+    if settings.app_env != "production":
+        return
+
+    errors: list[str] = []
+    origins = [origin.strip().lower() for origin in settings.cors_origins.split(",") if origin.strip()]
+    if settings.secret_key == "dev-insecure-secret-change-in-production" or len(settings.secret_key) < 32:
+        errors.append("SECRET_KEY must be a unique value of at least 32 characters")
+    if settings.sepay_account_hash_secret == "dev-insecure-change-in-production":
+        errors.append("SEPAY_ACCOUNT_HASH_SECRET must not use the development default")
+    if settings.otp_debug:
+        errors.append("OTP_DEBUG must be false")
+    if not origins or "*" in origins or any("localhost" in origin for origin in origins):
+        errors.append("CORS_ORIGINS must contain explicit production origins")
+    if not settings.database_url.startswith("postgresql+"):
+        errors.append("DATABASE_URL must use PostgreSQL in production")
+    if not settings.admin_alert_email:
+        errors.append("ADMIN_ALERT_EMAIL is required")
+    if not settings.smtp_host or not settings.smtp_from_email:
+        errors.append("SMTP_HOST and SMTP_FROM_EMAIL are required for OTP recovery")
+    if settings.agent_version == "local":
+        errors.append("AGENT_VERSION must identify the deployed release or git SHA")
+    if not settings.prompt_version.strip():
+        errors.append("PROMPT_VERSION must not be empty")
+    if settings.llm_provider == "openai" and not settings.openai_api_key:
+        errors.append("OPENAI_API_KEY is required for the selected LLM provider")
+    if settings.llm_provider == "google" and not settings.google_api_key:
+        errors.append("GOOGLE_API_KEY is required for the selected LLM provider")
+    if settings.llm_provider == "openai_compatible" and (
+        not settings.openai_compatible_base_url or not settings.openai_compatible_api_key
+    ):
+        errors.append("OpenAI-compatible base URL and API key are required")
+    if settings.sepay_mode == "live" and (
+        not settings.sepay_api_token
+        or (settings.sepay_webhook_auth_method == "hmac" and not settings.sepay_webhook_secret)
+        or (settings.sepay_webhook_auth_method == "apikey" and not settings.sepay_webhook_api_key)
+    ):
+        errors.append("Live SePay requires API token and configured webhook authentication")
+
+    if errors:
+        raise RuntimeError("Unsafe production configuration:\n- " + "\n- ".join(errors))
 
 @lru_cache
 def get_settings() -> Settings:

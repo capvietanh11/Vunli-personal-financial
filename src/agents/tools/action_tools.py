@@ -4,8 +4,19 @@ from datetime import date
 from langchain_core.tools import BaseTool, tool
 from sqlalchemy import or_, select
 
+from src.config import get_settings
 from src.db.base import AsyncSessionLocal
-from src.db.models import ActionSource, ApprovalStatus, AuditLog, Budget, Category, OverallBudget, TxType
+from src.db.models import (
+    ActionSource,
+    ApprovalStatus,
+    AuditLog,
+    Budget,
+    Category,
+    ClassificationStatus,
+    OverallBudget,
+    TxType,
+)
+from src.services.categorization import suggest_category_for_transaction
 
 
 def build_action_tools(user_id: int) -> list[BaseTool]:
@@ -216,7 +227,8 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             amount: Số tiền giao dịch (VND nguyên, LUÔN dương — hệ thống tự áp dấu theo
                 tx_type, không tự trừ dấu âm cho khoản chi).
             category_name: Tên danh mục phù hợp nhất với loại giao dịch (ví dụ "Ăn uống" cho
-                chi, "Lương" cho thu). Để trống nếu không rõ danh mục nào phù hợp.
+                chi, "Lương" cho thu). Để trống nếu không rõ danh mục nào phù hợp — hệ thống
+                sẽ tự động gợi ý danh mục dựa trên mô tả giao dịch.
             note: Ghi chú thêm nếu người dùng có nhắc tới, để trống nếu không có.
         """
         if tx_type not in ("chi", "thu"):
@@ -233,30 +245,53 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
         signed_amount = amount if tx_type == "thu" else -amount
 
         async with AsyncSessionLocal() as session:
-            category_id = None
-            category_note = ""
-            if category_name:
-                # Matched in Python for the same reason as propose_budget_update: SQLite's
-                # LOWER() is ASCII-only and mangles Vietnamese diacritics.
-                same_type_categories = (
-                    await session.scalars(
-                        select(Category).where(
-                            Category.type == TxType(tx_type),
-                            or_(Category.user_id.is_(None), Category.user_id == user_id),
-                        )
+            # Matched in Python for the same reason as propose_budget_update: SQLite's
+            # LOWER() is ASCII-only and mangles Vietnamese diacritics.
+            same_type_categories = (
+                await session.scalars(
+                    select(Category).where(
+                        Category.type == TxType(tx_type),
+                        or_(Category.user_id.is_(None), Category.user_id == user_id),
                     )
-                ).all()
+                )
+            ).all()
+
+            category_id: int | None = None
+            category_display = "chưa phân loại"
+            unmatched_name_note = ""
+            classification_confidence: float | None = None
+            classification_status = None
+            if category_name:
                 matched = next((c for c in same_type_categories if c.name.lower() == category_name.lower()), None)
                 if matched:
                     category_id = matched.id
+                    category_display = matched.name
                 else:
-                    category_note = f" (không tìm thấy danh mục '{category_name}', để chưa phân loại)"
+                    unmatched_name_note = f" (không tìm thấy danh mục '{category_name}')"
+
+            # No name given, or the model's name didn't match a real category — fall
+            # back to the same AI classifier used for CSV import / bank sync, instead
+            # of leaving the proposal uncategorized.
+            if category_id is None:
+                suggested_id, confidence = await suggest_category_for_transaction(
+                    description, TxType(tx_type), list(same_type_categories)
+                )
+                if suggested_id is not None:
+                    settings = get_settings()
+                    classification_confidence = confidence
+                    if confidence >= settings.classification_confidence_threshold:
+                        category_id = suggested_id
+                        classification_status = ClassificationStatus.classified
+                        suggested_category = next(c for c in same_type_categories if c.id == suggested_id)
+                        category_display = f"{suggested_category.name} (AI gợi ý, {confidence:.0%})"
+                    else:
+                        classification_status = ClassificationStatus.needs_review
 
             proposal = AuditLog(
                 user_id=user_id,
                 action="Ghi nhận giao dịch",
                 old_value=None,
-                new_value=f"{description}: {signed_amount:+,}đ ({parsed_date.isoformat()})",
+                new_value=f"{description}: {signed_amount:+,}đ ({parsed_date.isoformat()}) — {category_display}",
                 source=ActionSource.ai_agent,
                 approval=ApprovalStatus.pending,
                 result="pending",
@@ -269,6 +304,8 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
                         "amount": signed_amount,
                         "category_id": category_id,
                         "note": note or None,
+                        "classification_confidence": classification_confidence,
+                        "classification_status": classification_status.value if classification_status else None,
                     }
                 ),
             )
@@ -278,7 +315,7 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
 
         return (
             f"Đã tạo đề xuất #{proposal.id}: ghi nhận giao dịch {tx_type} '{description}' "
-            f"{amount:,}đ ngày {parsed_date.isoformat()}{category_note}. "
+            f"{amount:,}đ ngày {parsed_date.isoformat()}{unmatched_name_note}, danh mục {category_display}. "
             "Đề xuất đang chờ bạn phê duyệt trong khung chat — chưa có gì được ghi nhận."
         )
 

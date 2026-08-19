@@ -13,10 +13,12 @@ import statistics
 from collections import defaultdict
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models import RecurringFrequency, RecurringTransaction, Transaction, TxType
+from src.config import get_settings
+from src.db.models import Category, RecurringFrequency, RecurringTransaction, Transaction, TxType
+from src.services.categorization import suggest_category_for_transaction
 
 _MIXED_ALNUM_REF_RE = re.compile(r"\b(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{6,}\b", re.IGNORECASE)
 _DATE_LIKE_RE = re.compile(r"\b\d{6}\b")
@@ -130,6 +132,31 @@ def detect_recurring_candidates(transactions: list[Transaction]) -> list[dict]:
     return candidates
 
 
+async def _fill_missing_categories(db: AsyncSession, user_id: int, candidates: list[dict]) -> None:
+    """Mutates candidates in place: any pattern whose majority-vote category_id came
+    back None (its source transactions were themselves uncategorized — common for
+    bank-synced imports) gets an AI-suggested category instead, same classifier as CSV
+    import/bank sync (src/services/categorization.py). A recurring bill proposed with
+    no category at all is a worse default than a confidently-guessed one — the user
+    still reviews and can correct it before confirming, same HITL principle as
+    everywhere else this classifier is used."""
+    if not any(c["category_id"] is None for c in candidates):
+        return
+
+    categories = (
+        await db.scalars(select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user_id)))
+    ).all()
+    threshold = get_settings().classification_confidence_threshold
+    for candidate in candidates:
+        if candidate["category_id"] is not None:
+            continue
+        suggested_id, confidence = await suggest_category_for_transaction(
+            candidate["description"], candidate["type"], list(categories)
+        )
+        if suggested_id is not None and confidence >= threshold:
+            candidate["category_id"] = suggested_id
+
+
 async def detect_and_upsert_recurring_transactions(db: AsyncSession, user_id: int) -> list[RecurringTransaction]:
     """Runs detection over the user's full transaction history and upserts results:
     - a pattern never seen before -> new row, status=pending_confirmation
@@ -142,6 +169,7 @@ async def detect_and_upsert_recurring_transactions(db: AsyncSession, user_id: in
     """
     transactions = (await db.scalars(select(Transaction).where(Transaction.user_id == user_id))).all()
     candidates = detect_recurring_candidates(transactions)
+    await _fill_missing_categories(db, user_id, candidates)
 
     existing_rows = (
         await db.scalars(select(RecurringTransaction).where(RecurringTransaction.user_id == user_id))

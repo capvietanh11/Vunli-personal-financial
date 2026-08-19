@@ -35,14 +35,16 @@ async def search_knowledge(query: str) -> tuple[str, dict]:
     """
     results = await search_knowledge_base(query, k=3)
     if not results:
-        return "Không tìm thấy tài liệu nào phù hợp trong cơ sở kiến thức cho câu hỏi này.", {}
+        return "Không tìm thấy tài liệu nào phù hợp trong cơ sở kiến thức cho câu hỏi này.", {
+            "citations": [], "query": query, "result_count": 0,
+        }
 
     content = "\n\n".join(f"[Nguồn: {title}]\n{text}" for title, text in results)
     citations = [
         {"title": title, "url": "", "cited_text": None, "source_tier": "internal"}
         for title, _text in results
     ]
-    return content, {"citations": citations}
+    return content, {"citations": citations, "query": query, "result_count": len(results)}
 
 
 @tool

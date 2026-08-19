@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import {
-  type AuthUser, type Category, type TxType,
-  apiChangePassword, apiGetMe, apiUpdateProfile, createCategory, deleteCategory, listCategories,
+  type AuthUser, type Category, type TxType, type UserMemory,
+  apiChangePassword, apiGetMe, apiUpdateProfile, createCategory, deleteCategory, deleteMemory, listCategories, listMemories,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useConfirm } from '@/components/ConfirmDialog';
@@ -92,6 +92,11 @@ export default function Settings() {
   const [profileError, setProfileError] = useState('');
   const [profileSaved, setProfileSaved] = useState(false);
 
+  const [paydayForm, setPaydayForm] = useState({ day: '', salary: '' });
+  const [paydaySaving, setPaydaySaving] = useState(false);
+  const [paydayError, setPaydayError] = useState('');
+  const [paydaySaved, setPaydaySaved] = useState(false);
+
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
   const [pwSaving, setPwSaving] = useState(false);
   const [pwError, setPwError] = useState('');
@@ -103,8 +108,14 @@ export default function Settings() {
   const [showCreateCategory, setShowCreateCategory] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
 
+  const [myMemories, setMyMemories] = useState<UserMemory[]>([]);
+
   const loadMyCategories = () => {
     listCategories().then(all => setMyCategories(all.filter(c => c.user_id !== null))).catch(() => {});
+  };
+
+  const loadMyMemories = () => {
+    listMemories().then(setMyMemories).catch(() => {});
   };
 
   useEffect(() => {
@@ -112,10 +123,15 @@ export default function Settings() {
       .then(user => {
         setMe(user);
         setProfileForm({ full_name: user.full_name, email: user.email ?? '' });
+        setPaydayForm({
+          day: user.payday_day_of_month ? String(user.payday_day_of_month) : '',
+          salary: user.expected_salary_amount ? String(user.expected_salary_amount) : '',
+        });
       })
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
     loadMyCategories();
+    loadMyMemories();
   }, []);
 
   const handleDeleteCategory = async (cat: Category) => {
@@ -123,6 +139,16 @@ export default function Settings() {
     try {
       await deleteCategory(cat.id);
       setMyCategories(cats => cats.filter(c => c.id !== cat.id));
+    } catch {
+      // best-effort — list stays as-is, user can retry
+    }
+  };
+
+  const handleDeleteMemory = async (memory: UserMemory) => {
+    if (!(await confirm(`Xóa điều FinMate AI đã ghi nhớ: "${memory.content}"?`))) return;
+    try {
+      await deleteMemory(memory.id);
+      setMyMemories(mems => mems.filter(m => m.id !== memory.id));
     } catch {
       // best-effort — list stays as-is, user can retry
     }
@@ -148,6 +174,33 @@ export default function Settings() {
       setProfileError(err instanceof Error ? err.message : 'Không thể lưu thay đổi.');
     } finally {
       setProfileSaving(false);
+    }
+  };
+
+  const handleSavePayday = async () => {
+    setPaydayError('');
+    setPaydaySaved(false);
+    const day = paydayForm.day ? Number(paydayForm.day) : null;
+    const salary = paydayForm.salary ? Number(paydayForm.salary) : null;
+    if (day !== null && (!Number.isInteger(day) || day < 1 || day > 31)) {
+      setPaydayError('Ngày nhận lương phải từ 1 đến 31.');
+      return;
+    }
+    if (salary !== null && salary <= 0) {
+      setPaydayError('Lương phải lớn hơn 0.');
+      return;
+    }
+
+    setPaydaySaving(true);
+    try {
+      const updated = await apiUpdateProfile({ payday_day_of_month: day, expected_salary_amount: salary });
+      setMe(updated);
+      setPaydaySaved(true);
+      setTimeout(() => setPaydaySaved(false), 2500);
+    } catch (err) {
+      setPaydayError(err instanceof Error ? err.message : 'Không thể lưu thay đổi.');
+    } finally {
+      setPaydaySaving(false);
     }
   };
 
@@ -215,6 +268,33 @@ export default function Settings() {
             {profileSaving ? 'Đang lưu...' : 'Lưu thay đổi'}
           </button>
         </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+        <h3 className="font-semibold text-slate-900 mb-1">Nhịp lương</h3>
+        <p className="text-xs text-slate-400 mb-4">
+          Cho FinMate biết ngày nhận lương để trang Tổng quan tính "còn bao nhiêu ngày tới kỳ lương" và "chi được bao nhiêu/ngày" chính xác ngay — không cần chờ phát hiện tự động. Bạn cũng có thể nói thẳng trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng".
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Ngày nhận lương (1–31)</label>
+            <input type="number" min={1} max={31} value={paydayForm.day} onChange={e => setPaydayForm(f => ({ ...f, day: e.target.value }))}
+              placeholder="VD: 25"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Lương dự kiến (tuỳ chọn)</label>
+            <input type="number" min={0} value={paydayForm.salary} onChange={e => setPaydayForm(f => ({ ...f, salary: e.target.value }))}
+              placeholder="VD: 15000000"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+          </div>
+        </div>
+        {paydayError && <p className="text-red-500 text-xs mt-3">{paydayError}</p>}
+        {paydaySaved && <p className="text-emerald-600 text-xs mt-3">Đã lưu thay đổi!</p>}
+        <button onClick={handleSavePayday} disabled={paydaySaving}
+          className="mt-3.5 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+          {paydaySaving ? 'Đang lưu...' : 'Lưu thay đổi'}
+        </button>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
@@ -322,6 +402,30 @@ export default function Settings() {
                 </span>
                 <button onClick={() => handleDeleteCategory(cat)} aria-label={`Xóa danh mục ${cat.name}`}
                   className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+        <h3 className="font-semibold text-slate-900 mb-1">Bộ nhớ AI</h3>
+        <p className="text-xs text-slate-400 mb-4">
+          Những điều FinMate AI đã ghi nhớ về bạn qua các lần trò chuyện (sở thích, hoàn cảnh, mục tiêu dài hạn) — không bao giờ là số liệu tài chính, số đó luôn tính lại từ dữ liệu thật. Bạn có thể xóa bất kỳ mục nào.
+        </p>
+        {myMemories.length === 0 ? (
+          <p className="text-sm text-slate-400 text-center py-4">FinMate AI chưa ghi nhớ điều gì về bạn.</p>
+        ) : (
+          <div className="space-y-2">
+            {myMemories.map(mem => (
+              <div key={mem.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-slate-900">{mem.content}</p>
+                </div>
+                <button onClick={() => handleDeleteMemory(mem)} aria-label="Xóa điều đã ghi nhớ"
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast flex-shrink-0">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
               </div>

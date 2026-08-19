@@ -12,9 +12,9 @@ from src.db.models import (
     AuditLog,
     Budget,
     Category,
+    ClassificationStatus,
     Goal,
     OverallBudget,
-    Role,
     Transaction,
     TxSource,
     TxType,
@@ -22,18 +22,17 @@ from src.db.models import (
 )
 from src.models.schemas import ProposalOut
 from src.services.auth import get_current_user
-from src.services.notifications import (
-    evaluate_budget_notification,
-    evaluate_goal_notification,
-    evaluate_overall_budget_notification,
-)
-from src.services.wallet import get_wallet_balance
+from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 
 router = APIRouter()
 
 
 def _check_owner(proposal: AuditLog, user: User) -> None:
-    if proposal.user_id != user.id and user.role != Role.admin:
+    # No admin bypass, deliberately — a HITL proposal is the user's own pending
+    # financial decision; admin approving/rejecting it on their behalf (or even just
+    # viewing its contents) has no legitimate use case and was never a considered
+    # feature, just an unexamined default.
+    if proposal.user_id != user.id:
         raise HTTPException(status_code=403, detail="Not your proposal")
 
 
@@ -141,47 +140,12 @@ async def approve_proposal(
                 amount=payload["amount"],
                 note=payload.get("note"),
                 source=TxSource.ai_agent,
-            )
-        )
-    elif payload["type"] == "wallet_transfer_to_goal":
-        balance = await get_wallet_balance(db, proposal.user_id)
-        if balance < payload["amount"]:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Số dư ví không đủ ({balance:,}đ) để chuyển {payload['amount']:,}đ.",
-            )
-        goal = await db.get(Goal, payload["goal_id"])
-        if goal is None or goal.user_id != proposal.user_id:
-            raise HTTPException(status_code=404, detail="Mục tiêu không còn tồn tại")
-        goal.saved_amount += payload["amount"]
-        db.add(
-            Transaction(
-                user_id=proposal.user_id,
-                tx_date=date.today(),
-                description=f"Chuyển tiền từ ví vào mục tiêu '{goal.name}'",
-                type=TxType.chi,
-                amount=-payload["amount"],
-                note=payload.get("reason"),
-                source=TxSource.ai_agent,
-            )
-        )
-    elif payload["type"] == "wallet_transfer_to_person":
-        balance = await get_wallet_balance(db, proposal.user_id)
-        if balance < payload["amount"]:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Số dư ví không đủ ({balance:,}đ) để chuyển {payload['amount']:,}đ.",
-            )
-        db.add(
-            Transaction(
-                user_id=proposal.user_id,
-                category_id=payload.get("category_id"),
-                tx_date=date.today(),
-                description=f"Chuyển tiền cho {payload['recipient_name']}",
-                type=TxType.chi,
-                amount=-payload["amount"],
-                note=payload.get("reason"),
-                source=TxSource.ai_agent,
+                classification_confidence=payload.get("classification_confidence"),
+                classification_status=(
+                    ClassificationStatus(payload["classification_status"])
+                    if payload.get("classification_status")
+                    else None
+                ),
             )
         )
     elif payload["type"] == "create_category":
@@ -218,15 +182,6 @@ async def approve_proposal(
     if payload["type"] == "create_transaction" and payload["tx_type"] == "chi":
         period = date.fromisoformat(payload["tx_date"]).strftime("%Y-%m")
         if payload["category_id"] is not None:
-            await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
-        await evaluate_overall_budget_notification(db, proposal.user_id, period)
-    elif payload["type"] == "wallet_transfer_to_goal":
-        await evaluate_goal_notification(db, proposal.user_id, payload["goal_id"])
-    elif payload["type"] == "wallet_transfer_to_person":
-        # Now that this can carry a real category (see propose_wallet_transfer_to_person),
-        # it should count toward budgets exactly like any other chi transaction.
-        period = date.today().strftime("%Y-%m")
-        if payload.get("category_id") is not None:
             await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
         await evaluate_overall_budget_notification(db, proposal.user_id, period)
 

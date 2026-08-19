@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import (
     AgentLog,
-    AuditLog,
     BankAccount,
     BankProvider,
     Budget,
@@ -307,11 +306,10 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
 
 async def reset_demo_data(session: AsyncSession) -> dict:
-    """Deletes all transactions/budgets/goals/chat history/logs. Users and categories
-    are kept (needed for login and for re-seeding). Wallet balance is derived from
-    transactions (src/services/wallet.py), so it resets to 0 for free."""
+    """Deletes demo business data while preserving the append-only audit trail.
+    Users and categories are kept (needed for login and re-seeding)."""
     counts = {}
-    for model in (Transaction, Budget, Goal, ChatMessage, AgentLog, AuditLog):
+    for model in (Transaction, Budget, Goal, ChatMessage, AgentLog):
         result = await session.execute(delete(model))
         counts[model.__tablename__] = result.rowcount
     await session.commit()

@@ -98,7 +98,7 @@ function NotificationBell() {
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
             <span className="text-sm font-semibold text-slate-900">Thông báo</span>
             {unreadCount > 0 && (
-              <button onClick={handleMarkAllRead} className="text-xs text-emerald-600 font-medium hover:underline">
+              <button onClick={handleMarkAllRead} className="text-xs text-rhythm-900 font-medium hover:underline">
                 Đánh dấu tất cả đã đọc
               </button>
             )}
@@ -109,7 +109,7 @@ function NotificationBell() {
             <div className="divide-y divide-slate-50">
               {notifications.map(n => (
                 <Link key={n.id} href={NOTIF_REF_HREF[n.ref_type] ?? '#'} onClick={() => { handleMarkRead(n); setOpen(false); }}
-                  className={`block px-4 py-3 hover:bg-slate-50 transition-colors ${!n.read_at ? 'bg-emerald-50/40' : ''}`}>
+                  className={`block px-4 py-3 hover:bg-slate-50 transition-colors ${!n.read_at ? 'bg-rhythm-50/70' : ''}`}>
                   <div className="flex items-start gap-2.5">
                     <span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                       n.severity === 'danger' ? 'bg-red-500' : n.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
@@ -150,17 +150,17 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden">
+    <div className="flex h-screen bg-slate-50 overflow-hidden font-rhythm">
       {/* Sidebar */}
       <aside className={`flex flex-col bg-white border-r border-slate-100 flex-shrink-0 transition-[width] duration-200 ${collapsed ? 'w-[72px]' : 'w-60'}`}>
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
           {!collapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-rhythm-900">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </div>
               <div className="min-w-0">
-                <span className="font-bold text-base text-slate-900 truncate block" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
+                <span className="font-bold text-base text-slate-900 truncate block">FinMate</span>
                 <div className="text-xs text-slate-400 truncate">Tài khoản cá nhân</div>
               </div>
             </div>
@@ -176,13 +176,13 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             const active = pathname === item.href;
             return (
               <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>
-                <span className={active ? 'text-emerald-600' : 'text-slate-400'}>{item.icon}</span>
+                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-rhythm-900 bg-rhythm-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>
+                <span className={active ? 'text-rhythm-400' : 'text-slate-400'}>{item.icon}</span>
                 {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
                 {!collapsed && 'badge' in item && item.badge && (
-                  <span className="text-xs px-1.5 py-0.5 rounded-md font-semibold text-emerald-700 bg-emerald-100">{item.badge}</span>
+                  <span className="text-xs px-1.5 py-0.5 rounded-md font-semibold text-rhythm-900 bg-rhythm-200">{item.badge}</span>
                 )}
-                {!collapsed && active && <div className="w-1 h-4 rounded-full bg-emerald-500 -mr-0.5" />}
+                {!collapsed && active && <div className="w-1 h-4 rounded-full bg-rhythm-400 -mr-0.5" />}
               </Link>
             );
           })}
@@ -215,8 +215,8 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         {/* Top bar */}
         <header className="bg-white border-b border-slate-100 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
           <div>
-            <h2 className="font-semibold text-slate-900 text-base" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-              Xin chào, <span style={{ color: '#059669' }}>{fullName ?? '...'}</span> 👋
+            <h2 className="font-semibold text-slate-900 text-base">
+              Xin chào, <span className="text-rhythm-900">{fullName ?? '...'}</span> 👋
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'numeric' }).format(new Date())}
@@ -225,7 +225,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
           <div className="flex items-center gap-3">
             <NotificationBell />
             <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
+              <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold bg-rhythm-900">
                 {fullName ? fullName[0] : '?'}
               </div>
               <div className="hidden sm:block">

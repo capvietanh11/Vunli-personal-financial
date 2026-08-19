@@ -1,5 +1,4 @@
 import json
-from datetime import date
 
 import pytest
 from sqlalchemy import select
@@ -17,20 +16,6 @@ from src.db.models import (
     TxSource,
     TxType,
 )
-from src.services.wallet import get_wallet_balance
-
-
-async def _seed_wallet_balance(session, amount: int) -> None:
-    session.add(
-        Transaction(
-            user_id=1,
-            tx_date=date.today(),
-            description="Nạp tiền vào ví (mock)",
-            type=TxType.thu,
-            amount=amount,
-            source=TxSource.manual,
-        )
-    )
 
 
 async def _seed_pending_transaction_proposal(session_factory, **payload_overrides) -> int:
@@ -110,48 +95,6 @@ async def _seed_pending_overall_budget_proposal(session_factory, **overrides) ->
             result="pending",
             action_payload=json.dumps(payload),
             **overrides,
-        )
-        session.add(proposal)
-        await session.commit()
-        await session.refresh(proposal)
-        return proposal.id
-
-
-async def _seed_pending_wallet_to_goal_proposal(session_factory, **payload_overrides) -> int:
-    payload = {"type": "wallet_transfer_to_goal", "goal_id": 1, "amount": 500_000, "reason": None}
-    payload.update(payload_overrides)
-
-    async with session_factory() as session:
-        proposal = AuditLog(
-            user_id=1,
-            action="Chuyển tiền từ ví vào mục tiêu",
-            old_value="Số dư ví hiện tại: 1,000,000đ",
-            new_value=f"Chuyển {payload['amount']:,}đ vào mục tiêu",
-            source=ActionSource.ai_agent,
-            approval=ApprovalStatus.pending,
-            result="pending",
-            action_payload=json.dumps(payload),
-        )
-        session.add(proposal)
-        await session.commit()
-        await session.refresh(proposal)
-        return proposal.id
-
-
-async def _seed_pending_wallet_to_person_proposal(session_factory, **payload_overrides) -> int:
-    payload = {"type": "wallet_transfer_to_person", "recipient_name": "Nam", "amount": 200_000, "reason": None}
-    payload.update(payload_overrides)
-
-    async with session_factory() as session:
-        proposal = AuditLog(
-            user_id=1,
-            action="Chuyển tiền từ ví cho người khác",
-            old_value="Số dư ví hiện tại: 1,000,000đ",
-            new_value=f"Chuyển {payload['amount']:,}đ cho {payload['recipient_name']}",
-            source=ActionSource.ai_agent,
-            approval=ApprovalStatus.pending,
-            result="pending",
-            action_payload=json.dumps(payload),
         )
         session.add(proposal)
         await session.commit()
@@ -463,126 +406,6 @@ async def test_approve_transaction_proposal_triggers_overall_budget_notification
         assert notification.ref_type == "overall_budget"
 
 
-@pytest.mark.asyncio
-async def test_approve_wallet_transfer_to_goal_debits_wallet_and_credits_goal(client_with_db):
-    client, session_factory = client_with_db
-    async with session_factory() as session:
-        await _seed_wallet_balance(session, 1_000_000)
-        session.add(Goal(user_id=1, name="Mua laptop", target_amount=20_000_000, saved_amount=0))
-        await session.commit()
-
-    proposal_id = await _seed_pending_wallet_to_goal_proposal(session_factory)
-    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
-    assert r.status_code == 200
-    assert r.json()["approval"] == "approved"
-
-    async with session_factory() as session:
-        assert await get_wallet_balance(session, 1) == 500_000
-
-        goal = await session.get(Goal, 1)
-        assert goal.saved_amount == 500_000
-
-        tx = (
-            await session.execute(select(Transaction).where(Transaction.amount == -500_000))
-        ).scalar_one()
-        assert tx.amount == -500_000
-        assert tx.source == TxSource.ai_agent
-
-
-@pytest.mark.asyncio
-async def test_approve_wallet_transfer_to_goal_insufficient_balance(client_with_db):
-    client, session_factory = client_with_db
-    async with session_factory() as session:
-        await _seed_wallet_balance(session, 100_000)  # less than the proposed 500,000
-        session.add(Goal(user_id=1, name="Mua laptop", target_amount=20_000_000, saved_amount=0))
-        await session.commit()
-
-    proposal_id = await _seed_pending_wallet_to_goal_proposal(session_factory)
-    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
-    assert r.status_code == 400
-
-    async with session_factory() as session:
-        assert await get_wallet_balance(session, 1) == 100_000  # untouched
-        goal = await session.get(Goal, 1)
-        assert goal.saved_amount == 0
-        # still pending — the user can top up and retry, or reject
-        proposal = await session.get(AuditLog, proposal_id)
-        assert proposal.approval == ApprovalStatus.pending
-
-
-@pytest.mark.asyncio
-async def test_reject_wallet_transfer_to_goal_does_not_touch_wallet(client_with_db):
-    client, session_factory = client_with_db
-    async with session_factory() as session:
-        await _seed_wallet_balance(session, 1_000_000)
-        session.add(Goal(user_id=1, name="Mua laptop", target_amount=20_000_000, saved_amount=0))
-        await session.commit()
-
-    proposal_id = await _seed_pending_wallet_to_goal_proposal(session_factory)
-    r = await client.post(f"/api/v1/proposals/{proposal_id}/reject")
-    assert r.status_code == 200
-    assert r.json()["approval"] == "rejected"
-
-    async with session_factory() as session:
-        assert await get_wallet_balance(session, 1) == 1_000_000
-        goal = await session.get(Goal, 1)
-        assert goal.saved_amount == 0
-
-
-@pytest.mark.asyncio
-async def test_approve_wallet_transfer_to_person_debits_wallet_and_creates_transaction(client_with_db):
-    client, session_factory = client_with_db
-    async with session_factory() as session:
-        await _seed_wallet_balance(session, 1_000_000)
-        await session.commit()
-
-    proposal_id = await _seed_pending_wallet_to_person_proposal(session_factory)
-    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
-    assert r.status_code == 200
-
-    async with session_factory() as session:
-        assert await get_wallet_balance(session, 1) == 800_000
-
-        tx = (
-            await session.execute(select(Transaction).where(Transaction.amount == -200_000))
-        ).scalar_one()
-        assert tx.amount == -200_000
-        assert "Nam" in tx.description
-        assert tx.source == TxSource.ai_agent
-
-
-@pytest.mark.asyncio
-async def test_approve_wallet_transfer_to_person_sets_category(client_with_db):
-    client, session_factory = client_with_db
-    async with session_factory() as session:
-        await _seed_wallet_balance(session, 1_000_000)
-        session.add(Category(id=2, name="Trả nợ/mượn bạn bè", icon="💸", color="#000", type=TxType.chi, is_default=True))
-        await session.commit()
-
-    proposal_id = await _seed_pending_wallet_to_person_proposal(session_factory, category_id=2)
-    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
-    assert r.status_code == 200
-
-    async with session_factory() as session:
-        tx = (await session.execute(select(Transaction).where(Transaction.amount == -200_000))).scalar_one()
-        assert tx.category_id == 2
-
-
-@pytest.mark.asyncio
-async def test_approve_wallet_transfer_to_person_insufficient_balance(client_with_db):
-    client, session_factory = client_with_db
-    async with session_factory() as session:
-        await _seed_wallet_balance(session, 50_000)
-        await session.commit()
-
-    proposal_id = await _seed_pending_wallet_to_person_proposal(session_factory)
-    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
-    assert r.status_code == 400
-
-    async with session_factory() as session:
-        assert await get_wallet_balance(session, 1) == 50_000  # unchanged — no debit transaction created
-
-
 async def _seed_pending_create_category_proposal(session_factory, **payload_overrides) -> int:
     payload = {"type": "create_category", "name": "Trả nợ/mượn bạn bè", "tx_type": "chi", "icon": "🤝"}
     payload.update(payload_overrides)
@@ -655,3 +478,46 @@ async def test_reject_create_category_does_not_create_it(client_with_db):
         assert (
             await session.execute(select(Category).where(Category.name == "Trả nợ/mượn bạn bè"))
         ).scalars().first() is None
+
+
+# Admin has no bypass on proposal ownership — a HITL proposal is the user's own
+# pending financial decision, not something admin has a legitimate reason to view or
+# act on. _seed_pending_proposal always seeds for user_id=1 (the "Demo" user), while
+# admin_client_with_db authenticates the client as a *different* user (the seeded
+# "Admin" account), so these exercise a genuine cross-user access attempt.
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_view_other_users_proposal(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    proposal_id = await _seed_pending_proposal(session_factory)
+
+    r = await client.get(f"/api/v1/proposals/{proposal_id}")
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_approve_other_users_proposal(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    proposal_id = await _seed_pending_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 403
+
+    async with session_factory() as session:
+        assert (await session.execute(select(Budget))).scalars().first() is None
+        proposal = await session.get(AuditLog, proposal_id)
+        assert proposal.approval == ApprovalStatus.pending
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_reject_other_users_proposal(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    proposal_id = await _seed_pending_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/reject")
+    assert r.status_code == 403
+
+    async with session_factory() as session:
+        proposal = await session.get(AuditLog, proposal_id)
+        assert proposal.approval == ApprovalStatus.pending

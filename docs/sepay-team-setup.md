@@ -47,7 +47,7 @@ SEPAY_MODE=test
 SEPAY_WEBHOOK_AUTH_METHOD=hmac
 SEPAY_WEBHOOK_SECRET=<giá trị được cấp>
 SEPAY_ACCOUNT_HASH_SECRET=<giá trị được cấp>
-SEPAY_CLASSIFICATION_CONFIDENCE_THRESHOLD=0.6
+CLASSIFICATION_CONFIDENCE_THRESHOLD=0.6
 ```
 
 > `SEPAY_WEBHOOK_SECRET` ở đây chỉ cần **giống nhau giữa file `.env` và script giả lập trên

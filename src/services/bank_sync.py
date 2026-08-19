@@ -193,7 +193,7 @@ async def process_sepay_transaction(db: AsyncSession, raw_payload: dict) -> Sepa
         )
         if category_id is None:
             classification_status = ClassificationStatus.needs_review
-        elif classification_confidence < settings.sepay_classification_confidence_threshold:
+        elif classification_confidence < settings.classification_confidence_threshold:
             classification_status = ClassificationStatus.needs_review
         else:
             classification_status = ClassificationStatus.classified

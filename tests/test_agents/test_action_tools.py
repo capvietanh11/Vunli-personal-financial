@@ -20,6 +20,10 @@ from src.db.models import (
 from tests.conftest import make_test_session_factory
 
 
+async def _no_suggestion(description, tx_type, categories):
+    return None, 0.0
+
+
 @pytest_asyncio.fixture
 async def seeded_session_factory(monkeypatch):
     from src.db.base import Base
@@ -34,6 +38,10 @@ async def seeded_session_factory(monkeypatch):
         await session.commit()
 
     monkeypatch.setattr("src.agents.tools.action_tools.AsyncSessionLocal", test_session_local)
+    # Default to "no AI suggestion available" so existing tests stay deterministic and
+    # never hit the real LLM — tests that specifically exercise the AI fallback override
+    # this again with their own stub.
+    monkeypatch.setattr("src.agents.tools.action_tools.suggest_category_for_transaction", _no_suggestion)
     yield test_session_local
     await engine.dispose()
 
@@ -205,6 +213,8 @@ async def test_propose_create_transaction_creates_pending_proposal(seeded_sessio
             "amount": -50000,  # sign applied server-side, never trusted from the model
             "category_id": 1,
             "note": "quán gần công ty",
+            "classification_confidence": None,
+            "classification_status": None,
         }
 
         # Nothing actually written yet — no Transaction row should exist.
@@ -246,6 +256,45 @@ async def test_propose_create_transaction_unknown_category_still_proposes(seeded
     async with seeded_session_factory() as session:
         payload = json.loads((await session.execute(select(AuditLog))).scalar_one().action_payload)
         assert payload["category_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_auto_classifies_when_no_category_name(monkeypatch, seeded_session_factory):
+    async def confident_suggestion(description, tx_type, categories):
+        return 1, 0.85  # id=1 "Ăn uống", seeded by the fixture
+
+    monkeypatch.setattr("src.agents.tools.action_tools.suggest_category_for_transaction", confident_suggestion)
+
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+    result = await propose.ainvoke(
+        {"tx_date": "2025-08-05", "description": "Bún chả", "tx_type": "chi", "amount": 45000}
+    )
+    assert "AI gợi ý" in result
+
+    async with seeded_session_factory() as session:
+        payload = json.loads((await session.execute(select(AuditLog))).scalar_one().action_payload)
+        assert payload["category_id"] == 1
+        assert payload["classification_confidence"] == 0.85
+        assert payload["classification_status"] == "classified"
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_low_confidence_stays_unclassified(monkeypatch, seeded_session_factory):
+    async def unsure_suggestion(description, tx_type, categories):
+        return 1, 0.2  # below the default 0.6 threshold
+
+    monkeypatch.setattr("src.agents.tools.action_tools.suggest_category_for_transaction", unsure_suggestion)
+
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+    await propose.ainvoke({"tx_date": "2025-08-05", "description": "abc", "tx_type": "chi", "amount": 45000})
+
+    async with seeded_session_factory() as session:
+        payload = json.loads((await session.execute(select(AuditLog))).scalar_one().action_payload)
+        assert payload["category_id"] is None
+        assert payload["classification_confidence"] == 0.2
+        assert payload["classification_status"] == "needs_review"
 
 
 @pytest.mark.asyncio

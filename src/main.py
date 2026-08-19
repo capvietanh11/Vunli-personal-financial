@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.admin import router as admin_router
@@ -14,6 +15,7 @@ from src.api.budgets import router as budgets_router
 from src.api.categories import router as categories_router
 from src.api.csv_import import router as csv_import_router
 from src.api.goals import router as goals_router
+from src.api.memory import router as memory_router
 from src.api.notifications import router as notifications_router
 from src.api.ocr import router as ocr_router
 from src.api.proposals import router as proposals_router
@@ -23,10 +25,11 @@ from src.api.sepay import router as sepay_router
 from src.api.transactions import router as transactions_router
 from src.api.usage import router as usage_router
 from src.api.wallet import router as wallet_router
-from src.config import get_settings
+from src.config import get_settings, validate_production_settings
 from src.db.base import get_db
 from src.services.alerts import alert_scheduler_loop
 from src.services.health import check_database, check_llm_status
+from src.services.rate_limit import rate_limit_rule, request_rate_limiter
 from src.services.request_context import RequestIdLogFilter, new_request_id, request_id_var
 from src.services.scheduler import spending_pattern_scheduler_loop
 
@@ -42,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_production_settings(settings)
     logger.info("Starting %s in %s mode", settings.app_name, settings.app_env)
     scheduler_task = asyncio.create_task(
         spending_pattern_scheduler_loop(settings.spending_pattern_check_interval_minutes * 60)
@@ -72,6 +76,22 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def enforce_rate_limits(request: Request, call_next):
+    if settings.app_env == "production":
+        rule = rate_limit_rule(request, settings)
+        if rule is not None:
+            key, limit = rule
+            retry_after = await request_rate_limiter.check(key, limit)
+            if retry_after is not None:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Quá nhiều yêu cầu. Vui lòng thử lại sau."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def add_correlation_id(request: Request, call_next):
     """Stamps every request with a correlation id — reused from an incoming
     X-Request-ID header if the caller already has one (e.g. chained from the
@@ -94,6 +114,7 @@ app.include_router(csv_import_router, prefix="/api/v1", tags=["csv-import"])
 app.include_router(ocr_router, prefix="/api/v1", tags=["ocr"])
 app.include_router(budgets_router, prefix="/api/v1", tags=["budgets"])
 app.include_router(goals_router, prefix="/api/v1", tags=["goals"])
+app.include_router(memory_router, prefix="/api/v1", tags=["memory"])
 app.include_router(notifications_router, prefix="/api/v1", tags=["notifications"])
 app.include_router(proposals_router, prefix="/api/v1", tags=["proposals"])
 app.include_router(recurring_router, prefix="/api/v1", tags=["recurring"])

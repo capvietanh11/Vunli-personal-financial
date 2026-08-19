@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AccountStatus, Role, User
+from src.db.models import AccountStatus, AdminRole, Role, User
 
 JWT_ALGORITHM = "HS256"
 
@@ -63,3 +63,24 @@ async def require_admin(user: User = Depends(get_current_user)) -> User:
     if user.role != Role.admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     return user
+
+
+def effective_admin_role(user: User) -> AdminRole:
+    """Resolve legacy admin rows safely during the RBAC rollout."""
+    if user.role != Role.admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if user.admin_role is None:
+        return AdminRole.super_admin
+    try:
+        return AdminRole(user.admin_role)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Invalid admin permission configuration") from exc
+
+
+def require_admin_roles(*allowed: AdminRole):
+    async def dependency(user: User = Depends(require_admin)) -> User:
+        if effective_admin_role(user) not in allowed:
+            raise HTTPException(status_code=403, detail="Insufficient admin permission")
+        return user
+
+    return dependency

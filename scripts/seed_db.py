@@ -5,9 +5,13 @@ Usage:
 """
 
 import asyncio
+import sys
+from pathlib import Path
 
-from src.db.base import AsyncSessionLocal, Base, engine
-from src.services.demo_data import seed_demo_data
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.db.base import AsyncSessionLocal, Base, engine  # noqa: E402
+from src.services.demo_data import seed_demo_data  # noqa: E402
 
 
 async def seed() -> None:

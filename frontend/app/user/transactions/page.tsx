@@ -251,6 +251,18 @@ export default function Transactions() {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    // Pre-fill filters from links like a dashboard insight's "Xem giao dịch" button
+    // (?category=Ăn+uống&type=chi), so landing here actually shows the relevant rows
+    // instead of the full unfiltered list. Read directly off the URL (not useSearchParams)
+    // since this only ever needs to run once, client-side, on first mount.
+    const params = new URLSearchParams(window.location.search);
+    const categoryParam = params.get('category');
+    const typeParam = params.get('type');
+    if (categoryParam) setCatFilter(categoryParam);
+    if (typeParam === 'chi' || typeParam === 'thu') setTypeFilter(typeParam);
+  }, []);
+
   const filtered = txList.filter(tx => {
     const catName = tx.category_id ? categoriesById[tx.category_id]?.name : 'Khác';
     return (!search || tx.description.toLowerCase().includes(search.toLowerCase())) &&

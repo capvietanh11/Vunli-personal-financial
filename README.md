@@ -18,6 +18,7 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 - **What-if goal simulator** — "nếu tôi giảm chi ăn uống 300k/tháng thì bao lâu đạt mục tiêu tiết kiệm?" — tính từ trung bình chi tiêu thật, hiển thị biểu đồ dự phóng theo từng mục tiêu.
 - **Import sao kê ngân hàng (CSV/Excel)** — tự nhận diện header, alias tên cột tiếng Việt, gợi ý danh mục bằng AI cho dòng chưa khớp.
 - **Phát hiện giao dịch định kỳ** — sau khi import, hệ thống tự rà soát lịch sử giao dịch (khoảng cách ngày + số tiền lặp lại, tính bằng code, không phải AI đoán) để phát hiện khoản chi hàng tháng/quý/năm và đề xuất xác nhận.
+- **Tự động phân loại danh mục (AI)** — cùng một bộ phân loại AI (`src/services/categorization.py`) được dùng ở nhiều nơi: import CSV/bank-sync (đã có), giao dịch tạo qua chat khi không nói rõ danh mục, giao dịch định kỳ phát hiện được từ dữ liệu chưa phân loại, và `scripts/backfill_categories.py` để phân loại lại dữ liệu cũ theo lô. Dưới ngưỡng tin cậy (`CLASSIFICATION_CONFIDENCE_THRESHOLD`, mặc định 0.6) luôn để trống + đánh dấu `needs_review` thay vì đoán bừa.
 - **OCR hóa đơn** — chụp/tải ảnh hóa đơn, Gemini Vision trích xuất số tiền/ngày/mô tả, người dùng xác nhận trước khi lưu.
 - **Cảnh báo chủ động** — vượt 90%/100% ngân sách, đạt mốc mục tiêu tiết kiệm, sắp tới giai đoạn hay chi tiêu nhiều trong tháng.
 - **Admin observability** — dashboard theo dõi cost ($/request), latency (P50/P95/P99), error rate, độ tin cậy theo từng tool, correlation ID cho mọi request, alert email khi vượt ngưỡng lỗi hoặc mất API key.
@@ -38,7 +39,7 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 | Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
 | Auth | bcrypt password hash + JWT trong httpOnly cookie |
 | Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
-| Testing | pytest + pytest-asyncio (346 tests, in-memory SQLite, không gọi API thật) |
+| Testing | pytest + pytest-asyncio (354 tests, in-memory SQLite, không gọi API thật) |
 
 ## Live Demo
 
@@ -102,7 +103,7 @@ Chạy `python scripts/seed_db.py` cũng tạo thêm 4 tài khoản mock (`bich@
 ### Chạy test
 
 ```bash
-pytest -q                      # backend — 346 test, SQLite in-memory riêng mỗi test, không gọi API thật
+pytest -q                      # backend — 354 test, SQLite in-memory riêng mỗi test, không gọi API thật
 ruff check src tests           # lint
 cd frontend && npx tsc --noEmit  # frontend type-check
 ```
@@ -123,6 +124,7 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 | `ADMIN_ALERT_EMAIL` | — | Email nhận cảnh báo khi DB offline / thiếu API key / tỉ lệ lỗi vượt ngưỡng |
 | `WEB_SEARCH_ENABLED` | — | Bật/tắt tool tra cứu web có trích dẫn (real citations) |
 | `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET` | ✅ (nếu dùng liên kết ngân hàng thật) | Token API + secret xác thực webhook cho tính năng đồng bộ giao dịch ngân hàng qua SePay — đầy đủ ở `.env.example` |
+| `CLASSIFICATION_CONFIDENCE_THRESHOLD` | — | Ngưỡng tin cậy (0–1, mặc định 0.6) cho mọi lần AI gợi ý danh mục — dưới ngưỡng thì để trống + `needs_review` |
 | `NEXT_PUBLIC_API_URL` (frontend) | — | URL backend, đặt trong `frontend/.env.local` |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend) | — | Bật nút "Đăng nhập bằng Google" — bỏ trống thì nút này tự ẩn |
 
@@ -162,7 +164,7 @@ Ngoài chat, có thể thử trực tiếp: import file sao kê CSV/Excel ở `/
 ├── frontend/app/user/         # Next.js pages: dashboard, ai-chat, transactions, budget,
 │                               # goals, reports, import-csv, ocr, settings, admin/*
 ├── knowledge_base/            # RAG source docs (8 markdown files, personal-finance literacy)
-├── scripts/                   # seed_db.py, ingest_knowledge.py
+├── scripts/                   # seed_db.py, ingest_knowledge.py, backfill_categories.py
 ├── tests/                     # pytest suite (test_agents/, test_api/, test_services/)
 ├── docs/architecture_diagram.md
 ├── ARCHITECTURE.md

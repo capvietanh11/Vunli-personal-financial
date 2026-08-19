@@ -12,5 +12,12 @@ eval/
 *.md
 !requirements.txt
 .dockerignore
-Dockerfile
 docker-compose.yml
+# Not needed in the backend image at all — COPY . . would otherwise bake in the
+# entire Next.js source tree (incl. node_modules) and the ML notebook/training code,
+# massively bloating the upload and final image for no runtime benefit.
+frontend/
+node_modules/
+.next/
+data/
+src/ml/

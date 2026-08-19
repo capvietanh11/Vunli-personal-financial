@@ -7,7 +7,7 @@ import AdminSidebarLayout from '@/components/AdminSidebarLayout';
 
 export default function AdminRouteLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { role, ready, logout } = useAuth();
+  const { role, adminRole, ready, logout } = useAuth();
 
   useEffect(() => {
     if (ready && role !== 'admin') router.replace('/login');
@@ -16,7 +16,7 @@ export default function AdminRouteLayout({ children }: { children: React.ReactNo
   if (!ready || role !== 'admin') return null;
 
   return (
-    <AdminSidebarLayout logout={() => { logout(); router.push('/login'); }}>
+    <AdminSidebarLayout adminRole={adminRole} logout={() => { logout(); router.push('/login'); }}>
       {children}
     </AdminSidebarLayout>
   );

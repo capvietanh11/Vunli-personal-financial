@@ -8,7 +8,7 @@
 
 | Metric | Target | Actual | Status |
 |--------|--------|--------|--------|
-| Automated test pass rate | 100% | 346/346 (100%) | ✅ |
+| Automated test pass rate | 100% | 354/354 (100%) | ✅ |
 | Response latency (turn có gọi tool) | < 15s | 2.5s – 25s (tùy số tool gọi; xem ghi chú TC-6) | ⚠️ đạt phần lớn, một số câu phức tạp >15s |
 | HITL write path | 0% ghi trực tiếp không qua đề xuất | 0% (kiểm tra bằng code review `action_tools.py` — không có tool nào ghi `transactions`/`budgets`/`goals` trực tiếp) | ✅ |
 | Citation coverage cho câu trả lời tư vấn | 100% có nguồn khi RAG/web được gọi | 100% trong các test case dưới (TC-2) | ✅ |
@@ -69,7 +69,7 @@ Môi trường: backend `uvicorn` local + Gemini API thật (`GOOGLE_API_KEY` th
 
 ```
 pytest -q
-346 passed
+354 passed
 ```
 
 - `ruff check src tests` — clean, không lỗi lint.

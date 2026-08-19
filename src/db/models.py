@@ -16,6 +16,12 @@ class Role(enum.StrEnum):
     admin = "admin"
 
 
+class AdminRole(enum.StrEnum):
+    super_admin = "super_admin"
+    reviewer = "reviewer"
+    read_only = "read_only"
+
+
 class AccountStatus(enum.StrEnum):
     active = "active"
     locked = "locked"
@@ -145,7 +151,18 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(default=False)
     phone_verified: Mapped[bool] = mapped_column(default=False)
     role: Mapped[Role] = mapped_column(SqlEnum(Role), default=Role.user)
+    # Kept as a string rather than a database enum so permissions can evolve without
+    # risky PostgreSQL enum migrations. Existing admins with NULL are treated as
+    # super_admin for backwards compatibility during rollout.
+    admin_role: Mapped[str | None] = mapped_column(String(20), default=None)
     status: Mapped[AccountStatus] = mapped_column(SqlEnum(AccountStatus), default=AccountStatus.active)
+    # User-declared payday, not detected — takes priority over both the confirmed-
+    # recurring-income pattern and the estimated-from-history fallback in
+    # frontend/lib/analytics.ts's estimateNextPayday. Settable from Settings or by
+    # asking the agent to remember it (src/agents/tools/payday_tools.py) — never
+    # written by the agent without the user stating it themselves.
+    payday_day_of_month: Mapped[int | None] = mapped_column(default=None)
+    expected_salary_amount: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     transactions: Mapped[list[Transaction]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -271,7 +288,11 @@ class Transaction(Base):
     note: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[TxStatus] = mapped_column(SqlEnum(TxStatus), default=TxStatus.hoan_thanh)
     source: Mapped[TxSource] = mapped_column(SqlEnum(TxSource), default=TxSource.manual)
-    # The following are only ever set for source=sepay (bank-synced) transactions.
+    # external_transaction_id/reference_code are only ever set for source=sepay
+    # (bank-synced) transactions. classification_confidence/status are set by any AI
+    # auto-categorization call site — the SePay webhook, propose_create_transaction
+    # (src/agents/tools/action_tools.py), and scripts/backfill_categories.py — whenever
+    # a category was AI-suggested rather than picked by the user.
     external_transaction_id: Mapped[str | None] = mapped_column(String(100), default=None)
     reference_code: Mapped[str | None] = mapped_column(String(100), default=None)
     classification_confidence: Mapped[float | None] = mapped_column(default=None)
@@ -354,6 +375,26 @@ class ChatMessage(Base):
     user: Mapped[User] = relationship(back_populates="chat_messages")
 
 
+class UserMemory(Base):
+    """A durable, qualitative fact about a user — remembered across conversations,
+    beyond the ~20-message replay window in src/api/routes.py. Written by the agent's
+    `remember_preference` tool (src/agents/tools/memory_tools.py) when the user shares
+    something worth keeping in mind (preferences, circumstances, long-term goals) —
+    NEVER a financial number, which must always be recomputed from real transaction
+    data, never cached here. No HITL approval needed (not a financial action), but the
+    user can view/delete every entry themselves (src/api/memory.py) — required for
+    trust and PDPA (right to erasure)."""
+
+    __tablename__ = "user_memories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    content: Mapped[str] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    user: Mapped[User] = relationship()
+
+
 class AgentLog(Base):
     """Per-invocation trace of the LangGraph agent — powers the admin 'Agent Logs' view."""
 
@@ -367,6 +408,8 @@ class AgentLog(Base):
     request_id: Mapped[str | None] = mapped_column(String(32), index=True, default=None)
     request_type: Mapped[str] = mapped_column(String(100))
     model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[str | None] = mapped_column(String(64), default=None)
+    agent_version: Mapped[str | None] = mapped_column(String(64), default=None)
     tool_calls: Mapped[str | None] = mapped_column(Text, default=None)
     tokens: Mapped[int | None] = mapped_column(default=None)
     prompt_tokens: Mapped[int | None] = mapped_column(default=None)
@@ -404,6 +447,30 @@ class AgentToolCall(Base):
     agent_log: Mapped[AgentLog] = relationship(back_populates="tool_call_details")
 
 
+class RagQueryLog(Base):
+    """One retrieval-tool call's query and outcome, captured per chat turn — covers both
+    search_knowledge (local RAG over knowledge_base/*.md) and research_web (OpenAI web
+    search), distinguished by tool_name. Exists because both fail soft — an empty result
+    still registers as a *successful* AgentToolCall, so that table alone can't tell 'the
+    tool didn't crash' apart from 'the tool found nothing relevant'. This is the only
+    record of which real user queries returned zero results (a knowledge-base content gap
+    for search_knowledge, a sourcing/config issue for research_web) and which sources
+    actually get cited over time — data the generic per-tool reliability stats can't
+    answer."""
+
+    __tablename__ = "rag_query_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    agent_log_id: Mapped[int] = mapped_column(ForeignKey("agent_logs.id", ondelete="CASCADE"), index=True)
+    tool_name: Mapped[str] = mapped_column(String(50), index=True, default="search_knowledge")
+    query: Mapped[str] = mapped_column(String(500))
+    result_count: Mapped[int] = mapped_column()
+    # "; "-joined cited doc titles, empty/None when result_count is 0 — same join
+    # convention as AgentLog.tool_calls, avoids a second join table for a handful of titles.
+    cited_titles: Mapped[str | None] = mapped_column(Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+
 class AuditLog(Base):
     """Record of any state-changing action (user, admin, or AI-proposed-then-approved)."""
 
@@ -411,6 +478,9 @@ class AuditLog(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The subject and actor are intentionally separate: user_id is the account whose
+    # data changed; actor_user_id is the admin/user that performed the operation.
+    actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     action: Mapped[str] = mapped_column(String(255))
     old_value: Mapped[str | None] = mapped_column(Text, default=None)
     new_value: Mapped[str | None] = mapped_column(Text, default=None)
@@ -421,6 +491,7 @@ class AuditLog(Base):
     # {"type": "update_budget", "category_id": 1, "period": "2025-08", "new_limit_amount": 300000}
     # Only set for pending AI-proposed actions (source=ai_agent, approval=pending).
     action_payload: Mapped[str | None] = mapped_column(Text, default=None)
+    review_notes: Mapped[str | None] = mapped_column(String(500), default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
 
