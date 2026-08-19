@@ -682,6 +682,55 @@ async def test_chat_does_not_strip_long_informational_bullets(client, monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_chat_strips_generic_closing_question_after_rag_tool(client, monkeypatch):
+    """gpt-4o-mini reliably ends a search_knowledge/research_web answer with a generic
+    'want to know more?' question instead of calling suggest_replies, despite the
+    prompt explicitly forbidding this pattern — strip the dead-end question rather than
+    leave text the user can't act on, without fabricating a fake suggestion chip."""
+    from src.api import routes as routes_module
+
+    class _FakeRagAgentWithGenericQuestion:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="[Nguồn: Quy tắc 50/30/20]\n...",
+                        name="search_knowledge",
+                        tool_call_id="call_kb_1",
+                        artifact={"citations": [{"title": "Quy tắc 50/30/20", "url": "", "cited_text": None, "source_tier": "internal"}]},
+                    ),
+                    AIMessage(
+                        content="Quy tắc 50/30/20 chia thu nhập thành 3 phần.\n\n"
+                        "Bạn có muốn tìm hiểu thêm về cách lập ngân sách không?"
+                    ),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeRagAgentWithGenericQuestion())
+
+    r = await client.post("/api/v1/chat", json={"message": "Quy tắc 50/30/20 là gì?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["response"] == "Quy tắc 50/30/20 chia thu nhập thành 3 phần."
+    assert body["suggested_replies"] == []  # never fabricated — just stripped
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_closing_question_without_rag_tool(client, monkeypatch):
+    """The strip is scoped to RAG/web-tool turns only — a plain conversational reply
+    with a trailing question (e.g. a real clarifying question) must survive untouched."""
+    from src.api import routes as routes_module
+
+    reply = "Mình đã ghi nhận rồi. Bạn có muốn xem lại giao dịch vừa thêm không?"
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+
+    r = await client.post("/api/v1/chat", json={"message": "Ghi 50k ăn trưa"})
+    assert r.status_code == 200
+    assert r.json()["response"] == reply
+
+
+@pytest.mark.asyncio
 async def test_chat_real_tool_call_suggestions_take_priority_over_prose(client, monkeypatch):
     """If suggest_replies really was called, that structured result wins even if the
     model's own text also happens to contain something bullet-shaped."""

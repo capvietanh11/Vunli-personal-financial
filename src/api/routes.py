@@ -201,6 +201,20 @@ def _extract_fallback_suggestions(text: str) -> tuple[str, list[str]]:
     return text, []
 
 
+# Small/fast models default to closing an informational answer (after search_knowledge/
+# research_web) with a generic "want to know more?" question instead of calling
+# suggest_replies, despite the prompt explicitly forbidding this pattern by name (see
+# graph.py QUY TẮC GỢI Ý TIẾP THEO) — reinforcing the instruction three times didn't fix
+# it reliably. Strips the dead-end question rather than leaving text the user can't act
+# on; deliberately narrow (only "Bạn có ... không?") so it never eats a real clarifying
+# question the agent needs an actual answer to continue (e.g. request_user_input flows).
+_GENERIC_CLOSING_QUESTION_RE = re.compile(r"(?:^|\n)[ \t]*Bạn có[^\n?]{0,80}?không\?[ \t]*$")
+
+
+def _strip_generic_closing_question(text: str) -> str:
+    return _GENERIC_CLOSING_QUESTION_RE.sub("", text).rstrip()
+
+
 _CITATION_TOOL_NAMES = {"research_web", "search_knowledge"}
 
 
@@ -341,6 +355,11 @@ async def chat(
             response_text, _ = _extract_fallback_suggestions(response_text)
         else:
             response_text, suggested_replies = _extract_fallback_suggestions(response_text)
+            used_rag_or_web_tool = any(
+                isinstance(m, ToolMessage) and m.name in _CITATION_TOOL_NAMES for m in messages
+            )
+            if not suggested_replies and used_rag_or_web_tool:
+                response_text = _strip_generic_closing_question(response_text)
         citations = _extract_web_citations(messages)
         ai_messages_with_usage = [m for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
         tokens = sum(m.usage_metadata.get("total_tokens", 0) for m in ai_messages_with_usage)
