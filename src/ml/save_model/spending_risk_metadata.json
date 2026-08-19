@@ -1,0 +1,79 @@
+{
+    "model_name": "LightGBM",
+    "imbalance_config": "Class-Weighted",
+    "optimal_threshold": 0.09,
+    "random_state": 42,
+    "created_at": "2026-08-15T11:37:18.201334",
+    "dataset_summary": {
+        "total_features_selected": 20,
+        "train_samples": 23066,
+        "val_samples": 3645,
+        "test_samples": 6396,
+        "train_date_range": [
+            "2009-12-01",
+            "2011-05-31"
+        ],
+        "val_date_range": [
+            "2011-06-01",
+            "2011-08-31"
+        ],
+        "test_date_range": [
+            "2011-09-01",
+            "2011-12-09"
+        ]
+    },
+    "feature_names": [
+        "avg_daily_spending",
+        "daily_spending",
+        "day_of_week",
+        "days_remaining",
+        "days_since_last_transaction",
+        "historical_avg_spending",
+        "is_weekend",
+        "item_quantity",
+        "max_transaction_amount",
+        "month",
+        "previous_transaction_spending",
+        "spending_30d",
+        "spending_change",
+        "spending_cv_7d",
+        "spending_growth_rate",
+        "spending_mean_7d",
+        "transaction_count",
+        "transaction_count_30d",
+        "transaction_volatility_30d",
+        "year"
+    ],
+    "cv_validation_metrics": {
+        "cv_auc_mean": 0.9773,
+        "cv_auc_std": 0.0061,
+        "cv_pr_auc_mean": 0.9763,
+        "cv_pr_auc_std": 0.0061,
+        "cv_ks_mean": 0.8737,
+        "cv_ks_std": 0.0109,
+        "val_auc": 0.98
+    },
+    "final_test_metrics": {
+        "test_auc": 0.9729,
+        "test_pr_auc": 0.9757,
+        "test_ks": 0.8508,
+        "accuracy": 0.7947,
+        "precision": 0.6964,
+        "recall": 0.9788,
+        "f1_score": 0.8138,
+        "brier_score": 0.0567,
+        "psi": 0.0315,
+        "capture_rate_5pct": 0.1088,
+        "capture_rate_10pct": 0.218,
+        "capture_rate_20pct": 0.4364
+    },
+    "baseline_benchmark": {
+        "baseline_test_auc": 0.7186,
+        "baseline_test_pr_auc": 0.6019,
+        "baseline_test_ks": 0.4359,
+        "baseline_precision": 0.603,
+        "baseline_recall": 0.984,
+        "baseline_f1": 0.7477,
+        "auc_diff_vs_baseline": 0.2543
+    }
+}

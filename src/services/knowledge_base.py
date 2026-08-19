@@ -8,6 +8,7 @@ Fails soft throughout: no index built yet, no API key, or any embedding/query
 error just yields no results rather than breaking the chat turn."""
 
 import logging
+import re
 from functools import lru_cache
 
 from src.config import get_settings
@@ -15,6 +16,27 @@ from src.config import get_settings
 logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "finance_knowledge"
+
+# How much a lexical (exact-term) match can nudge the ranking on top of vector
+# similarity — a secondary signal, not the primary one, since the vector score alone
+# already separates relevant from irrelevant well on this corpus (see config.py).
+_LEXICAL_BOOST_WEIGHT = 0.15
+
+
+def _tokenize(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
+def _lexical_overlap(query_terms: set[str], content: str) -> float:
+    """Fraction of the query's own terms that appear literally in the doc — catches
+    cases where an exact keyword (e.g. '50/30/20') matters more than the embedding
+    model's sense of semantic similarity would suggest on its own."""
+    if not query_terms:
+        return 0.0
+    content_terms = _tokenize(content)
+    if not content_terms:
+        return 0.0
+    return len(query_terms & content_terms) / len(query_terms)
 
 
 def _embeddings():
@@ -69,16 +91,33 @@ def _get_vectorstore():
 
 
 async def search_knowledge_base(query: str, k: int = 3) -> list[tuple[str, str]]:
-    """Returns up to k (title, content) pairs, most relevant first. Empty list if the
-    index isn't built, no API key is configured, or the query fails for any reason."""
+    """Returns up to k (title, content) pairs, most relevant first — after a lightweight
+    hybrid rerank (vector similarity + lexical term overlap) and a relevance-score floor
+    that drops weak matches instead of always padding the result out to k regardless of
+    quality. Empty list if the index isn't built, no API key is configured, the query
+    fails for any reason, or nothing clears the threshold — a real "not found", not a
+    forced top-k of whatever happened to be least-far-away in the embedding space."""
     store = _get_vectorstore()
     if store is None:
         return []
 
+    settings = get_settings()
+    fetch_k = max(k * 3, 8)  # over-fetch so the rerank step has real candidates to work with
     try:
-        docs = await store.asimilarity_search(query, k=k)
+        candidates = await store.asimilarity_search_with_relevance_scores(query, k=fetch_k)
     except Exception:
         logger.warning("Knowledge base search failed; returning no results", exc_info=True)
         return []
 
-    return [(d.metadata.get("title", "Không rõ nguồn"), d.page_content) for d in docs]
+    query_terms = _tokenize(query)
+    # The relevance floor applies to the raw vector score, before the lexical boost —
+    # an exact keyword match can re-rank among genuinely-relevant candidates but can't
+    # rescue a semantically off-topic one past the gate.
+    scored = [
+        (vector_score + _LEXICAL_BOOST_WEIGHT * _lexical_overlap(query_terms, doc.page_content), doc)
+        for doc, vector_score in candidates
+        if vector_score >= settings.knowledge_base_relevance_threshold
+    ]
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+
+    return [(doc.metadata.get("title", "Không rõ nguồn"), doc.page_content) for _, doc in scored[:k]]

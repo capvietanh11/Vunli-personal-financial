@@ -218,6 +218,35 @@ async def test_update_profile(auth_client):
     assert r.json()["full_name"] == "A Updated"
     assert r.json()["phone"] is None
     assert r.json()["email"] == "a@example.com"  # unset field left alone
+    assert r.json()["payday_day_of_month"] is None
+    assert r.json()["expected_salary_amount"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_profile_sets_payday_and_salary(auth_client):
+    client, _ = auth_client
+    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+
+    r = await client.patch("/api/v1/auth/me", json={"payday_day_of_month": 25, "expected_salary_amount": 15_000_000})
+    assert r.status_code == 200
+    assert r.json()["payday_day_of_month"] == 25
+    assert r.json()["expected_salary_amount"] == 15_000_000
+
+    # Left alone when omitted from a later, unrelated update.
+    r = await client.patch("/api/v1/auth/me", json={"full_name": "A Renamed"})
+    assert r.json()["payday_day_of_month"] == 25
+
+
+@pytest.mark.asyncio
+async def test_update_profile_rejects_invalid_payday(auth_client):
+    client, _ = auth_client
+    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+
+    r = await client.patch("/api/v1/auth/me", json={"payday_day_of_month": 32})
+    assert r.status_code == 422
+
+    r = await client.patch("/api/v1/auth/me", json={"payday_day_of_month": 0})
+    assert r.status_code == 422
 
 
 @pytest.mark.asyncio

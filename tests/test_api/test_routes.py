@@ -332,6 +332,41 @@ async def test_chat_feeds_prior_history_back_into_agent(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_chat_feeds_stored_memory_into_agent(client_with_db, monkeypatch):
+    from src.api import routes as routes_module
+    from src.db.models import UserMemory
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(UserMemory(user_id=1, content="Ăn chay"))
+        session.add(UserMemory(user_id=1, content="Làm freelance, thu nhập không đều"))
+        await session.commit()
+
+    fake = _FakeAgent(reply="OK")
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+
+    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    assert r.status_code == 200
+
+    memory_messages = [m for m in fake.received_messages if getattr(m, "type", None) == "system"]
+    assert len(memory_messages) == 1
+    assert "Ăn chay" in memory_messages[0].content
+    assert "Làm freelance, thu nhập không đều" in memory_messages[0].content
+
+
+@pytest.mark.asyncio
+async def test_chat_omits_memory_message_when_user_has_none(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    fake = _FakeAgent(reply="OK")
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+
+    await client.post("/api/v1/chat", json={"message": "Xin chào"})
+
+    assert not any(getattr(m, "type", None) == "system" for m in fake.received_messages)
+
+
+@pytest.mark.asyncio
 async def test_chat_history_capped_at_max_messages(client, monkeypatch):
     from src.api import routes as routes_module
 

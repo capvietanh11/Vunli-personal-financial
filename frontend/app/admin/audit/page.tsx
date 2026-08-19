@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Bot, Check, Clock, ClipboardList, X } from 'lucide-react';
-import { type AdminAuditLog, type AgentLog, adminListAgentLogs, adminListAuditLogs } from '@/lib/api';
+import { Bot, Check, Clock, ClipboardList, GitBranch, Timer, X } from 'lucide-react';
+import { type AdminAuditLog, type AgentLog, type AgentLogDetail, adminGetAgentLogDetail, adminListAgentLogs, adminListAuditLogs } from '@/lib/api';
 
 const formatTime = (iso: string) => {
   const d = new Date(iso);
@@ -22,6 +22,8 @@ export default function AuditLog() {
   const [agentLogs, setAgentLogs] = useState<AgentLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [trace, setTrace] = useState<AgentLogDetail | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -40,6 +42,14 @@ export default function AuditLog() {
   };
 
   useEffect(() => { loadData(); }, [tab, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openTrace = async (id: number) => {
+    setTraceLoading(true);
+    setError('');
+    try { setTrace(await adminGetAgentLogDetail(id)); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Không thể tải trace'); }
+    finally { setTraceLoading(false); }
+  };
 
   return (
     <div className="p-6 space-y-4">
@@ -81,18 +91,19 @@ export default function AuditLog() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50">
-                  {['Thời gian', 'Người dùng', 'Hành động', 'Giá trị cũ', 'Giá trị mới', 'Phê duyệt', 'Kết quả'].map(h => (
+                  {['Thời gian', 'Đối tượng', 'Actor', 'Hành động', 'Giá trị cũ', 'Giá trị mới', 'Phê duyệt', 'Kết quả'].map(h => (
                     <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-slate-400 whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {auditLogs.length === 0 ? (
-                  <tr><td colSpan={7} className="py-10 text-center text-slate-400 text-sm">Chưa có audit log nào.</td></tr>
+                  <tr><td colSpan={8} className="py-10 text-center text-slate-400 text-sm">Chưa có audit log nào.</td></tr>
                 ) : auditLogs.map(log => (
                   <tr key={log.id} className="border-b border-slate-100 hover:bg-slate-50 transition-fast">
                     <td className="py-3 px-4 text-xs text-slate-400 font-mono whitespace-nowrap">{formatTime(log.created_at)}</td>
                     <td className="py-3 px-4 text-xs font-mono text-slate-500 whitespace-nowrap">{maskEmail(log.user_email)}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-slate-500 whitespace-nowrap">{maskEmail(log.actor_email)}</td>
                     <td className="py-3 px-4 text-sm font-medium text-slate-900 whitespace-nowrap">{log.action}</td>
                     <td className="py-3 px-4 text-xs text-slate-500 font-mono">{log.old_value ?? '—'}</td>
                     <td className="py-3 px-4 text-xs text-slate-900 font-mono">{log.new_value ?? '—'}</td>
@@ -118,14 +129,14 @@ export default function AuditLog() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50">
-                  {['Thời gian', 'Request ID', 'Loại yêu cầu', 'Model', 'Tool', 'Latency', 'Tokens', 'Chi phí', 'Trạng thái', 'Lỗi'].map(h => (
+                  {['Thời gian', 'Request ID', 'Loại yêu cầu', 'Model', 'Tool', 'Latency', 'Tokens', 'Chi phí', 'Trạng thái', 'Lỗi', 'Trace'].map(h => (
                     <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-slate-400 whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {agentLogs.length === 0 ? (
-                  <tr><td colSpan={10} className="py-10 text-center text-slate-400 text-sm">Chưa có agent log nào.</td></tr>
+                  <tr><td colSpan={11} className="py-10 text-center text-slate-400 text-sm">Chưa có agent log nào.</td></tr>
                 ) : agentLogs.map(log => (
                   <tr key={log.id} className={`border-b border-slate-100 hover:bg-slate-50 transition-fast ${log.status === 'error' ? 'bg-red-50/50' : ''}`}>
                     <td className="py-3 px-4 text-xs text-slate-400 font-mono whitespace-nowrap">{formatTime(log.created_at)}</td>
@@ -144,11 +155,28 @@ export default function AuditLog() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs text-red-600 font-mono">{log.error_message ?? '—'}</td>
+                    <td className="py-3 px-4"><button onClick={() => openTrace(log.id)} disabled={traceLoading} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700 disabled:opacity-50">Xem</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {trace && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-sm" onMouseDown={() => setTrace(null)}>
+          <aside className="h-full w-full max-w-xl overflow-y-auto bg-slate-950 p-6 text-white shadow-2xl" onMouseDown={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-4"><div><p className="font-mono text-xs text-emerald-400">TRACE #{trace.id}</p><h3 className="mt-1 text-xl font-semibold">{trace.request_type}</h3><p className="mt-1 font-mono text-xs text-slate-500">{trace.request_id ?? 'Không có request ID'}</p></div><button onClick={() => setTrace(null)} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"><X className="h-5 w-5" /></button></div>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              {[['Model', trace.model], ['Prompt', trace.prompt_version ?? 'legacy'], ['Deployment', trace.agent_version ?? 'legacy'], ['User ref', trace.user_ref ?? 'system'], ['Latency', formatLatency(trace.latency_ms)], ['Cost', trace.cost_usd === null ? '—' : `$${trace.cost_usd.toFixed(4)}`]].map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-white/5 p-3"><p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p><p className="mt-1 break-all font-mono text-xs text-slate-200">{value}</p></div>)}
+            </div>
+            <div className="mt-7 flex items-center gap-2"><GitBranch className="h-4 w-4 text-emerald-400" /><h4 className="text-sm font-semibold">Tool timeline</h4></div>
+            <div className="mt-3 space-y-3 border-l border-slate-700 pl-5">
+              {trace.tool_call_details.length === 0 ? <p className="text-sm text-slate-500">Agent không gọi tool trong trace này.</p> : trace.tool_call_details.map(call => <div key={call.id} className="relative rounded-xl border border-white/10 bg-white/5 p-4"><span className={`absolute -left-[27px] top-5 h-3 w-3 rounded-full border-2 border-slate-950 ${call.success ? 'bg-emerald-400' : 'bg-red-400'}`} /><div className="flex items-center justify-between gap-3"><p className="font-mono text-xs font-semibold text-slate-100">{call.tool_name}</p><span className="flex items-center gap-1 font-mono text-xs text-slate-400"><Timer className="h-3 w-3" />{formatLatency(call.duration_ms)}</span></div>{call.error_message && <p className="mt-2 rounded-lg bg-red-400/10 px-2.5 py-2 font-mono text-xs text-red-300">{call.error_message}</p>}</div>)}
+            </div>
+            <div className="mt-7 rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-4 text-xs leading-5 text-emerald-200">Trace không chứa raw prompt, câu trả lời hoặc nội dung giao dịch. PII trong error message được che ở backend.</div>
+          </aside>
         </div>
       )}
     </div>

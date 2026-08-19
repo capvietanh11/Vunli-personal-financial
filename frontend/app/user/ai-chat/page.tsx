@@ -87,17 +87,17 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <div className="flex-1 overflow-y-auto p-3 space-y-2">
         {citations.map(c => {
           const favicon = c.url ? faviconUrl(c.url) : null;
           const content = (
             <>
-              <div className="w-6 h-6 rounded-md bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+              <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
                 {favicon ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={favicon} alt="" className="w-4 h-4" />
+                  <img src={favicon} alt="" className="w-5 h-5" />
                 ) : (
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
                 )}
               </div>
               <div className="min-w-0 flex-1">
@@ -106,10 +106,10 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
               </div>
             </>
           );
-          const rowClass = "flex items-center gap-2.5 p-2 rounded-xl transition-fast";
+          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm transition-fast";
           return c.url ? (
             <a key={citationKey(c)} href={c.url} target="_blank" rel="noreferrer" title={c.cited_text ?? c.title}
-              className={`${rowClass} hover:bg-slate-50`}>
+              className={`${rowClass} hover:border-emerald-300 hover:shadow`}>
               {content}
             </a>
           ) : (
@@ -836,9 +836,16 @@ const WELCOME_MESSAGE: Message = {
   text: 'Xin chào! Tôi là **FinMate AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n📎 Mẹo: bấm nút ghim cạnh ô nhập để đính kèm ảnh hóa đơn (mình tự đọc bằng OCR) hoặc file sao kê CSV/Excel/TXT ngay tại đây.',
 };
 
+const CHAT_DRAFT_STORAGE_KEY = 'finmate:chatDraft';
+
 export default function AiChat() {
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
-  const [input, setInput] = useState('');
+  // Lazy-initialized from sessionStorage (never during SSR) so an unsent draft survives
+  // navigating away to another page and back — the component fully unmounts on route
+  // change, which would otherwise silently drop whatever the user was mid-typing.
+  const [input, setInput] = useState(() =>
+    typeof window === 'undefined' ? '' : sessionStorage.getItem(CHAT_DRAFT_STORAGE_KEY) ?? ''
+  );
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [allCitations, setAllCitations] = useState<WebCitation[]>([]);
@@ -852,6 +859,10 @@ export default function AiChat() {
   const [speechSupported, setSpeechSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
+
+  useEffect(() => {
+    sessionStorage.setItem(CHAT_DRAFT_STORAGE_KEY, input);
+  }, [input]);
 
   useEffect(() => {
     listCategories('chi').then(setCategories).catch(() => {});

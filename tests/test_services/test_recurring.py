@@ -219,3 +219,43 @@ async def test_confirmed_status_survives_re_detection(seeded_session_factory):
 
     assert row.status == RecurringStatus.confirmed  # not reset to pending
     assert row.occurrence_count == 4  # but occurrence data still refreshed
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_classifies_pattern_with_no_category(monkeypatch, seeded_session_factory):
+    """Source transactions with no category (e.g. bank-synced, never classified) should
+    still get an AI-suggested category on the resulting recurring-transaction proposal
+    rather than being left blank."""
+
+    async def confident_suggestion(description, tx_type, categories):
+        return 1, 0.9  # id=1 "Giải trí", seeded by the fixture
+
+    monkeypatch.setattr("src.services.recurring.suggest_category_for_transaction", confident_suggestion)
+
+    async with seeded_session_factory() as session:
+        for d in [date(2026, 1, 5), date(2026, 2, 4), date(2026, 3, 6)]:
+            session.add(_tx(d, "Netflix subscription", -260_000, category_id=None))
+        await session.commit()
+
+        newly = await detect_and_upsert_recurring_transactions(session, user_id=1)
+        await session.commit()
+
+    assert newly[0].category_id == 1
+
+
+@pytest.mark.asyncio
+async def test_upsert_leaves_category_blank_when_suggestion_unconfident(monkeypatch, seeded_session_factory):
+    async def unsure_suggestion(description, tx_type, categories):
+        return 1, 0.1  # below the default 0.6 threshold
+
+    monkeypatch.setattr("src.services.recurring.suggest_category_for_transaction", unsure_suggestion)
+
+    async with seeded_session_factory() as session:
+        for d in [date(2026, 1, 5), date(2026, 2, 4), date(2026, 3, 6)]:
+            session.add(_tx(d, "Netflix subscription", -260_000, category_id=None))
+        await session.commit()
+
+        newly = await detect_and_upsert_recurring_transactions(session, user_id=1)
+        await session.commit()
+
+    assert newly[0].category_id is None

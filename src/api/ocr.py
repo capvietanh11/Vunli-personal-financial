@@ -8,6 +8,7 @@ from src.db.base import get_db
 from src.db.models import Category, Transaction, TxSource, TxType, User
 from src.models.schemas import OcrConfirmRequest, OcrScanResult, TransactionOut
 from src.services.auth import get_current_user
+from src.services.categories import resolve_owned_category_id
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 from src.services.ocr import scan_receipt
 
@@ -56,9 +57,10 @@ async def preview_ocr_scan(
 async def confirm_ocr_scan(
     payload: OcrConfirmRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
+    category_id = await resolve_owned_category_id(db, payload.category_id, user.id)
     tx = Transaction(
         user_id=user.id,
-        category_id=payload.category_id,
+        category_id=category_id,
         tx_date=payload.tx_date,
         description=payload.description,
         type=payload.type,

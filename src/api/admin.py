@@ -1,13 +1,21 @@
+import calendar
+import hashlib
+import json
 import math
+import re
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import Integer, cast, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Integer, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased, selectinload
 
+from src.config import get_settings
 from src.db.base import get_db
 from src.db.models import (
+    ActionSource,
+    AdminRole,
     AgentLog,
     AgentStatus,
     AgentToolCall,
@@ -16,29 +24,73 @@ from src.db.models import (
     Category,
     ChatMessage,
     ChatRole,
+    ClassificationStatus,
+    RagQueryLog,
+    Role,
     Transaction,
     User,
 )
 from src.models.schemas import (
     AdminAuditLogOut,
-    AdminCategoryCreate,
-    AdminCategoryOut,
-    AdminCategoryUpdate,
     AdminStatsOut,
+    AdminUserAccessUpdate,
     AdminUserOut,
     AdminUserStatusUpdate,
     AgentCallsByDay,
+    AgentLogDetailOut,
     AgentLogOut,
+    AgentToolCallOut,
+    AiOversightOut,
     DemoDataResult,
     DemoDataStatus,
+    FeedbackTrendDay,
+    OpsAlertOut,
+    OpsStatusOut,
+    ProposalTypeCount,
+    RagToolBreakdown,
+    RagZeroResultQuery,
+    ReviewCategoryOut,
+    ReviewDecisionRequest,
+    ReviewQueueItemOut,
+    ReviewQueueOut,
+    ToolFailureSample,
+    ToolHealthTrendDay,
     ToolStatOut,
 )
-from src.services.auth import require_admin
+from src.services.alerts import evaluate_ops_alerts
+from src.services.auth import effective_admin_role, require_admin, require_admin_roles
 from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_data
 from src.services.health import check_database, check_llm_status
 from src.services.llm import resolved_llm_model_name
 
+MAX_ERROR_MESSAGE_LEN = 300  # tool error_message is an internal exception string, but truncated as a safety net anyway
+
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
+
+PII_EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+PII_LONG_NUMBER_RE = re.compile(r"(?<!\d)\d{6,}(?!\d)")
+
+
+def _user_ref(user_id: int | None) -> str | None:
+    if user_id is None:
+        return None
+    digest = hashlib.sha256(f"{get_settings().secret_key}:{user_id}".encode()).hexdigest()[:10]
+    return f"usr_{digest}"
+
+
+def _mask_sensitive_text(value: str | None, limit: int = 300) -> str:
+    if not value:
+        return ""
+    masked = PII_EMAIL_RE.sub("[email]", value)
+    masked = PII_LONG_NUMBER_RE.sub("[number]", masked)
+    return masked[:limit]
+
+
+def _mask_email(value: str | None) -> str | None:
+    if not value or "@" not in value:
+        return None
+    local, domain = value.split("@", 1)
+    return f"{local[:2]}***@{domain}"
 
 
 def _percentile(sorted_values: list[int], pct: float) -> int | None:
@@ -57,83 +109,85 @@ def _percentile(sorted_values: list[int], pct: float) -> int | None:
 
 
 @router.get("/users", response_model=list[AdminUserOut])
-async def list_users(db: AsyncSession = Depends(get_db)):
+async def list_users(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
     result = await db.execute(select(User).order_by(User.created_at))
     return result.scalars().all()
 
 
 @router.patch("/users/{user_id}/status", response_model=AdminUserOut)
-async def update_user_status(user_id: int, payload: AdminUserStatusUpdate, db: AsyncSession = Depends(get_db)):
+async def update_user_status(
+    user_id: int,
+    payload: AdminUserStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    old_status = user.status.value
     user.status = payload.status
+    db.add(AuditLog(
+        user_id=user.id,
+        actor_user_id=admin.id,
+        action="Cập nhật trạng thái tài khoản",
+        old_value=old_status,
+        new_value=payload.status.value,
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
     await db.commit()
     await db.refresh(user)
     return user
 
 
-# ---- Categories ----
+@router.patch("/users/{user_id}/access", response_model=AdminUserOut)
+async def update_user_access(
+    user_id: int,
+    payload: AdminUserAccessUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == admin.id and payload.role != Role.admin:
+        raise HTTPException(status_code=400, detail="Bạn không thể tự hạ quyền tài khoản đang đăng nhập")
+    if payload.role == Role.admin and payload.admin_role is None:
+        raise HTTPException(status_code=422, detail="Tài khoản admin phải có admin_role")
 
+    if user.role == Role.admin and effective_admin_role(user) == AdminRole.super_admin:
+        removes_super_admin = payload.role != Role.admin or payload.admin_role != AdminRole.super_admin.value
+        if removes_super_admin:
+            super_admin_count = await db.scalar(
+                select(func.count(User.id)).where(
+                    User.role == Role.admin,
+                    or_(User.admin_role == AdminRole.super_admin.value, User.admin_role.is_(None)),
+                )
+            ) or 0
+            if super_admin_count <= 1:
+                raise HTTPException(status_code=409, detail="Hệ thống phải còn ít nhất một super admin")
 
-@router.get("/categories", response_model=list[AdminCategoryOut])
-async def list_categories_admin(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(
-        select(Category, func.count(Transaction.id))
-        .outerjoin(Transaction, Transaction.category_id == Category.id)
-        .group_by(Category.id)
-        .order_by(Category.name)
-    )
-    return [
-        AdminCategoryOut(id=c.id, name=c.name, icon=c.icon, color=c.color, type=c.type, is_default=c.is_default, tx_count=count)
-        for c, count in result.all()
-    ]
-
-
-@router.post("/categories", response_model=AdminCategoryOut, status_code=201)
-async def create_category(payload: AdminCategoryCreate, db: AsyncSession = Depends(get_db)):
-    category = Category(**payload.model_dump(), is_default=True)
-    db.add(category)
-    try:
-        await db.commit()
-    except IntegrityError as e:
-        await db.rollback()
-        raise HTTPException(status_code=409, detail="Danh mục với tên và loại này đã tồn tại") from e
-    await db.refresh(category)
-    return AdminCategoryOut(
-        id=category.id, name=category.name, icon=category.icon, color=category.color,
-        type=category.type, is_default=category.is_default, tx_count=0,
-    )
-
-
-@router.put("/categories/{category_id}", response_model=AdminCategoryOut)
-async def update_category(category_id: int, payload: AdminCategoryUpdate, db: AsyncSession = Depends(get_db)):
-    category = await db.get(Category, category_id)
-    if category is None:
-        raise HTTPException(status_code=404, detail="Category not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(category, field, value)
-    try:
-        await db.commit()
-    except IntegrityError as e:
-        await db.rollback()
-        raise HTTPException(status_code=409, detail="Danh mục với tên và loại này đã tồn tại") from e
-    await db.refresh(category)
-
-    tx_count = await db.scalar(select(func.count(Transaction.id)).where(Transaction.category_id == category_id))
-    return AdminCategoryOut(
-        id=category.id, name=category.name, icon=category.icon, color=category.color,
-        type=category.type, is_default=category.is_default, tx_count=tx_count or 0,
-    )
-
-
-@router.delete("/categories/{category_id}", status_code=204)
-async def delete_category(category_id: int, db: AsyncSession = Depends(get_db)):
-    category = await db.get(Category, category_id)
-    if category is None:
-        raise HTTPException(status_code=404, detail="Category not found")
-    await db.delete(category)
+    old_value = json.dumps({"role": user.role.value, "admin_role": user.admin_role}, ensure_ascii=False)
+    user.role = payload.role
+    user.admin_role = payload.admin_role if payload.role == Role.admin else None
+    new_value = json.dumps({"role": user.role.value, "admin_role": user.admin_role}, ensure_ascii=False)
+    db.add(AuditLog(
+        user_id=user.id,
+        actor_user_id=admin.id,
+        action="Cập nhật quyền quản trị",
+        old_value=old_value,
+        new_value=new_value,
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
     await db.commit()
+    await db.refresh(user)
+    return user
 
 
 # ---- Stats ----
@@ -256,23 +310,394 @@ async def get_tool_stats(db: AsyncSession = Depends(get_db)):
     ]
 
 
+# ---- AI Oversight ----
+
+
+@router.get("/ai-oversight", response_model=AiOversightOut)
+async def get_ai_oversight(db: AsyncSession = Depends(get_db)):
+    """Aggregate AI trust/quality signals for the 'Giám sát AI' admin page — auto-
+    classification oversight, HITL approval trust, tool health trend, feedback trend,
+    cost projection. Deliberately all counts/rates, never a per-user browsable list of
+    transaction content — see AiOversightOut's docstring for why."""
+    today = date.today()
+    today_start = datetime.combine(today, time.min)
+    week_start = today_start - timedelta(days=6)
+
+    # -- Auto-classification oversight (src/services/categorization.py call sites) --
+    classification_rows = (
+        await db.execute(
+            select(Transaction.classification_status, func.count(Transaction.id))
+            .where(Transaction.classification_status.is_not(None))
+            .group_by(Transaction.classification_status)
+        )
+    ).all()
+    classification_counts = dict(classification_rows)
+    needs_review_count = classification_counts.get(ClassificationStatus.needs_review, 0)
+    classified_count = classification_counts.get(ClassificationStatus.classified, 0)
+
+    avg_confidence = await db.scalar(
+        select(func.avg(Transaction.classification_confidence)).where(
+            Transaction.classification_confidence.is_not(None)
+        )
+    )
+
+    needs_review_source_rows = (
+        await db.execute(
+            select(Transaction.source, func.count(Transaction.id))
+            .where(Transaction.classification_status == ClassificationStatus.needs_review)
+            .group_by(Transaction.source)
+        )
+    ).all()
+    needs_review_by_source = [
+        ProposalTypeCount(type=source.value, count=count) for source, count in needs_review_source_rows
+    ]
+
+    # -- HITL proposal trust (source=ai_agent only — direct user/admin writes aren't
+    # "proposals" in this sense) --
+    proposal_rows = (
+        await db.execute(
+            select(AuditLog.approval, func.count(AuditLog.id))
+            .where(AuditLog.source == ActionSource.ai_agent)
+            .group_by(AuditLog.approval)
+        )
+    ).all()
+    proposal_counts = dict(proposal_rows)
+    proposals_approved = proposal_counts.get(ApprovalStatus.approved, 0)
+    proposals_rejected = proposal_counts.get(ApprovalStatus.rejected, 0)
+    proposals_pending = proposal_counts.get(ApprovalStatus.pending, 0)
+    proposals_total = proposals_approved + proposals_rejected + proposals_pending
+    decided = proposals_approved + proposals_rejected
+    approval_rate = round((proposals_approved / decided) * 100, 1) if decided else None
+
+    payload_rows = (
+        await db.scalars(
+            select(AuditLog.action_payload).where(
+                AuditLog.source == ActionSource.ai_agent, AuditLog.action_payload.is_not(None)
+            )
+        )
+    ).all()
+    type_counter: dict[str, int] = {}
+    for raw_payload in payload_rows:
+        try:
+            proposal_type = json.loads(raw_payload).get("type", "unknown")
+        except (json.JSONDecodeError, AttributeError):
+            proposal_type = "unknown"
+        type_counter[proposal_type] = type_counter.get(proposal_type, 0) + 1
+    proposals_by_type = [
+        ProposalTypeCount(type=t, count=c) for t, c in sorted(type_counter.items(), key=lambda kv: -kv[1])
+    ]
+
+    # -- Tool health trend (7 days, aggregated across every tool) --
+    tool_calls_week = (await db.scalars(select(AgentToolCall).where(AgentToolCall.created_at >= week_start))).all()
+    tool_health_by_day: dict[str, dict[str, int]] = {
+        (week_start + timedelta(days=i)).date().isoformat(): {"calls": 0, "failures": 0} for i in range(7)
+    }
+    for call in tool_calls_week:
+        day_key = call.created_at.date().isoformat()
+        if day_key in tool_health_by_day:
+            tool_health_by_day[day_key]["calls"] += 1
+            if not call.success:
+                tool_health_by_day[day_key]["failures"] += 1
+    tool_health_trend = [
+        ToolHealthTrendDay(day=k, calls=v["calls"], failures=v["failures"]) for k, v in tool_health_by_day.items()
+    ]
+
+    failing_stmt = (
+        select(
+            AgentToolCall.tool_name,
+            func.count(AgentToolCall.id).label("call_count"),
+            func.sum(cast(AgentToolCall.success, Integer)).label("success_count"),
+            func.avg(AgentToolCall.duration_ms).label("avg_duration_ms"),
+        )
+        .group_by(AgentToolCall.tool_name)
+        .having(func.sum(cast(AgentToolCall.success, Integer)) < func.count(AgentToolCall.id))
+        .order_by((func.count(AgentToolCall.id) - func.sum(cast(AgentToolCall.success, Integer))).desc())
+        .limit(5)
+    )
+    top_failing_tools = [
+        ToolStatOut(
+            tool_name=name,
+            call_count=call_count,
+            success_count=success_count or 0,
+            success_rate=round(((success_count or 0) / call_count) * 100, 1) if call_count else 0.0,
+            avg_duration_ms=round(avg_duration_ms, 1) if avg_duration_ms is not None else 0.0,
+        )
+        for name, call_count, success_count, avg_duration_ms in (await db.execute(failing_stmt)).all()
+    ]
+
+    recent_failures = (
+        await db.scalars(
+            select(AgentToolCall)
+            .where(AgentToolCall.success.is_(False))
+            .order_by(AgentToolCall.created_at.desc())
+            .limit(10)
+        )
+    ).all()
+    recent_tool_failures = [
+        ToolFailureSample(
+            tool_name=c.tool_name,
+            error_message=(c.error_message or "Không rõ lỗi")[:MAX_ERROR_MESSAGE_LEN],
+            created_at=c.created_at,
+        )
+        for c in recent_failures
+    ]
+
+    # -- Feedback trend (7 days) --
+    feedback_msgs = (
+        await db.scalars(
+            select(ChatMessage).where(
+                ChatMessage.role == ChatRole.ai,
+                ChatMessage.created_at >= week_start,
+                ChatMessage.feedback.is_not(None),
+            )
+        )
+    ).all()
+    feedback_by_day: dict[str, dict[str, int]] = {
+        (week_start + timedelta(days=i)).date().isoformat(): {"up": 0, "down": 0} for i in range(7)
+    }
+    for msg in feedback_msgs:
+        day_key = msg.created_at.date().isoformat()
+        if day_key in feedback_by_day and msg.feedback in ("up", "down"):
+            feedback_by_day[day_key][msg.feedback] += 1
+    feedback_trend = [FeedbackTrendDay(day=k, up=v["up"], down=v["down"]) for k, v in feedback_by_day.items()]
+
+    # -- Cost projection: linear extrapolation from month-to-date spend, never a
+    # promise, just a "on pace for" signal --
+    month_start_date = today.replace(day=1)
+    month_start_dt = datetime.combine(month_start_date, time.min)
+    month_cost = await db.scalar(
+        select(func.sum(AgentLog.cost_usd)).where(
+            AgentLog.created_at >= month_start_dt, AgentLog.cost_usd.is_not(None)
+        )
+    )
+    any_cost_known_month = await db.scalar(
+        select(func.count(AgentLog.id)).where(
+            AgentLog.created_at >= month_start_dt, AgentLog.cost_usd.is_not(None)
+        )
+    )
+    days_elapsed = (today - month_start_date).days + 1
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
+    month_to_date_cost_usd = round(month_cost, 4) if any_cost_known_month else None
+    projected_month_cost_usd = (
+        round(month_cost / days_elapsed * days_in_month, 4)
+        if any_cost_known_month and days_elapsed > 0
+        else None
+    )
+
+    # -- RAG (search_knowledge + research_web) effectiveness — all-time, same low-volume
+    # reasoning as proposals above. A zero-result call is still a *successful*
+    # AgentToolCall, so this is the only signal for "did retrieval find anything" and
+    # "which real queries came up empty", not just "did the tool crash". Split by tool
+    # since the two fail for different reasons: search_knowledge empty = knowledge-base
+    # content gap, research_web empty = sourcing/API/quota issue. --
+    rag_rows = (await db.scalars(select(RagQueryLog))).all()
+    rag_query_count = len(rag_rows)
+    rag_zero_result_count = sum(1 for r in rag_rows if r.result_count == 0)
+    rag_zero_result_rate = round((rag_zero_result_count / rag_query_count) * 100, 1) if rag_query_count else None
+
+    rag_by_tool_counts: dict[str, dict[str, int]] = {}
+    for r in rag_rows:
+        bucket = rag_by_tool_counts.setdefault(r.tool_name, {"query_count": 0, "zero_result_count": 0})
+        bucket["query_count"] += 1
+        if r.result_count == 0:
+            bucket["zero_result_count"] += 1
+    rag_by_tool = [
+        RagToolBreakdown(
+            tool_name=tool_name,
+            query_count=counts["query_count"],
+            zero_result_count=counts["zero_result_count"],
+            zero_result_rate=round((counts["zero_result_count"] / counts["query_count"]) * 100, 1),
+        )
+        for tool_name, counts in sorted(rag_by_tool_counts.items())
+    ]
+
+    # Cited-doc stats are scoped to search_knowledge only — research_web citations are
+    # arbitrary URLs, not the fixed knowledge_base/*.md corpus, so mixing them into a
+    # "never cited" comparison would be meaningless.
+    cited_title_counter: dict[str, int] = {}
+    for r in rag_rows:
+        if r.tool_name != "search_knowledge" or not r.cited_titles:
+            continue
+        for title in r.cited_titles.split("; "):
+            cited_title_counter[title] = cited_title_counter.get(title, 0) + 1
+    rag_top_cited_docs = [
+        ProposalTypeCount(type=title, count=count)
+        for title, count in sorted(cited_title_counter.items(), key=lambda kv: -kv[1])[:5]
+    ]
+
+    rag_never_cited_docs: list[str] = []
+    knowledge_dir = Path(get_settings().knowledge_base_dir)
+    if knowledge_dir.is_dir():
+        for doc_path in sorted(knowledge_dir.glob("*.md")):
+            text = doc_path.read_text(encoding="utf-8").strip()
+            first_line = text.splitlines()[0] if text else doc_path.stem
+            title = first_line.lstrip("#").strip() or doc_path.stem
+            if title not in cited_title_counter:
+                rag_never_cited_docs.append(title)
+
+    recent_zero_result_rows = (
+        await db.scalars(
+            select(RagQueryLog)
+            .where(RagQueryLog.result_count == 0)
+            .order_by(RagQueryLog.created_at.desc())
+            .limit(10)
+        )
+    ).all()
+    rag_recent_zero_result_queries = [
+        RagZeroResultQuery(tool_name=r.tool_name, query=r.query, created_at=r.created_at)
+        for r in recent_zero_result_rows
+    ]
+
+    return AiOversightOut(
+        needs_review_count=needs_review_count,
+        classified_count=classified_count,
+        classification_avg_confidence=round(avg_confidence, 2) if avg_confidence is not None else None,
+        needs_review_by_source=needs_review_by_source,
+        proposals_total=proposals_total,
+        proposals_approved=proposals_approved,
+        proposals_rejected=proposals_rejected,
+        proposals_pending=proposals_pending,
+        approval_rate=approval_rate,
+        proposals_by_type=proposals_by_type,
+        tool_health_trend=tool_health_trend,
+        top_failing_tools=top_failing_tools,
+        recent_tool_failures=recent_tool_failures,
+        feedback_trend=feedback_trend,
+        month_to_date_cost_usd=month_to_date_cost_usd,
+        projected_month_cost_usd=projected_month_cost_usd,
+        rag_query_count=rag_query_count,
+        rag_zero_result_count=rag_zero_result_count,
+        rag_zero_result_rate=rag_zero_result_rate,
+        rag_by_tool=rag_by_tool,
+        rag_top_cited_docs=rag_top_cited_docs,
+        rag_never_cited_docs=rag_never_cited_docs,
+        rag_recent_zero_result_queries=rag_recent_zero_result_queries,
+    )
+
+
+# ---- Human review ----
+
+
+@router.get("/review-queue", response_model=ReviewQueueOut)
+async def get_review_queue(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin_roles(AdminRole.super_admin, AdminRole.reviewer, AdminRole.read_only)),
+):
+    transactions = (
+        await db.scalars(
+            select(Transaction)
+            .where(Transaction.classification_status == ClassificationStatus.needs_review)
+            .order_by(Transaction.created_at)
+            .limit(200)
+        )
+    ).all()
+    categories = (
+        await db.scalars(select(Category).where(Category.user_id.is_(None)).order_by(Category.type, Category.name))
+    ).all()
+    return ReviewQueueOut(
+        items=[
+            ReviewQueueItemOut(
+                id=tx.id,
+                user_ref=_user_ref(tx.user_id) or "unknown",
+                tx_date=tx.tx_date,
+                description_masked=_mask_sensitive_text(tx.description),
+                type=tx.type,
+                amount=tx.amount,
+                source=tx.source,
+                classification_confidence=tx.classification_confidence,
+                current_category_id=tx.category_id,
+                created_at=tx.created_at,
+            )
+            for tx in transactions
+        ],
+        categories=[ReviewCategoryOut.model_validate(c, from_attributes=True) for c in categories],
+    )
+
+
+@router.post("/review-queue/{transaction_id}/resolve", response_model=ReviewQueueItemOut)
+async def resolve_review_item(
+    transaction_id: int,
+    payload: ReviewDecisionRequest,
+    db: AsyncSession = Depends(get_db),
+    reviewer: User = Depends(require_admin_roles(AdminRole.super_admin, AdminRole.reviewer)),
+):
+    tx = await db.scalar(select(Transaction).where(Transaction.id == transaction_id).with_for_update())
+    if tx is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch")
+    if tx.classification_status != ClassificationStatus.needs_review:
+        raise HTTPException(status_code=409, detail="Mục này đã được reviewer khác xử lý")
+    category = await db.get(Category, payload.category_id)
+    if category is None or category.user_id is not None or category.type != tx.type:
+        raise HTTPException(status_code=422, detail="Danh mục chung không hợp lệ hoặc không khớp loại giao dịch")
+
+    old_category_id = tx.category_id
+    tx.category_id = category.id
+    tx.classification_status = ClassificationStatus.classified
+    db.add(AuditLog(
+        user_id=tx.user_id,
+        actor_user_id=reviewer.id,
+        action="Duyệt phân loại giao dịch bởi AI",
+        old_value=json.dumps({"transaction_id": tx.id, "category_id": old_category_id}),
+        new_value=json.dumps({"transaction_id": tx.id, "category_id": category.id, "category": category.name}, ensure_ascii=False),
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+        review_notes=payload.notes,
+    ))
+    await db.commit()
+    await db.refresh(tx)
+    return ReviewQueueItemOut(
+        id=tx.id,
+        user_ref=_user_ref(tx.user_id) or "unknown",
+        tx_date=tx.tx_date,
+        description_masked=_mask_sensitive_text(tx.description),
+        type=tx.type,
+        amount=tx.amount,
+        source=tx.source,
+        classification_confidence=tx.classification_confidence,
+        current_category_id=tx.category_id,
+        created_at=tx.created_at,
+    )
+
+
+# ---- Operations ----
+
+
+@router.get("/ops-status", response_model=OpsStatusOut)
+async def get_ops_status(db: AsyncSession = Depends(get_db)):
+    alerts = [OpsAlertOut(**row) for row in await evaluate_ops_alerts(db)]
+    return OpsStatusOut(
+        alerts=alerts,
+        active_count=sum(a.status in {"warning", "critical"} for a in alerts),
+        email_configured=bool(get_settings().admin_alert_email),
+        checked_at=datetime.now(),
+    )
+
+
 # ---- Logs ----
 
 
 @router.get("/audit-logs", response_model=list[AdminAuditLogOut])
 async def list_audit_logs(approval: ApprovalStatus | None = None, db: AsyncSession = Depends(get_db)):
-    stmt = select(AuditLog, User.email).outerjoin(User, AuditLog.user_id == User.id)
+    subject = aliased(User)
+    actor = aliased(User)
+    stmt = (
+        select(AuditLog, subject.email, actor.email)
+        .outerjoin(subject, AuditLog.user_id == subject.id)
+        .outerjoin(actor, AuditLog.actor_user_id == actor.id)
+    )
     if approval is not None:
         stmt = stmt.where(AuditLog.approval == approval)
     stmt = stmt.order_by(AuditLog.created_at.desc())
     result = await db.execute(stmt)
     return [
         AdminAuditLogOut(
-            id=log.id, user_id=log.user_id, user_email=email, action=log.action,
+            id=log.id, user_id=log.user_id, user_email=_mask_email(subject_email),
+            actor_user_id=log.actor_user_id, actor_email=_mask_email(actor_email), action=log.action,
             old_value=log.old_value, new_value=log.new_value, source=log.source,
-            approval=log.approval, result=log.result, created_at=log.created_at,
+            approval=log.approval, result=log.result, review_notes=log.review_notes, created_at=log.created_at,
         )
-        for log, email in result.all()
+        for log, subject_email, actor_email in result.all()
     ]
 
 
@@ -286,20 +711,70 @@ async def list_agent_logs(status: AgentStatus | None = None, db: AsyncSession = 
     return result.scalars().all()
 
 
+@router.get("/agent-logs/{log_id}", response_model=AgentLogDetailOut)
+async def get_agent_log_detail(log_id: int, db: AsyncSession = Depends(get_db)):
+    log = await db.scalar(
+        select(AgentLog).where(AgentLog.id == log_id).options(selectinload(AgentLog.tool_call_details))
+    )
+    if log is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy agent trace")
+    base = AgentLogOut.model_validate(log).model_dump()
+    base["error_message"] = _mask_sensitive_text(log.error_message) or None
+    return AgentLogDetailOut(
+        **base,
+        user_ref=_user_ref(log.user_id),
+        tool_call_details=[
+            AgentToolCallOut(
+                id=call.id,
+                tool_name=call.tool_name,
+                duration_ms=call.duration_ms,
+                success=call.success,
+                error_message=_mask_sensitive_text(call.error_message) or None,
+                created_at=call.created_at,
+            )
+            for call in log.tool_call_details
+        ],
+    )
+
+
 # ---- Demo data ----
 
 
 @router.get("/demo-data/status", response_model=DemoDataStatus)
-async def get_demo_data_status(db: AsyncSession = Depends(get_db)):
+async def get_demo_data_status(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
     return await demo_data_status(db)
 
 
 @router.post("/demo-data/seed", response_model=DemoDataResult)
-async def seed_demo_data_endpoint(db: AsyncSession = Depends(get_db)):
+async def seed_demo_data_endpoint(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
     return await seed_demo_data(db)
 
 
 @router.post("/demo-data/reset")
-async def reset_demo_data_endpoint(db: AsyncSession = Depends(get_db)):
+async def reset_demo_data_endpoint(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
     counts = await reset_demo_data(db)
+    db.add(AuditLog(
+        actor_user_id=admin.id,
+        action="Reset dữ liệu demo",
+        new_value=json.dumps(counts),
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
+    await db.commit()
     return {"deleted": counts}
+    OpsAlertOut,
+    OpsStatusOut,
+    ReviewCategoryOut,
+    ReviewDecisionRequest,
+    ReviewQueueItemOut,
+    ReviewQueueOut,

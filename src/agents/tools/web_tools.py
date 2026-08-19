@@ -20,4 +20,7 @@ async def research_web(query: str, force_live: bool = False) -> tuple[str, dict]
             questions that must bypass a still-valid cache entry.
     """
     result = await research_finance_web(query, force_live=force_live)
-    return result.as_tool_content(), result.as_artifact()
+    artifact = result.as_artifact()
+    artifact["query"] = query
+    artifact["result_count"] = len(result.citations)
+    return result.as_tool_content(), artifact

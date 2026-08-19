@@ -204,6 +204,14 @@ class ChatMessageOut(BaseModel):
     created_at: datetime
 
 
+class UserMemoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    content: str
+    created_at: datetime
+
+
 class ChatMessageFeedbackRequest(BaseModel):
     feedback: Literal["up", "down"] | None = Field(
         default=None, description="null xoá đánh giá đã có"
@@ -348,18 +356,6 @@ class WalletTopupRequest(BaseModel):
     amount: int = Field(..., gt=0, description="Số tiền nạp mock vào ví (VND)")
 
 
-class WalletTransferToGoalRequest(BaseModel):
-    goal_id: int
-    amount: int = Field(..., gt=0)
-    note: str | None = None
-
-
-class WalletTransferToPersonRequest(BaseModel):
-    recipient_name: str = Field(..., min_length=1, max_length=255)
-    amount: int = Field(..., gt=0)
-    note: str | None = None
-
-
 class AuditLogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -445,11 +441,16 @@ class AuthUserOut(BaseModel):
     avatar_url: str | None
     auth_provider: AuthProvider
     role: Role
+    admin_role: Literal["super_admin", "reviewer", "read_only"] | None = None
+    payday_day_of_month: int | None = None
+    expected_salary_amount: int | None = None
 
 
 class UpdateProfileRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
     email: str | None = Field(default=None, min_length=3, max_length=255)
+    payday_day_of_month: int | None = Field(default=None, ge=1, le=31)
+    expected_salary_amount: int | None = Field(default=None, gt=0)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -499,6 +500,7 @@ class AdminUserOut(BaseModel):
     full_name: str
     email: str | None
     role: Role
+    admin_role: Literal["super_admin", "reviewer", "read_only"] | None = None
     status: AccountStatus
     created_at: datetime
 
@@ -507,28 +509,9 @@ class AdminUserStatusUpdate(BaseModel):
     status: AccountStatus
 
 
-class AdminCategoryOut(BaseModel):
-    id: int
-    name: str
-    icon: str
-    color: str
-    type: TxType
-    is_default: bool
-    tx_count: int = Field(..., description="Số giao dịch đang dùng danh mục này (toàn hệ thống)")
-    user_id: None = Field(default=None, description="Luôn None — admin chỉ quản lý danh mục chung, không phải danh mục riêng")
-
-
-class AdminCategoryCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
-    icon: str = "📦"
-    color: str = "#94a3b8"
-    type: TxType
-
-
-class AdminCategoryUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
-    icon: str | None = None
-    color: str | None = None
+class AdminUserAccessUpdate(BaseModel):
+    role: Role
+    admin_role: Literal["super_admin", "reviewer", "read_only"] | None = None
 
 
 class AgentLogOut(BaseModel):
@@ -539,6 +522,8 @@ class AgentLogOut(BaseModel):
     request_id: str | None = None
     request_type: str
     model: str
+    prompt_version: str | None = None
+    agent_version: str | None = None
     tool_calls: str | None
     tokens: int | None
     prompt_tokens: int | None = None
@@ -548,6 +533,22 @@ class AgentLogOut(BaseModel):
     status: AgentStatus
     error_message: str | None
     created_at: datetime
+
+
+class AgentToolCallOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tool_name: str
+    duration_ms: int
+    success: bool
+    error_message: str | None
+    created_at: datetime
+
+
+class AgentLogDetailOut(AgentLogOut):
+    user_ref: str | None = Field(default=None, description="Pseudonymous stable reference; never email or raw user data")
+    tool_call_details: list[AgentToolCallOut] = Field(default_factory=list)
 
 
 class ToolStatOut(BaseModel):
@@ -562,13 +563,63 @@ class AdminAuditLogOut(BaseModel):
     id: int
     user_id: int | None
     user_email: str | None
+    actor_user_id: int | None = None
+    actor_email: str | None = None
     action: str
     old_value: str | None
     new_value: str | None
     source: str
     approval: ApprovalStatus
     result: str
+    review_notes: str | None = None
     created_at: datetime
+
+
+class ReviewCategoryOut(BaseModel):
+    id: int
+    name: str
+    icon: str
+    type: TxType
+
+
+class ReviewQueueItemOut(BaseModel):
+    id: int
+    user_ref: str
+    tx_date: date
+    description_masked: str
+    type: TxType
+    amount: int
+    source: TxSource
+    classification_confidence: float | None
+    current_category_id: int | None
+    created_at: datetime
+
+
+class ReviewQueueOut(BaseModel):
+    items: list[ReviewQueueItemOut]
+    categories: list[ReviewCategoryOut]
+
+
+class ReviewDecisionRequest(BaseModel):
+    category_id: int
+    notes: str = Field(..., min_length=3, max_length=500)
+
+
+class OpsAlertOut(BaseModel):
+    key: str
+    label: str
+    status: Literal["normal", "warning", "critical", "unknown"]
+    value: float | int | None
+    threshold: float | int | None
+    unit: str
+    message: str
+
+
+class OpsStatusOut(BaseModel):
+    alerts: list[OpsAlertOut]
+    active_count: int
+    email_configured: bool
+    checked_at: datetime
 
 
 class AgentCallsByDay(BaseModel):
@@ -588,7 +639,11 @@ class AdminStatsOut(BaseModel):
     latency_p50_ms: int | None = Field(default=None, description="Latency trung vị")
     latency_p95_ms: int | None = None
     latency_p99_ms: int | None = None
-    error_rate: float
+    error_rate: float = Field(
+        ...,
+        description="% lỗi trên TOÀN BỘ agent_logs từ trước tới nay — khác với ops-status's "
+        "error_rate_spike, vốn chỉ tính trên vài lần gọi gần nhất để bắt sự cố mới phát sinh",
+    )
     calls_by_day: list[AgentCallsByDay]
     api_status: str
     ai_model_status: str
@@ -599,6 +654,113 @@ class AdminStatsOut(BaseModel):
     feedback_up: int = 0
     feedback_down: int = 0
     feedback_rate: float = Field(default=0.0, description="% tin nhắn AI được đánh giá (up hoặc down), 0-100")
+
+
+class ProposalTypeCount(BaseModel):
+    type: str
+    count: int
+
+
+class ToolFailureSample(BaseModel):
+    tool_name: str
+    error_message: str = Field(..., description="Đã cắt ngắn — chỉ là exception nội bộ, không phải dữ liệu người dùng")
+    created_at: datetime
+
+
+class ToolHealthTrendDay(BaseModel):
+    day: str
+    calls: int
+    failures: int
+
+
+class RagZeroResultQuery(BaseModel):
+    tool_name: str
+    query: str
+    created_at: datetime
+
+
+class RagToolBreakdown(BaseModel):
+    """search_knowledge and research_web fail for different reasons — a local-KB miss
+    is a content gap to fix by writing a doc, a web-search miss is a sourcing/API/quota
+    issue — so admin needs these split apart, not just one combined rate."""
+
+    tool_name: str
+    query_count: int
+    zero_result_count: int
+    zero_result_rate: float
+
+
+class FeedbackTrendDay(BaseModel):
+    day: str
+    up: int
+    down: int
+
+
+class AiOversightOut(BaseModel):
+    """Powers the admin 'Giám sát AI' page — deliberately all aggregate counts/rates,
+    never a browsable list of individual users' transaction content (see
+    ARCHITECTURE.md Security section on why /admin/categories and admin's proposal
+    bypass were removed)."""
+
+    # Auto-classification oversight (src/services/categorization.py call sites)
+    needs_review_count: int = Field(..., description="Giao dịch classification_status=needs_review, chưa có danh mục")
+    classified_count: int = Field(..., description="Giao dịch đã được AI tự phân loại và áp dụng (đủ tin cậy)")
+    classification_avg_confidence: float | None = Field(
+        default=None, description="Độ tin cậy trung bình (0-1) trên mọi lần AI gợi ý danh mục có ghi nhận"
+    )
+    needs_review_by_source: list[ProposalTypeCount] = Field(
+        default_factory=list, description="Phân bổ needs_review theo nguồn giao dịch (sepay/ai_agent/...)"
+    )
+
+    # HITL proposal trust — all-time, since volume is low enough that a time window
+    # would just be noisy.
+    proposals_total: int
+    proposals_approved: int
+    proposals_rejected: int
+    proposals_pending: int
+    approval_rate: float | None = Field(
+        default=None, description="approved / (approved + rejected), %; None nếu chưa có đề xuất nào được quyết định"
+    )
+    proposals_by_type: list[ProposalTypeCount] = Field(default_factory=list)
+
+    # Tool health
+    tool_health_trend: list[ToolHealthTrendDay] = Field(default_factory=list, description="7 ngày gần nhất, gộp mọi tool")
+    top_failing_tools: list[ToolStatOut] = Field(default_factory=list, description="Tối đa 5 tool có nhiều lỗi nhất")
+    recent_tool_failures: list[ToolFailureSample] = Field(default_factory=list, description="Tối đa 10 lỗi gần nhất")
+
+    # Feedback trend
+    feedback_trend: list[FeedbackTrendDay] = Field(default_factory=list, description="7 ngày gần nhất")
+
+    # Cost as a product lever
+    month_to_date_cost_usd: float | None = None
+    projected_month_cost_usd: float | None = Field(
+        default=None, description="Ngoại suy tuyến tính từ chi phí tính đến hôm nay — không phải cam kết"
+    )
+
+    # RAG (search_knowledge + research_web) effectiveness — all-time, same low-volume
+    # reasoning as proposals above. Both tools fail soft, so tool-call success alone
+    # can't tell "found nothing relevant" apart from "didn't crash"; these fields can.
+    rag_query_count: int = Field(default=0, description="Tổng số lần gọi search_knowledge + research_web")
+    rag_zero_result_count: int = Field(default=0, description="Số lần không tìm thấy kết quả nào, cả hai tool cộng lại")
+    rag_zero_result_rate: float | None = Field(
+        default=None, description="% lần gọi không tìm thấy kết quả, 0-100; None nếu chưa có lần gọi nào"
+    )
+    rag_by_tool: list[RagToolBreakdown] = Field(
+        default_factory=list,
+        description="Tách theo tool — local RAG và web research lỗi vì lý do khác nhau nên cần xem riêng",
+    )
+    rag_top_cited_docs: list[ProposalTypeCount] = Field(
+        default_factory=list,
+        description="Tối đa 5 tài liệu nội bộ (search_knowledge) được trích dẫn nhiều nhất (type=tiêu đề, count=số lần)",
+    )
+    rag_never_cited_docs: list[str] = Field(
+        default_factory=list,
+        description="Tài liệu trong knowledge_base/ chưa từng được search_knowledge trích dẫn — dấu hiệu nội dung không khớp câu hỏi thật",
+    )
+    rag_recent_zero_result_queries: list[RagZeroResultQuery] = Field(
+        default_factory=list,
+        description="Tối đa 10 câu hỏi gần nhất (cả hai tool) không tìm thấy kết quả — gợi ý nội dung cần bổ sung hoặc sự cố cần kiểm tra",
+    )
 
 
 class DemoDataStatus(BaseModel):

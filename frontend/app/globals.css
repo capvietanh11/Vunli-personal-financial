@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
 @import 'tailwindcss';
 
 @theme {
@@ -13,6 +13,19 @@
   --color-danger: #ef4444;
   --color-warning: #f59e0b;
   --color-success: #10b981;
+
+  /* "Nhịp sống tài chính" redesign — Dashboard + user sidebar only (see
+     ARCHITECTURE.md / dashboard redesign notes). A tonal green scale (Material
+     Green 50/200/400/900) instead of the app-wide emerald, kept scoped rather
+     than replacing --color-primary everywhere so the rest of the app is untouched. */
+  --color-rhythm-50: #E8F5E9;
+  --color-rhythm-200: #A5D6A7;
+  --color-rhythm-400: #66BB6A;
+  --color-rhythm-900: #1B5E20;
+}
+
+.font-rhythm {
+  font-family: 'Be Vietnam Pro', 'DM Sans', sans-serif;
 }
 
 * {

@@ -32,8 +32,11 @@ async def create_category(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Creates a personal category (user_id = this user) — never a global one; only
-    admins can create those, via /admin/categories."""
+    """Creates a personal category (user_id = this user) — never a global one. Global
+    categories (user_id NULL) are seeded once via alembic/scripts/seed_db.py; there is
+    no admin endpoint to manage them, since admin has no legitimate reason to browse or
+    edit categories — including other users' personal ones, which this endpoint never
+    exposes."""
     category = Category(**payload.model_dump(), user_id=user.id, is_default=False)
     db.add(category)
     try:

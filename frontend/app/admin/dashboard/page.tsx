@@ -47,7 +47,7 @@ export default function AdminDashboard() {
     { label: 'Lần gọi Agent', value: stats.total_agent_calls.toLocaleString('vi-VN'), icon: Bot, color: 'text-violet-600', delta: `+${stats.agent_calls_today} hôm nay` },
     { label: 'Tool success rate', value: `${stats.tool_success_rate}%`, icon: CheckCircle2, color: 'text-emerald-600' },
     { label: 'Latency trung bình', value: formatLatency(stats.avg_latency_ms), icon: Zap, color: 'text-amber-500', delta: `P95: ${formatLatency(stats.latency_p95_ms)} · P99: ${formatLatency(stats.latency_p99_ms)}` },
-    { label: 'Error rate', value: `${stats.error_rate}%`, icon: XCircle, color: stats.error_rate > 10 ? 'text-red-600' : 'text-slate-500' },
+    { label: 'Error rate (toàn thời gian)', value: `${stats.error_rate}%`, icon: XCircle, color: stats.error_rate > 10 ? 'text-red-600' : 'text-slate-500', delta: 'Tỉ lệ gần đây: xem trang Vận hành' },
     { label: 'Chi phí AI hôm nay', value: formatCostUsd(stats.cost_today_usd), icon: DollarSign, color: 'text-sky-600', delta: `Tổng: ${formatCostUsd(stats.cost_total_usd)}` },
     { label: 'Tỉ lệ phản hồi được đánh giá', value: `${stats.feedback_rate}%`, icon: ThumbsUp, color: 'text-rose-500', delta: `👍 ${stats.feedback_up} · 👎 ${stats.feedback_down}` },
   ];

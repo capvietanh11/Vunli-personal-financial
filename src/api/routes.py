@@ -3,14 +3,14 @@ import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.graph import get_agent
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, AgentToolCall, ChatMessage, ChatRole, User
+from src.db.models import AgentLog, AgentStatus, AgentToolCall, ChatMessage, ChatRole, RagQueryLog, User, UserMemory
 from src.models.schemas import (
     BudgetCard,
     ChartData,
@@ -224,6 +224,45 @@ def _extract_web_citations(messages: list) -> list[WebCitation]:
     return citations
 
 
+async def _load_memory_messages(db: AsyncSession, user_id: int) -> list[SystemMessage]:
+    """Durable facts the agent has remembered about this user (src/db/models.py
+    UserMemory), prepended as an extra system message so the agent has them in context
+    even outside the ~20-message history window. Empty list when the user has none —
+    never fabricates memory content."""
+    memories = (
+        await db.scalars(select(UserMemory.content).where(UserMemory.user_id == user_id).order_by(UserMemory.created_at))
+    ).all()
+    if not memories:
+        return []
+    bullet_list = "\n".join(f"- {content}" for content in memories)
+    return [SystemMessage(content=f"Điều bạn đã biết về người dùng này từ trước (do chính họ chia sẻ):\n{bullet_list}")]
+
+
+def _rag_query_log_rows(agent_log_id: int, messages: list) -> list[RagQueryLog]:
+    """One row per search_knowledge/research_web call this turn (there can be more than
+    one, and a turn can use both), read straight from the tool artifact set in
+    finance_tools.py/web_tools.py — real query text and result count, not inferred from
+    whether the call raised."""
+    rows = []
+    for message in messages:
+        if not isinstance(message, ToolMessage) or message.name not in _CITATION_TOOL_NAMES or not message.artifact:
+            continue
+        query = message.artifact.get("query")
+        if not query:
+            continue
+        cited_titles = "; ".join(c["title"] for c in message.artifact.get("citations", []))
+        rows.append(
+            RagQueryLog(
+                agent_log_id=agent_log_id,
+                tool_name=message.name,
+                query=query[:500],
+                result_count=message.artifact.get("result_count", 0),
+                cited_titles=cited_titles or None,
+            )
+        )
+    return rows
+
+
 def _tool_call_rows(agent_log_id: int, tracker: ToolCallTracker) -> list[AgentToolCall]:
     """Structured per-tool-call rows from a completed (or partially completed, on the
     error path) agent turn — real latency/success from the callback tracker, not
@@ -249,6 +288,7 @@ async def chat(
     started = time.perf_counter()
     tracker = ToolCallTracker()
     request_id = request_id_var.get()
+    settings = get_settings()
 
     try:
         history_rows = (
@@ -263,12 +303,13 @@ async def chat(
             HumanMessage(content=m.content) if m.role == ChatRole.user else AIMessage(content=m.content)
             for m in reversed(history_rows)
         ]
+        memory_messages = await _load_memory_messages(db, uid)
 
         # Today's date/time is injected fresh on every call via graph.py's
         # build_runtime_prompt (Vietnam-timezone-aware), not baked in here.
         agent = get_agent(uid)
         result = await agent.ainvoke(
-            {"messages": [*history_messages, HumanMessage(content=request.message)]},
+            {"messages": [*memory_messages, *history_messages, HumanMessage(content=request.message)]},
             config={"callbacks": [tracker]},
         )
         messages = result["messages"]
@@ -315,6 +356,8 @@ async def chat(
             user_id=uid,
             request_type="chat",
             model=model_name,
+            prompt_version=settings.prompt_version,
+            agent_version=settings.agent_version,
             tool_calls="; ".join(tool_trace) or None,
             tokens=tokens or None,
             prompt_tokens=prompt_tokens,
@@ -329,6 +372,7 @@ async def chat(
         await db.flush()
         message_id = ai_chat_message.id
         db.add_all(_tool_call_rows(agent_log.id, tracker))
+        db.add_all(_rag_query_log_rows(agent_log.id, messages))
         await db.commit()
 
         return ChatResponse(
@@ -353,6 +397,8 @@ async def chat(
             user_id=uid,
             request_type="chat",
             model=resolved_llm_model_name(),
+            prompt_version=settings.prompt_version,
+            agent_version=settings.agent_version,
             tool_calls="; ".join(f"{c['name']}: {'ok' if c['success'] else c['error']}" for c in tracker.calls) or None,
             latency_ms=int((time.perf_counter() - started) * 1000),
             status=AgentStatus.error,

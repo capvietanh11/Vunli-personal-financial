@@ -4,7 +4,20 @@ import pytest
 from openpyxl import Workbook
 from sqlalchemy import select
 
-from src.db.models import Transaction, TxSource
+from src.db.models import Category, Role, Transaction, TxSource, TxType, User
+
+
+async def _seed_other_users_personal_category(session_factory) -> int:
+    async with session_factory() as session:
+        victim = User(full_name="Victim", email="victim@finmate.vn", password_hash="x", role=Role.user)
+        session.add(victim)
+        await session.flush()
+        category = Category(
+            name="Quỹ đen bí mật", icon="🤫", color="#000", type=TxType.chi, is_default=False, user_id=victim.id
+        )
+        session.add(category)
+        await session.commit()
+        return category.id
 
 
 def _csv_file(content: str, filename: str = "transactions.csv"):
@@ -239,6 +252,28 @@ async def test_confirm_creates_transactions_with_correct_sign(client_with_db):
     async with session_factory() as session:
         rows = (await session.execute(select(Transaction).where(Transaction.source == TxSource.csv_import))).scalars().all()
         assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_confirm_rejects_whole_batch_if_any_row_references_other_users_category(client_with_db):
+    """Atomic rejection: mixing one legitimate row with one referencing another
+    user's private category fails the entire batch (404), not a partial import —
+    consistent with the single-row endpoints, and nothing gets committed either way."""
+    client, session_factory = client_with_db
+    other_category_id = await _seed_other_users_personal_category(session_factory)
+
+    r = await client.post(
+        "/api/v1/transactions/import-csv/confirm",
+        json={"rows": [
+            {"tx_date": "2025-08-01", "description": "Ăn trưa", "type": "chi", "amount": 65000, "category_id": 1},
+            {"tx_date": "2025-08-01", "description": "Sneaky", "type": "chi", "amount": 50000, "category_id": other_category_id},
+        ]},
+    )
+    assert r.status_code == 404
+
+    async with session_factory() as session:
+        rows = (await session.execute(select(Transaction))).scalars().all()
+        assert len(rows) == 0
 
 
 @pytest.mark.asyncio

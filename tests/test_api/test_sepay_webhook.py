@@ -26,7 +26,7 @@ def _sepay_test_settings(monkeypatch):
     monkeypatch.setattr(settings, "sepay_webhook_secret", TEST_SECRET)
     monkeypatch.setattr(settings, "sepay_webhook_api_key", TEST_APIKEY)
     monkeypatch.setattr(settings, "sepay_account_hash_secret", "test-hash-secret")
-    monkeypatch.setattr(settings, "sepay_classification_confidence_threshold", 0.6)
+    monkeypatch.setattr(settings, "classification_confidence_threshold", 0.6)
 
 
 def _sign(body: bytes, secret: str = TEST_SECRET) -> dict:

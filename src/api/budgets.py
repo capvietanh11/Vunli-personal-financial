@@ -7,6 +7,7 @@ from src.db.models import Budget, Category, OverallBudget, Transaction, TxType, 
 from src.models.schemas import BudgetCreate, BudgetOut, BudgetUpdate, OverallBudgetCreate, OverallBudgetOut
 from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
+from src.services.categories import resolve_owned_category
 from src.services.period import period_bounds
 
 router = APIRouter()
@@ -76,17 +77,18 @@ async def list_budgets(period: str, db: AsyncSession = Depends(get_db), user: Us
 async def create_budget(
     payload: BudgetCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
+    category = await resolve_owned_category(db, payload.category_id, user.id)
+
     budget = Budget(user_id=user.id, **payload.model_dump())
     db.add(budget)
     await db.commit()
     await db.refresh(budget)
 
-    category_name = await db.scalar(select(Category.name).where(Category.id == budget.category_id))
     return BudgetOut(
         id=budget.id,
         user_id=budget.user_id,
         category_id=budget.category_id,
-        category_name=category_name,
+        category_name=category.name,
         period=budget.period,
         limit_amount=budget.limit_amount,
         spent=0,

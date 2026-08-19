@@ -105,25 +105,25 @@ export default function LoginPage() {
           <div className="animate-orb-drift absolute bottom-1/3 left-1/4 h-[220px] w-[220px] rounded-full bg-white/10 blur-3xl" style={{ animationDelay: '-15s' }} />
         </div>
 
-        <div className="relative z-10 flex h-full min-h-screen flex-col justify-between px-14 py-14 text-white">
+        <div className="relative z-10 flex h-full min-h-screen flex-col justify-between px-14 py-10 text-white">
           <Logo />
 
           <div className="max-w-[510px]">
-            <div className="mb-10 h-1 w-20 rounded-full bg-white/40" />
-            <h1 className="mb-6 text-[44px] font-bold leading-[1.25]">
+            <div className="mb-7 h-1 w-20 rounded-full bg-white/40" />
+            <h1 className="mb-5 text-[36px] font-bold leading-[1.25]">
               Hiểu dòng tiền.<br />Làm chủ tài chính.
             </h1>
-            <p className="mb-10 text-[21px] leading-9 text-white/90">
+            <p className="mb-8 text-lg leading-8 text-white/90">
               FinMate tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
             </p>
 
-            <div className="grid grid-cols-2 gap-5">
+            <div className="grid grid-cols-2 gap-4">
               {features.map((feature) => (
-                <div key={feature.title} className="min-h-32 rounded-2xl border border-white/15 bg-white/10 p-5">
-                  <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <div key={feature.title} className="min-h-28 rounded-2xl border border-white/15 bg-white/10 p-4">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     {feature.icon}
                   </svg>
-                  <h2 className="mt-3 font-semibold">{feature.title}</h2>
+                  <h2 className="mt-2.5 font-semibold">{feature.title}</h2>
                   <p className="mt-1 text-sm leading-5 text-white/70">{feature.description}</p>
                 </div>
               ))}
@@ -134,36 +134,36 @@ export default function LoginPage() {
         </div>
       </section>
 
-      <section className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-10 sm:px-10">
+      <section className="relative flex min-h-screen items-center justify-center overflow-y-auto px-5 py-6 sm:px-10">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="animate-orb-drift absolute -right-20 -top-16 h-[300px] w-[300px] rounded-full bg-emerald-200/40 blur-3xl" />
           <div className="animate-orb-drift absolute -bottom-24 -left-16 h-[260px] w-[260px] rounded-full bg-emerald-100/50 blur-3xl" style={{ animationDelay: '-11s' }} />
         </div>
 
-        <div className="relative z-10 w-full max-w-[560px]">
-          <div className="mb-8 flex justify-center text-emerald-700 lg:hidden">
+        <div className="relative z-10 w-full max-w-[560px] py-4">
+          <div className="mb-5 flex justify-center text-emerald-700 lg:hidden">
             <Logo />
           </div>
 
-          <div className="rounded-[22px] border border-slate-100 bg-white px-7 py-9 shadow-sm sm:px-10 sm:py-11">
-            <header className="mb-8">
-              <h2 className="text-[30px] font-bold text-slate-950">Đăng nhập</h2>
-              <p className="mt-1 text-base text-slate-500">Trợ lý tài chính cá nhân thông minh</p>
+          <div className="rounded-[22px] border border-slate-100 bg-white px-6 py-6 shadow-sm sm:px-9 sm:py-8">
+            <header className="mb-5">
+              <h2 className="text-2xl font-bold text-slate-950">Đăng nhập</h2>
+              <p className="mt-1 text-sm text-slate-500">Trợ lý tài chính cá nhân thông minh</p>
             </header>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label htmlFor="identifier" className="mb-2 block text-base font-medium text-slate-800">Email</label>
+                <label htmlFor="identifier" className="mb-1.5 block text-sm font-medium text-slate-800">Email</label>
                 <input id="identifier" type="email" autoComplete="email" value={identifier} onChange={(event) => setIdentifier(event.target.value)}
-                  className="h-[52px] w-full rounded-xl border border-slate-200 px-4 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  className="h-12 w-full rounded-xl border border-slate-200 px-4 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   placeholder="ten@email.com" />
               </div>
 
               <div>
-                <label htmlFor="password" className="mb-2 block text-base font-medium text-slate-800">Mật khẩu</label>
+                <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-800">Mật khẩu</label>
                 <div className="relative">
                   <input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)}
-                    className="h-[52px] w-full rounded-xl border border-slate-200 px-4 pr-12 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                    className="h-12 w-full rounded-xl border border-slate-200 px-4 pr-12 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                     placeholder="••••••••" />
                   <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-400 hover:text-emerald-600" aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
@@ -181,23 +181,23 @@ export default function LoginPage() {
 
               {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
 
-              <button type="submit" disabled={loading} className="h-[50px] w-full rounded-xl bg-emerald-600 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="submit" disabled={loading} className="h-[46px] w-full rounded-xl bg-emerald-600 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">
                 {loading ? "Đang đăng nhập..." : "Đăng nhập"}
               </button>
             </form>
 
-            <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
+            <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
               <span className="h-px flex-1 bg-slate-200" />HOẶC<span className="h-px flex-1 bg-slate-200" />
             </div>
             <GoogleIdentityButton onCredential={handleGoogleLogin} disabled={loading} text="continue_with" />
 
-            <div className="my-6 border-t border-slate-100" />
+            <div className="my-4 border-t border-slate-100" />
             <p className="text-center text-sm text-slate-500">
               Chưa có tài khoản?{" "}
               <button type="button" onClick={() => router.push("/register")} className="font-semibold text-emerald-600 hover:text-emerald-700">Tạo tài khoản</button>
             </p>
 
-            <button type="button" onClick={() => setShowDemo((value) => !value)} className="mx-auto mt-5 flex items-center gap-2 text-sm text-slate-400 hover:text-slate-600">
+            <button type="button" onClick={() => setShowDemo((value) => !value)} className="mx-auto mt-3 flex items-center gap-2 text-sm text-slate-400 hover:text-slate-600">
               <span className={`transition-transform ${showDemo ? "rotate-180" : ""}`}>⌄</span>
               Sử dụng tài khoản demo
             </button>

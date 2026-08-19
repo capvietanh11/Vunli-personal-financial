@@ -47,6 +47,7 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 // ---- Auth ----
 
 export type AuthRole = 'user' | 'admin';
+export type AdminRole = 'super_admin' | 'reviewer' | 'read_only';
 
 export interface AuthUser {
   id: number;
@@ -56,6 +57,9 @@ export interface AuthUser {
   avatar_url: string | null;
   auth_provider: 'password' | 'google' | 'phone';
   role: AuthRole;
+  admin_role: AdminRole | null;
+  payday_day_of_month: number | null;
+  expected_salary_amount: number | null;
 }
 
 export interface OtpChallenge {
@@ -110,7 +114,7 @@ export async function apiLogout(): Promise<void> {
   return request('/api/v1/auth/logout', { method: 'POST' });
 }
 
-export async function apiUpdateProfile(payload: { full_name?: string; email?: string }): Promise<AuthUser> {
+export async function apiUpdateProfile(payload: { full_name?: string; email?: string; payday_day_of_month?: number | null; expected_salary_amount?: number | null }): Promise<AuthUser> {
   return request('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(payload) });
 }
 
@@ -326,6 +330,22 @@ export async function deleteCategory(id: number): Promise<void> {
   return request(`/api/v1/categories/${id}`, { method: 'DELETE' });
 }
 
+// ---- Memory (things FinMate AI has remembered about you) ----
+
+export interface UserMemory {
+  id: number;
+  content: string;
+  created_at: string;
+}
+
+export async function listMemories(): Promise<UserMemory[]> {
+  return request('/api/v1/memories');
+}
+
+export async function deleteMemory(id: number): Promise<void> {
+  return request(`/api/v1/memories/${id}`, { method: 'DELETE' });
+}
+
 // ---- Transactions ----
 
 export type TxStatus = 'hoan_thanh' | 'cho_xu_ly';
@@ -475,6 +495,7 @@ export interface AdminUser {
   full_name: string;
   email: string | null;
   role: Role;
+  admin_role: AdminRole | null;
   status: AccountStatus;
   created_at: string;
 }
@@ -487,26 +508,10 @@ export async function adminUpdateUserStatus(id: number, status: AccountStatus): 
   return request(`/api/v1/admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
 }
 
-// ---- Admin: Categories ----
-
-export interface AdminCategory extends Category {
-  tx_count: number;
-}
-
-export async function adminListCategories(): Promise<AdminCategory[]> {
-  return request('/api/v1/admin/categories');
-}
-
-export async function adminCreateCategory(payload: { name: string; icon?: string; color?: string; type: TxType }): Promise<AdminCategory> {
-  return request('/api/v1/admin/categories', { method: 'POST', body: JSON.stringify(payload) });
-}
-
-export async function adminUpdateCategory(id: number, payload: { name?: string; icon?: string; color?: string }): Promise<AdminCategory> {
-  return request(`/api/v1/admin/categories/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
-}
-
-export async function adminDeleteCategory(id: number): Promise<void> {
-  return request(`/api/v1/admin/categories/${id}`, { method: 'DELETE' });
+export async function adminUpdateUserAccess(id: number, role: Role, adminRole: AdminRole | null): Promise<AdminUser> {
+  return request(`/api/v1/admin/users/${id}/access`, {
+    method: 'PATCH', body: JSON.stringify({ role, admin_role: adminRole }),
+  });
 }
 
 // ---- Admin: Stats ----
@@ -557,18 +562,69 @@ export async function adminGetToolStats(): Promise<ToolStat[]> {
   return request('/api/v1/admin/tool-stats');
 }
 
+// ---- Admin: AI Oversight ----
+
+export interface ProposalTypeCount {
+  type: string;
+  count: number;
+}
+
+export interface ToolFailureSample {
+  tool_name: string;
+  error_message: string;
+  created_at: string;
+}
+
+export interface ToolHealthTrendDay {
+  day: string;
+  calls: number;
+  failures: number;
+}
+
+export interface FeedbackTrendDay {
+  day: string;
+  up: number;
+  down: number;
+}
+
+export interface AiOversight {
+  needs_review_count: number;
+  classified_count: number;
+  classification_avg_confidence: number | null;
+  needs_review_by_source: ProposalTypeCount[];
+  proposals_total: number;
+  proposals_approved: number;
+  proposals_rejected: number;
+  proposals_pending: number;
+  approval_rate: number | null;
+  proposals_by_type: ProposalTypeCount[];
+  tool_health_trend: ToolHealthTrendDay[];
+  top_failing_tools: ToolStat[];
+  recent_tool_failures: ToolFailureSample[];
+  feedback_trend: FeedbackTrendDay[];
+  month_to_date_cost_usd: number | null;
+  projected_month_cost_usd: number | null;
+}
+
+export async function adminGetAiOversight(): Promise<AiOversight> {
+  return request('/api/v1/admin/ai-oversight');
+}
+
 // ---- Admin: Logs ----
 
 export interface AdminAuditLog {
   id: number;
   user_id: number | null;
   user_email: string | null;
+  actor_user_id: number | null;
+  actor_email: string | null;
   action: string;
   old_value: string | null;
   new_value: string | null;
   source: string;
   approval: ApprovalStatus;
   result: string;
+  review_notes: string | null;
   created_at: string;
 }
 
@@ -584,6 +640,8 @@ export interface AgentLog {
   request_id: string | null;
   request_type: string;
   model: string;
+  prompt_version: string | null;
+  agent_version: string | null;
   tool_calls: string | null;
   tokens: number | null;
   prompt_tokens: number | null;
@@ -597,6 +655,84 @@ export interface AgentLog {
 
 export async function adminListAgentLogs(status?: AgentLogStatus): Promise<AgentLog[]> {
   return request(`/api/v1/admin/agent-logs${toQueryString({ status })}`);
+}
+
+export interface AgentToolCallDetail {
+  id: number;
+  tool_name: string;
+  duration_ms: number;
+  success: boolean;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface AgentLogDetail extends AgentLog {
+  user_ref: string | null;
+  tool_call_details: AgentToolCallDetail[];
+}
+
+export async function adminGetAgentLogDetail(id: number): Promise<AgentLogDetail> {
+  return request(`/api/v1/admin/agent-logs/${id}`);
+}
+
+// ---- Admin: Human review ----
+
+export interface ReviewCategory {
+  id: number;
+  name: string;
+  icon: string;
+  type: 'chi' | 'thu';
+}
+
+export interface ReviewQueueItem {
+  id: number;
+  user_ref: string;
+  tx_date: string;
+  description_masked: string;
+  type: 'chi' | 'thu';
+  amount: number;
+  source: string;
+  classification_confidence: number | null;
+  current_category_id: number | null;
+  created_at: string;
+}
+
+export interface ReviewQueue {
+  items: ReviewQueueItem[];
+  categories: ReviewCategory[];
+}
+
+export async function adminGetReviewQueue(): Promise<ReviewQueue> {
+  return request('/api/v1/admin/review-queue');
+}
+
+export async function adminResolveReviewItem(id: number, categoryId: number, notes: string): Promise<ReviewQueueItem> {
+  return request(`/api/v1/admin/review-queue/${id}/resolve`, {
+    method: 'POST', body: JSON.stringify({ category_id: categoryId, notes }),
+  });
+}
+
+// ---- Admin: Operations ----
+
+export interface OpsAlert {
+  key: string;
+  label: string;
+  status: 'normal' | 'warning' | 'critical' | 'unknown';
+  value: number | null;
+  threshold: number | null;
+  unit: string;
+  message: string;
+}
+
+export interface OpsStatus {
+  alerts: OpsAlert[];
+  active_count: number;
+  email_configured: boolean;
+  checked_at: string;
+}
+
+export async function adminGetOpsStatus(): Promise<OpsStatus> {
+  return request('/api/v1/admin/ops-status');
 }
 
 // ---- Admin: Demo data ----
@@ -776,14 +912,6 @@ export async function getWallet(): Promise<Wallet> {
 
 export async function topupWallet(amount: number): Promise<Wallet> {
   return request('/api/v1/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) });
-}
-
-export async function transferWalletToGoal(goal_id: number, amount: number, note?: string): Promise<Wallet> {
-  return request('/api/v1/wallet/transfer-to-goal', { method: 'POST', body: JSON.stringify({ goal_id, amount, note: note || null }) });
-}
-
-export async function transferWalletToPerson(recipient_name: string, amount: number, note?: string): Promise<Wallet> {
-  return request('/api/v1/wallet/transfer-to-person', { method: 'POST', body: JSON.stringify({ recipient_name, amount, note: note || null }) });
 }
 
 // ---- OCR receipt scan ----

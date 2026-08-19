@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Lock, Unlock } from 'lucide-react';
-import { type AdminUser, adminListUsers, adminUpdateUserStatus } from '@/lib/api';
+import { type AdminRole, type AdminUser, adminListUsers, adminUpdateUserAccess, adminUpdateUserStatus } from '@/lib/api';
 
 const formatDate = (iso: string) => {
   const [datePart] = iso.split('T');
@@ -75,6 +75,18 @@ export default function Accounts() {
     }
   };
 
+  const handleAccessChange = async (account: AdminUser, value: string) => {
+    const role = value === 'user' ? 'user' : 'admin';
+    const adminRole = value === 'user' ? null : value as AdminRole;
+    setError('');
+    try {
+      const updated = await adminUpdateUserAccess(account.id, role, adminRole);
+      setAccounts(current => current.map(item => item.id === updated.id ? updated : item));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể cập nhật quyền tài khoản.');
+    }
+  };
+
   return (
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -125,7 +137,12 @@ export default function Accounts() {
                     </td>
                     <td className="py-3.5 px-4 text-slate-500 text-xs font-mono">{acc.email ?? 'Chưa có email'}</td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${acc.role === 'admin' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-600'}`}>{acc.role === 'admin' ? 'Admin' : 'User'}</span>
+                      <select value={acc.role === 'admin' ? (acc.admin_role ?? 'super_admin') : 'user'} onChange={e => handleAccessChange(acc, e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-emerald-500">
+                        <option value="user">User</option>
+                        <option value="super_admin">Super Admin</option>
+                        <option value="reviewer">Reviewer</option>
+                        <option value="read_only">Read-only</option>
+                      </select>
                     </td>
                     <td className="py-3.5 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${acc.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>

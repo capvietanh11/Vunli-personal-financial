@@ -3,22 +3,29 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import type { AdminRole } from '@/lib/api';
 
 interface Props {
+  adminRole: AdminRole | null;
   logout: () => void;
   children: ReactNode;
 }
 
+const ALL_ADMIN_ROLES: AdminRole[] = ['super_admin', 'reviewer', 'read_only'];
 const navItems = [
-  { href: '/admin/dashboard', label: 'Tổng quan hệ thống', icon: <HomeIcon /> },
-  { href: '/admin/accounts', label: 'Tài khoản', icon: <UsersIcon /> },
-  { href: '/admin/categories', label: 'Danh mục mặc định', icon: <TagIcon /> },
-  { href: '/admin/demo-data', label: 'Dữ liệu demo', icon: <DatabaseIcon /> },
-  { href: '/admin/audit', label: 'Audit Log', icon: <LogIcon /> },
+  { href: '/admin/dashboard', label: 'Tổng quan hệ thống', icon: <HomeIcon />, roles: ALL_ADMIN_ROLES },
+  { href: '/admin/ai-oversight', label: 'Giám sát AI', icon: <ShieldIcon />, roles: ALL_ADMIN_ROLES },
+  { href: '/admin/review-queue', label: 'Hàng đợi duyệt', icon: <ReviewIcon />, roles: ALL_ADMIN_ROLES },
+  { href: '/admin/ops', label: 'Vận hành & cảnh báo', icon: <PulseIcon />, roles: ALL_ADMIN_ROLES },
+  { href: '/admin/accounts', label: 'Tài khoản & quyền', icon: <UsersIcon />, roles: ['super_admin'] as AdminRole[] },
+  { href: '/admin/demo-data', label: 'Dữ liệu demo', icon: <DatabaseIcon />, roles: ['super_admin'] as AdminRole[] },
+  { href: '/admin/audit', label: 'Audit & Traces', icon: <LogIcon />, roles: ALL_ADMIN_ROLES },
 ] as const;
 
-export default function AdminSidebarLayout({ logout, children }: Props) {
+export default function AdminSidebarLayout({ adminRole, logout, children }: Props) {
   const pathname = usePathname();
+  const effectiveRole = adminRole ?? 'super_admin';
+  const roleLabel = effectiveRole === 'super_admin' ? 'Super Admin' : effectiveRole === 'reviewer' ? 'Reviewer' : 'Read-only';
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: '#0f172a' }}>
@@ -37,7 +44,7 @@ export default function AdminSidebarLayout({ logout, children }: Props) {
         </div>
 
         <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto sidebar-scroll">
-          {navItems.map(item => {
+          {navItems.filter(item => item.roles.includes(effectiveRole)).map(item => {
             const active = pathname === item.href;
             return (
               <Link key={item.href} href={item.href}
@@ -67,7 +74,7 @@ export default function AdminSidebarLayout({ logout, children }: Props) {
             <p className="text-xs text-slate-400 mt-0.5">FinMate Admin Portal</p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-semibold">ADMIN</div>
+            <div className="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-semibold">{roleLabel}</div>
             <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold" style={{ background: '#ef4444' }}>A</div>
               <div className="hidden sm:block">
@@ -87,7 +94,9 @@ export default function AdminSidebarLayout({ logout, children }: Props) {
 
 function HomeIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>; }
 function UsersIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>; }
-function TagIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>; }
+function ShieldIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>; }
+function ReviewIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>; }
+function PulseIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>; }
 function LogIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10,9 9,9 8,9"/></svg>; }
 function DatabaseIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>; }
 function LogoutIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>; }
