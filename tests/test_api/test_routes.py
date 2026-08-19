@@ -284,6 +284,37 @@ async def test_chat_empty_message(client):
 
 
 @pytest.mark.asyncio
+async def test_chat_enabled_by_default(client, monkeypatch):
+    """A missing system_settings row must fail open — chat works normally when no
+    admin has ever touched the kill switch."""
+    from src.api import routes as routes_module
+
+    fake = _FakeAgent(reply="OK")
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+
+    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_chat_blocked_when_kill_switch_disabled(client_with_db, monkeypatch):
+    from src.api import routes as routes_module
+    from src.db.models import SystemSetting
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(SystemSetting(key="chat_enabled", value="false"))
+        await session.commit()
+
+    fake = _FakeAgent(reply="OK")
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+
+    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    assert r.status_code == 503
+    assert fake.received_messages is None  # agent must never be invoked
+
+
+@pytest.mark.asyncio
 async def test_agent_status(client):
     response = await client.get("/api/v1/status")
     assert response.status_code == 200

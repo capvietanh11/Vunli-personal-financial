@@ -613,6 +613,7 @@ export interface AiOversight {
   proposals_by_type: ProposalTypeCount[];
   tool_health_trend: ToolHealthTrendDay[];
   top_failing_tools: ToolStat[];
+  slowest_tools: ToolStat[];
   recent_tool_failures: ToolFailureSample[];
   feedback_trend: FeedbackTrendDay[];
   month_to_date_cost_usd: number | null;
@@ -753,6 +754,39 @@ export interface OpsStatus {
 
 export async function adminGetOpsStatus(): Promise<OpsStatus> {
   return request('/api/v1/admin/ops-status');
+}
+
+export interface AlertHistoryEntry {
+  id: number;
+  key: string;
+  label: string;
+  event: 'fired' | 'cleared';
+  status: string;
+  value: number | null;
+  threshold: number | null;
+  unit: string | null;
+  message: string;
+  created_at: string;
+}
+
+export async function adminGetAlertHistory(): Promise<AlertHistoryEntry[]> {
+  return request('/api/v1/admin/alert-history');
+}
+
+export interface ChatEnabled {
+  chat_enabled: boolean;
+  updated_at: string | null;
+  updated_by_email: string | null;
+}
+
+export async function adminGetChatEnabled(): Promise<ChatEnabled> {
+  return request('/api/v1/admin/system-settings/chat-enabled');
+}
+
+export async function adminSetChatEnabled(chatEnabled: boolean): Promise<ChatEnabled> {
+  return request('/api/v1/admin/system-settings/chat-enabled', {
+    method: 'PATCH', body: JSON.stringify({ chat_enabled: chatEnabled }),
+  });
 }
 
 // ---- Admin: Demo data ----

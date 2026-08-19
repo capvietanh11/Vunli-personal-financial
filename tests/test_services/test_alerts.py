@@ -1,7 +1,8 @@
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 
-from src.db.models import AgentLog, AgentStatus, Role, User
+from src.db.models import AgentLog, AgentStatus, AlertHistory, Role, User
 from src.services import alerts as alerts_module
 from tests.conftest import make_test_session_factory
 
@@ -152,6 +153,57 @@ async def test_no_error_rate_alert_with_insufficient_data(seeded_session_factory
         await alerts_module.check_and_send_alerts(session)
 
     assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_records_fired_history_row_on_transition(seeded_session_factory, configured_alert_email, monkeypatch):
+    monkeypatch.setattr(alerts_module, "check_database", _db_offline)
+    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    _capture_sent(monkeypatch, [])
+
+    async with seeded_session_factory() as session:
+        await alerts_module.check_and_send_alerts(session)
+        # Still breaching on the next tick — must not write a second "fired" row.
+        await alerts_module.check_and_send_alerts(session)
+
+        rows = (await session.scalars(select(AlertHistory))).all()
+
+    assert len(rows) == 1
+    assert rows[0].key == "database_offline"
+    assert rows[0].event == "fired"
+    assert rows[0].status == "critical"
+
+
+@pytest.mark.asyncio
+async def test_records_cleared_history_row_on_recovery(seeded_session_factory, configured_alert_email, monkeypatch):
+    monkeypatch.setattr(alerts_module, "check_database", _db_offline)
+    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    _capture_sent(monkeypatch, [])
+
+    async with seeded_session_factory() as session:
+        await alerts_module.check_and_send_alerts(session)
+
+    monkeypatch.setattr(alerts_module, "check_database", _db_online)
+    async with seeded_session_factory() as session:
+        await alerts_module.check_and_send_alerts(session)
+        rows = (await session.scalars(select(AlertHistory).order_by(AlertHistory.id))).all()
+
+    assert [r.event for r in rows] == ["fired", "cleared"]
+
+
+@pytest.mark.asyncio
+async def test_no_history_row_when_never_fired(seeded_session_factory, configured_alert_email, monkeypatch):
+    """A condition that's normal from the start must not write a spurious 'cleared'
+    row — only a real fired->cleared transition counts as history."""
+    monkeypatch.setattr(alerts_module, "check_database", _db_online)
+    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    _capture_sent(monkeypatch, [])
+
+    async with seeded_session_factory() as session:
+        await alerts_module.check_and_send_alerts(session)
+        rows = (await session.scalars(select(AlertHistory))).all()
+
+    assert rows == []
 
 
 @pytest.mark.asyncio

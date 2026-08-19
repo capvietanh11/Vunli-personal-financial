@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import AsyncSessionLocal
-from src.db.models import AgentLog, AgentStatus, ClassificationStatus, Transaction
+from src.db.models import AgentLog, AgentStatus, AlertHistory, ClassificationStatus, Transaction
 from src.services.email import send_email_sync
 from src.services.health import check_database, check_llm_status
 
@@ -122,16 +122,38 @@ async def _send_alert_email(subject: str, body: str) -> None:
         logger.error("Failed to send alert email: %s", subject, exc_info=True)
 
 
-async def _fire(key: str, subject: str, body: str) -> None:
+async def _record_transition(db: AsyncSession, alert: dict, event: str) -> None:
+    db.add(
+        AlertHistory(
+            key=alert["key"],
+            label=alert["label"],
+            event=event,
+            status=alert["status"],
+            value=alert["value"],
+            threshold=alert["threshold"],
+            unit=alert["unit"],
+            message=alert["message"],
+        )
+    )
+    await db.commit()
+
+
+async def _fire(db: AsyncSession, alert: dict, subject: str, body: str) -> None:
+    key = alert["key"]
     if key in _active_alerts:
         return  # already firing — don't re-send every tick
     _active_alerts.add(key)
     logger.warning("ALERT firing: %s", subject)
+    await _record_transition(db, alert, "fired")
     await _send_alert_email(subject, body)
 
 
-def _clear(key: str) -> None:
+async def _clear(db: AsyncSession, alert: dict) -> None:
+    key = alert["key"]
+    if key not in _active_alerts:
+        return  # wasn't firing — nothing to clear, don't write a spurious history row
     _active_alerts.discard(key)
+    await _record_transition(db, alert, "cleared")
 
 
 async def check_and_send_alerts(db: AsyncSession) -> None:
@@ -139,10 +161,11 @@ async def check_and_send_alerts(db: AsyncSession) -> None:
     check is read-only and independent of the others."""
     for alert in await evaluate_ops_alerts(db):
         if alert["status"] in {"normal", "unknown"}:
-            _clear(alert["key"])
+            await _clear(db, alert)
             continue
         await _fire(
-            alert["key"],
+            db,
+            alert,
             f"[FinMate] {alert['label']} ở mức {alert['status']}",
             f"{alert['message']}. Giá trị: {alert['value']} {alert['unit']}; "
             f"ngưỡng: {alert['threshold']} {alert['unit']}.",

@@ -554,6 +554,29 @@ class ToolStatOut(BaseModel):
     avg_duration_ms: float
 
 
+class ChatEnabledOut(BaseModel):
+    chat_enabled: bool
+    updated_at: datetime | None = None
+    updated_by_email: str | None = Field(default=None, description="Admin cuối cùng đã đổi trạng thái, nếu có")
+
+
+class ChatEnabledUpdate(BaseModel):
+    chat_enabled: bool
+
+
+class AlertHistoryOut(BaseModel):
+    id: int
+    key: str
+    label: str
+    event: Literal["fired", "cleared"]
+    status: str
+    value: float | None
+    threshold: float | None
+    unit: str | None
+    message: str
+    created_at: datetime
+
+
 class AdminAuditLogOut(BaseModel):
     id: int
     user_id: int | None
@@ -721,6 +744,9 @@ class AiOversightOut(BaseModel):
     # Tool health
     tool_health_trend: list[ToolHealthTrendDay] = Field(default_factory=list, description="7 ngày gần nhất, gộp mọi tool")
     top_failing_tools: list[ToolStatOut] = Field(default_factory=list, description="Tối đa 5 tool có nhiều lỗi nhất")
+    slowest_tools: list[ToolStatOut] = Field(
+        default_factory=list, description="Tối đa 5 tool có latency trung bình cao nhất, mọi tool (không chỉ tool lỗi)"
+    )
     recent_tool_failures: list[ToolFailureSample] = Field(default_factory=list, description="Tối đa 10 lỗi gần nhất")
 
     # Feedback trend

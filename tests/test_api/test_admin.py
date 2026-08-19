@@ -478,3 +478,71 @@ async def test_ops_status_exposes_threshold_state_without_secrets(admin_client_w
         "daily_cost_spike", "review_backlog",
     }
     assert all("api_key" not in alert for alert in body["alerts"])
+
+
+@pytest.mark.asyncio
+async def test_chat_enabled_defaults_true_with_no_row(admin_client_with_db):
+    client, _ = admin_client_with_db
+    response = await client.get("/api/v1/admin/system-settings/chat-enabled")
+    assert response.status_code == 200
+    assert response.json()["chat_enabled"] is True
+    assert response.json()["updated_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_toggle_chat_enabled_is_audited_and_reflected_on_get(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+
+    response = await client.patch("/api/v1/admin/system-settings/chat-enabled", json={"chat_enabled": False})
+    assert response.status_code == 200
+    assert response.json()["chat_enabled"] is False
+    assert response.json()["updated_by_email"] == "admin@finmate.vn"
+
+    response = await client.get("/api/v1/admin/system-settings/chat-enabled")
+    assert response.json()["chat_enabled"] is False
+    assert response.json()["updated_by_email"] == "admin@finmate.vn"
+
+    async with session_factory() as session:
+        audit = await session.scalar(select(AuditLog).where(AuditLog.action == "Bật/tắt AI chat (kill switch)"))
+        assert audit is not None
+        assert audit.old_value == "true"
+        assert audit.new_value == "false"
+        assert audit.actor_user_id == 2
+
+
+@pytest.mark.asyncio
+async def test_alert_history_lists_transitions(admin_client_with_db):
+    from src.db.models import AlertHistory
+
+    client, session_factory = admin_client_with_db
+    async with session_factory() as session:
+        session.add(AlertHistory(
+            key="database_offline", label="Database", event="fired", status="critical",
+            value=0, threshold=1, unit="status", message="Không thể kết nối cơ sở dữ liệu",
+        ))
+        await session.commit()
+
+    response = await client.get("/api/v1/admin/alert-history")
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["key"] == "database_offline"
+    assert body[0]["event"] == "fired"
+
+
+@pytest.mark.asyncio
+async def test_ai_oversight_includes_slowest_tools(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    async with session_factory() as session:
+        log = AgentLog(user_id=1, request_type="chat", model="gpt-4o-mini", status=AgentStatus.success)
+        session.add(log)
+        await session.flush()
+        session.add(AgentToolCall(agent_log_id=log.id, tool_name="research_web", duration_ms=8500, success=True))
+        session.add(AgentToolCall(agent_log_id=log.id, tool_name="get_budget_status", duration_ms=20, success=True))
+        await session.commit()
+
+    response = await client.get("/api/v1/admin/ai-oversight")
+    assert response.status_code == 200
+    slowest = response.json()["slowest_tools"]
+    assert slowest[0]["tool_name"] == "research_web"
+    assert slowest[0]["avg_duration_ms"] == 8500.0

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, DollarSign, Globe, HelpCircle, Search, ShieldCheck, ThumbsDown, ThumbsUp, TrendingUp } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, DollarSign, Globe, HelpCircle, Search, ShieldCheck, ThumbsDown, ThumbsUp, TrendingUp } from 'lucide-react';
 import { type AiOversight, adminGetAiOversight } from '@/lib/api';
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -214,8 +214,8 @@ export default function AiOversightPage() {
         </div>
       </div>
 
-      {/* Top failing tools + recent failures */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Top failing tools + slowest tools + recent failures */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-100 p-5">
           <h3 className="text-slate-900 mb-4 font-semibold text-base flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-red-500" />Tool lỗi nhiều nhất
@@ -228,6 +228,27 @@ export default function AiOversightPage() {
                 <div key={t.tool_name} className="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0">
                   <span className="font-mono text-xs text-slate-800 truncate">{t.tool_name}</span>
                   <span className="text-xs font-semibold text-red-600 flex-shrink-0">{t.call_count - t.success_count}/{t.call_count} lỗi ({(100 - t.success_rate).toFixed(1)}%)</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+          <h3 className="text-slate-900 mb-4 font-semibold text-base flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-500" />Tool chậm nhất
+          </h3>
+          <p className="text-xs text-slate-400 -mt-3 mb-3">Latency trung bình, mọi tool — không chỉ tool lỗi</p>
+          {data.slowest_tools.length === 0 ? (
+            <p className="text-sm text-slate-400">Chưa có dữ liệu latency.</p>
+          ) : (
+            <div className="space-y-2">
+              {data.slowest_tools.map(t => (
+                <div key={t.tool_name} className="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0">
+                  <span className="font-mono text-xs text-slate-800 truncate">{t.tool_name}</span>
+                  <span className={`text-xs font-semibold flex-shrink-0 ${t.avg_duration_ms >= 3000 ? 'text-amber-600' : 'text-slate-500'}`}>
+                    {(t.avg_duration_ms / 1000).toFixed(2)}s TB · {t.call_count} lần
+                  </span>
                 </div>
               ))}
             </div>

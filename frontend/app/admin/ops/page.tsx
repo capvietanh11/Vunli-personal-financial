@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Activity, BellRing, CircleAlert, CircleCheck, RefreshCw } from 'lucide-react';
-import { adminGetOpsStatus, type OpsAlert, type OpsStatus } from '@/lib/api';
+import { Activity, BellRing, CircleAlert, CircleCheck, History, Power, RefreshCw } from 'lucide-react';
+import {
+  type AlertHistoryEntry, type ChatEnabled, type OpsAlert, type OpsStatus,
+  adminGetAlertHistory, adminGetChatEnabled, adminGetOpsStatus, adminSetChatEnabled, apiGetMe,
+} from '@/lib/api';
+import { useConfirm } from '@/components/ConfirmDialog';
 
 const tone: Record<OpsAlert['status'], string> = {
   normal: 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -20,18 +24,52 @@ const formatValue = (alert: OpsAlert) => {
 
 export default function OpsPage() {
   const [data, setData] = useState<OpsStatus | null>(null);
+  const [chatEnabled, setChatEnabled] = useState<ChatEnabled | null>(null);
+  const [history, setHistory] = useState<AlertHistoryEntry[]>([]);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const load = async () => {
     setLoading(true);
     setError('');
-    try { setData(await adminGetOpsStatus()); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Không thể tải trạng thái vận hành'); }
-    finally { setLoading(false); }
+    try {
+      const [ops, chat, alertHistory, me] = await Promise.all([
+        adminGetOpsStatus(), adminGetChatEnabled(), adminGetAlertHistory(), apiGetMe(),
+      ]);
+      setData(ops);
+      setChatEnabled(chat);
+      setHistory(alertHistory);
+      setIsSuperAdmin((me.admin_role ?? 'super_admin') === 'super_admin');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể tải trạng thái vận hành');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { load(); }, []);
+
+  const handleToggleChat = async () => {
+    if (!chatEnabled) return;
+    const turningOff = chatEnabled.chat_enabled;
+    if (turningOff) {
+      const ok = await confirm(
+        'Tắt AI chat sẽ chặn toàn bộ người dùng gửi tin nhắn tới FinMate AI ngay lập tức. Bạn có chắc chắn?'
+      );
+      if (!ok) return;
+    }
+    setToggling(true);
+    try {
+      setChatEnabled(await adminSetChatEnabled(!turningOff));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể đổi trạng thái AI chat');
+    } finally {
+      setToggling(false);
+    }
+  };
 
   return (
     <div className="p-6 space-y-5">
@@ -50,6 +88,33 @@ export default function OpsPage() {
         </div>
       </section>
 
+      {/* AI kill switch */}
+      <section className={`rounded-2xl border p-5 ${chatEnabled?.chat_enabled === false ? 'border-red-200 bg-red-50' : 'border-slate-100 bg-white'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${chatEnabled?.chat_enabled === false ? 'bg-red-100 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}><Power className="h-5 w-5" /></div>
+            <div>
+              <h3 className="font-semibold text-slate-900">AI Chat</h3>
+              <p className="text-xs text-slate-500">
+                {chatEnabled?.chat_enabled === false ? 'Đang TẮT — người dùng không thể chat với AI' : 'Đang hoạt động bình thường'}
+                {chatEnabled?.updated_by_email && <> · Cập nhật gần nhất bởi {chatEnabled.updated_by_email}</>}
+              </p>
+            </div>
+          </div>
+          {isSuperAdmin ? (
+            <button
+              onClick={handleToggleChat}
+              disabled={toggling || !chatEnabled}
+              className={`rounded-xl px-4 py-2 text-sm font-semibold transition-fast disabled:opacity-50 ${chatEnabled?.chat_enabled === false ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-red-600 text-white hover:bg-red-700'}`}
+            >
+              {toggling ? 'Đang xử lý...' : chatEnabled?.chat_enabled === false ? 'Bật lại AI chat' : 'Tắt AI chat (kill switch)'}
+            </button>
+          ) : (
+            <span className="text-xs text-slate-400">Chỉ super_admin mới đổi được</span>
+          )}
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {data?.alerts.map(alert => (
           <article key={alert.key} className={`rounded-2xl border p-5 ${tone[alert.status]}`}>
@@ -62,6 +127,30 @@ export default function OpsPage() {
       </div>
 
       {!loading && !data && !error && <div className="py-16 text-center text-sm text-slate-400">Không có dữ liệu vận hành.</div>}
+
+      {/* Alert history */}
+      <section className="bg-white rounded-2xl border border-slate-100 p-5">
+        <h3 className="text-slate-900 mb-1 font-semibold text-base flex items-center gap-2"><History className="w-4 h-4 text-slate-400" />Lịch sử cảnh báo</h3>
+        <p className="text-xs text-slate-400 mb-4">Tối đa 50 sự kiện gần nhất — mỗi lần cảnh báo bắt đầu hoặc tự phục hồi, không phải mỗi lần kiểm tra</p>
+        {history.length === 0 ? (
+          <p className="text-sm text-slate-400">Chưa có sự kiện cảnh báo nào được ghi nhận.</p>
+        ) : (
+          <div className="space-y-2 max-h-[320px] overflow-y-auto">
+            {history.map(h => (
+              <div key={h.id} className="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-0">
+                <div className="min-w-0 flex items-center gap-2">
+                  <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full flex-shrink-0 ${h.event === 'fired' ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                    {h.event === 'fired' ? 'Bắt đầu' : 'Đã hết'}
+                  </span>
+                  <span className="text-sm text-slate-700 truncate">{h.label}</span>
+                </div>
+                <span className="text-xs text-slate-400 flex-shrink-0">{new Date(h.created_at).toLocaleString('vi-VN')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      {ConfirmDialog}
     </div>
   );
 }

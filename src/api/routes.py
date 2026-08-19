@@ -29,6 +29,7 @@ from src.services.auth import get_current_user
 from src.services.cost import compute_cost_usd
 from src.services.llm import llm_api_key_configured, resolved_llm_model_name
 from src.services.request_context import request_id_var
+from src.services.system_settings import is_chat_enabled
 from src.services.tool_tracking import ToolCallTracker
 
 logger = logging.getLogger(__name__)
@@ -284,6 +285,11 @@ async def chat(
     request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ) -> ChatResponse:
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
+    if not await is_chat_enabled(db):
+        raise HTTPException(
+            status_code=503, detail="FinMate AI đang tạm dừng phục vụ để bảo trì. Vui lòng thử lại sau."
+        )
+
     uid = user.id
     started = time.perf_counter()
     tracker = ToolCallTracker()
