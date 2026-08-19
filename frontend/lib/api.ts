@@ -587,6 +587,19 @@ export interface FeedbackTrendDay {
   down: number;
 }
 
+export interface RagZeroResultQuery {
+  tool_name: string;
+  query: string;
+  created_at: string;
+}
+
+export interface RagToolBreakdown {
+  tool_name: string;
+  query_count: number;
+  zero_result_count: number;
+  zero_result_rate: number;
+}
+
 export interface AiOversight {
   needs_review_count: number;
   classified_count: number;
@@ -604,6 +617,13 @@ export interface AiOversight {
   feedback_trend: FeedbackTrendDay[];
   month_to_date_cost_usd: number | null;
   projected_month_cost_usd: number | null;
+  rag_query_count: number;
+  rag_zero_result_count: number;
+  rag_zero_result_rate: number | null;
+  rag_by_tool: RagToolBreakdown[];
+  rag_top_cited_docs: ProposalTypeCount[];
+  rag_never_cited_docs: string[];
+  rag_recent_zero_result_queries: RagZeroResultQuery[];
 }
 
 export async function adminGetAiOversight(): Promise<AiOversight> {

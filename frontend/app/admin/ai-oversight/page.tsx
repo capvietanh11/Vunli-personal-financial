@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, DollarSign, ShieldCheck, ThumbsDown, ThumbsUp, TrendingUp } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, DollarSign, Globe, HelpCircle, Search, ShieldCheck, ThumbsDown, ThumbsUp, TrendingUp } from 'lucide-react';
 import { type AiOversight, adminGetAiOversight } from '@/lib/api';
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -23,6 +23,11 @@ const SOURCE_LABEL: Record<string, string> = {
   manual: 'Nhập tay',
   csv_import: 'Import CSV',
   ocr: 'OCR hóa đơn',
+};
+
+const RAG_TOOL_LABEL: Record<string, string> = {
+  search_knowledge: 'Kiến thức nội bộ (RAG)',
+  research_web: 'Tìm kiếm web',
 };
 
 export default function AiOversightPage() {
@@ -246,6 +251,136 @@ export default function AiOversightPage() {
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* RAG effectiveness */}
+      <div>
+        <h3 className="text-slate-900 font-semibold text-base flex items-center gap-2 mb-1">
+          <Search className="w-4 h-4 text-indigo-500" />Hiệu quả RAG (search_knowledge + research_web)
+        </h3>
+        <p className="text-xs text-slate-400 mb-4">
+          Cả hai tool đều "fail soft" — trả lời rỗng vẫn tính là gọi tool thành công, nên đây là tín hiệu duy nhất cho biết truy xuất có thực sự tìm thấy gì hay không.
+        </p>
+
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-indigo-50 flex items-center justify-center flex-shrink-0 text-indigo-600"><Search className="w-5 h-5" /></div>
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500">Tổng lượt truy xuất</p>
+                <p className="text-xl font-bold mt-0.5 text-indigo-600">{data.rag_query_count.toLocaleString('vi-VN')}</p>
+                <p className="text-xs text-slate-400 mt-0.5">Tất cả thời gian</p>
+              </div>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+            <div className="flex items-start gap-3">
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${(data.rag_zero_result_rate ?? 0) >= 30 ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}><HelpCircle className="w-5 h-5" /></div>
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500">Tỉ lệ không tìm thấy</p>
+                <p className={`text-xl font-bold mt-0.5 ${(data.rag_zero_result_rate ?? 0) >= 30 ? 'text-red-600' : 'text-amber-600'}`}>{formatPct(data.rag_zero_result_rate)}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{data.rag_zero_result_count}/{data.rag_query_count} lượt rỗng</p>
+              </div>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-500"><Globe className="w-5 h-5" /></div>
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500">Tài liệu chưa từng dùng</p>
+                <p className="text-xl font-bold mt-0.5 text-slate-700">{data.rag_never_cited_docs.length}</p>
+                <p className="text-xs text-slate-400 mt-0.5">Trong knowledge_base/</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+            <h4 className="text-slate-900 mb-1 font-semibold text-base">Tỉ lệ rỗng — theo tool</h4>
+            <p className="text-xs text-slate-400 mb-4">Local RAG rỗng = thiếu nội dung; web research rỗng = vấn đề nguồn/quota</p>
+            {data.rag_by_tool.length === 0 ? (
+              <p className="text-sm text-slate-400">Chưa có lượt truy xuất nào được ghi nhận.</p>
+            ) : (
+              <div className="space-y-3">
+                {data.rag_by_tool.map(row => (
+                  <div key={row.tool_name}>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <span className="text-slate-600">{RAG_TOOL_LABEL[row.tool_name] ?? row.tool_name}</span>
+                      <span className="font-mono font-semibold text-slate-900">{row.zero_result_count}/{row.query_count} rỗng ({row.zero_result_rate}%)</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div className={`h-full rounded-full ${row.zero_result_rate >= 30 ? 'bg-red-400' : 'bg-amber-400'}`} style={{ width: `${row.zero_result_rate}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+            <h4 className="text-slate-900 mb-1 font-semibold text-base">Tài liệu được trích dẫn nhiều nhất</h4>
+            <p className="text-xs text-slate-400 mb-4">Chỉ tính search_knowledge — research_web trích URL bất kỳ, không thuộc kho tài liệu cố định</p>
+            {data.rag_top_cited_docs.length === 0 ? (
+              <p className="text-sm text-slate-400">Chưa có tài liệu nào được trích dẫn.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {data.rag_top_cited_docs.map(row => {
+                  const max = Math.max(...data.rag_top_cited_docs.map(r => r.count), 1);
+                  return (
+                    <div key={row.type}>
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="text-slate-600 truncate pr-2">{row.type}</span>
+                        <span className="font-mono font-semibold text-slate-900 flex-shrink-0">{row.count}</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full bg-indigo-400 rounded-full" style={{ width: `${(row.count / max) * 100}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+            <h4 className="text-slate-900 mb-1 font-semibold text-base">Tài liệu chưa từng được trích dẫn</h4>
+            <p className="text-xs text-slate-400 mb-4">Dấu hiệu nội dung không khớp câu hỏi thật của người dùng — cân nhắc viết lại hoặc bỏ</p>
+            {data.rag_never_cited_docs.length === 0 ? (
+              <p className="text-sm text-slate-400">Mọi tài liệu đều đã được dùng ít nhất một lần. 🎉</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {data.rag_never_cited_docs.map(title => (
+                  <li key={title} className="text-sm text-slate-700 flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" />{title}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+            <h4 className="text-slate-900 mb-1 font-semibold text-base">Câu hỏi gần đây không tìm thấy kết quả</h4>
+            <p className="text-xs text-slate-400 mb-4">Gợi ý nội dung cần bổ sung, hoặc sự cố cần kiểm tra</p>
+            {data.rag_recent_zero_result_queries.length === 0 ? (
+              <p className="text-sm text-slate-400">Chưa có lượt truy xuất nào bị rỗng.</p>
+            ) : (
+              <div className="space-y-2 max-h-[220px] overflow-y-auto">
+                {data.rag_recent_zero_result_queries.map((q, i) => (
+                  <div key={i} className="py-1.5 border-b border-slate-100 last:border-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{RAG_TOOL_LABEL[q.tool_name] ?? q.tool_name}</span>
+                      <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(q.created_at).toLocaleString('vi-VN')}</span>
+                    </div>
+                    <p className="text-xs text-slate-700 mt-0.5 truncate" title={q.query}>{q.query}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
