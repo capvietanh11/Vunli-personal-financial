@@ -142,6 +142,18 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = Field(default=10, ge=1)
     chat_rate_limit_per_minute: int = Field(default=30, ge=1)
 
+    # SePay Bank Hub (src/services/bankhub_client.py, src/api/bankhub.py) — lets each
+    # FinMate user self-link THEIR OWN bank account via a hosted iframe flow (fill
+    # info + bank OTP, no admin involved), unlike the sepay_* settings above where
+    # every linkable account must first be added by hand to one shared SePay merchant.
+    # Sandbox and production use different base URLs and different client credentials.
+    sepay_bankhub_base_url: str = "https://bankhub-api-sandbox.sepay.vn"
+    sepay_bankhub_client_id: str = ""
+    sepay_bankhub_client_secret: str = ""
+    # Verifies incoming Balance Change IPN (Authorization: "Apikey <this>") — set to
+    # whatever "Notify API Key" is configured for this merchant on the Bank Hub dashboard.
+    sepay_bankhub_notify_api_key: str = ""
+
 
 def validate_production_settings(settings: Settings) -> None:
     """Fail closed on unsafe production defaults instead of merely logging them."""
@@ -186,17 +198,6 @@ def validate_production_settings(settings: Settings) -> None:
     if errors:
         raise RuntimeError("Unsafe production configuration:\n- " + "\n- ".join(errors))
 
-    # SePay Bank Hub (src/services/bankhub_client.py, src/api/bankhub.py) — lets each
-    # FinMate user self-link THEIR OWN bank account via a hosted iframe flow (fill
-    # info + bank OTP, no admin involved), unlike the sepay_* settings above where
-    # every linkable account must first be added by hand to one shared SePay merchant.
-    # Sandbox and production use different base URLs and different client credentials.
-    sepay_bankhub_base_url: str = "https://bankhub-api-sandbox.sepay.vn"
-    sepay_bankhub_client_id: str = ""
-    sepay_bankhub_client_secret: str = ""
-    # Verifies incoming Balance Change IPN (Authorization: "Apikey <this>") — set to
-    # whatever "Notify API Key" is configured for this merchant on the Bank Hub dashboard.
-    sepay_bankhub_notify_api_key: str = ""
 
 @lru_cache
 def get_settings() -> Settings:

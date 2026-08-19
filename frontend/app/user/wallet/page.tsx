@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Landmark, Wallet as WalletIcon } from 'lucide-react';
 import {
-  type BankAccount, type Goal, type SepayAvailableAccount, type Wallet,
-  createBankHubLinkToken, getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts, listGoals,
-  syncBankHubAccounts, topupWallet, transferWalletToGoal, transferWalletToPerson, unlinkBankAccount,
+  type BankAccount, type SepayAvailableAccount, type Wallet,
+  createBankHubLinkToken, getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts,
+  syncBankHubAccounts, topupWallet, unlinkBankAccount,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 

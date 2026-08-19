@@ -17,7 +17,7 @@ def _bankhub_test_settings(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "sepay_bankhub_notify_api_key", TEST_NOTIFY_KEY)
     monkeypatch.setattr(settings, "sepay_account_hash_secret", "test-hash-secret")
-    monkeypatch.setattr(settings, "sepay_classification_confidence_threshold", 0.6)
+    monkeypatch.setattr(settings, "classification_confidence_threshold", 0.6)
 
 
 def _mock_classification(monkeypatch, category_id, confidence):
