@@ -5,6 +5,7 @@ from openpyxl import Workbook
 from sqlalchemy import select
 
 from src.db.models import Category, Role, Transaction, TxSource, TxType, User
+from src.services.categorization import CategorySuggestion
 
 
 async def _seed_other_users_personal_category(session_factory) -> int:
@@ -317,7 +318,7 @@ async def test_preview_applies_ai_category_suggestion_when_requested(client_with
     from src.api import csv_import as csv_import_module
 
     async def _fake_suggest(rows, categories):
-        return {rows[0].row_number: (1, 0.87)}
+        return {rows[0].row_number: CategorySuggestion(1, 0.87, "Circle K")}
 
     monkeypatch.setattr(csv_import_module, "suggest_categories", _fake_suggest)
 
@@ -331,6 +332,7 @@ async def test_preview_applies_ai_category_suggestion_when_requested(client_with
     assert row["matched_category_id"] is None
     assert row["suggested_category_id"] == 1
     assert row["suggestion_confidence"] == 0.87
+    assert row["suggested_merchant"] == "Circle K"
 
 
 @pytest.mark.asyncio

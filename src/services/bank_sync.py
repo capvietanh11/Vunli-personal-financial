@@ -261,10 +261,10 @@ async def _process_normalized_transaction(
     settings = get_settings()
     category_id: int | None = None
     classification_confidence: float | None = None
+    merchant: str | None = None
     try:
-        category_id, classification_confidence = await suggest_category_for_transaction(
-            tx.description, tx.tx_type, list(categories)
-        )
+        suggestion = await suggest_category_for_transaction(tx.description, tx.tx_type, list(categories))
+        category_id, classification_confidence, merchant = suggestion.category_id, suggestion.confidence, suggestion.merchant
         if category_id is None:
             classification_status = ClassificationStatus.needs_review
         elif classification_confidence < settings.classification_confidence_threshold:
@@ -289,6 +289,7 @@ async def _process_normalized_transaction(
         reference_code=tx.reference_code,
         classification_confidence=classification_confidence,
         classification_status=classification_status,
+        merchant=merchant,
         raw_payload=json.dumps(raw_payload, ensure_ascii=False),
     )
     db.add(transaction)

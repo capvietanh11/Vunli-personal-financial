@@ -272,18 +272,20 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             # No name given, or the model's name didn't match a real category — fall
             # back to the same AI classifier used for CSV import / bank sync, instead
             # of leaving the proposal uncategorized.
+            merchant: str | None = None
             if category_id is None:
-                suggested_id, confidence = await suggest_category_for_transaction(
+                suggestion = await suggest_category_for_transaction(
                     description, TxType(tx_type), list(same_type_categories)
                 )
-                if suggested_id is not None:
+                merchant = suggestion.merchant
+                if suggestion.category_id is not None:
                     settings = get_settings()
-                    classification_confidence = confidence
-                    if confidence >= settings.classification_confidence_threshold:
-                        category_id = suggested_id
+                    classification_confidence = suggestion.confidence
+                    if suggestion.confidence >= settings.classification_confidence_threshold:
+                        category_id = suggestion.category_id
                         classification_status = ClassificationStatus.classified
-                        suggested_category = next(c for c in same_type_categories if c.id == suggested_id)
-                        category_display = f"{suggested_category.name} (AI gợi ý, {confidence:.0%})"
+                        suggested_category = next(c for c in same_type_categories if c.id == suggestion.category_id)
+                        category_display = f"{suggested_category.name} (AI gợi ý, {suggestion.confidence:.0%})"
                     else:
                         classification_status = ClassificationStatus.needs_review
 
@@ -306,6 +308,7 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
                         "note": note or None,
                         "classification_confidence": classification_confidence,
                         "classification_status": classification_status.value if classification_status else None,
+                        "merchant": merchant,
                     }
                 ),
             )

@@ -40,7 +40,10 @@ async def preview_csv_import(
         suggestions = await suggest_categories(rows, categories)
         for row in rows:
             if row.row_number in suggestions:
-                row.suggested_category_id, row.suggestion_confidence = suggestions[row.row_number]
+                suggestion = suggestions[row.row_number]
+                row.suggested_category_id = suggestion.category_id
+                row.suggestion_confidence = suggestion.confidence
+                row.suggested_merchant = suggestion.merchant
 
     valid_count = sum(1 for r in rows if r.valid)
     return CsvImportPreview(total=len(rows), valid_count=valid_count, invalid_count=len(rows) - valid_count, rows=rows)
@@ -65,6 +68,7 @@ async def confirm_csv_import(
                 amount=signed_amount,
                 note=row.note,
                 source=TxSource.csv_import,
+                merchant=row.merchant,
             )
         )
         if row.type == TxType.chi:

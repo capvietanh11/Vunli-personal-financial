@@ -15,7 +15,7 @@ graph TB
     subgraph Backend[FastAPI Backend]
         API[API Routes]
         Agent[LangGraph create_react_agent]
-        LLM[Gemini 3.1 Flash Lite]
+        LLM[Configurable LLM via LLM_PROVIDER<br/>production: OpenAI gpt-4o-mini]
         Tools[Agent Tools]
         Obs[Observability layer<br/>health · cost · tool_tracking · alerts]
     end
@@ -57,14 +57,15 @@ See [`docs/architecture_diagram.md`](docs/architecture_diagram.md) for the agent
 - **Tools** (`src/agents/tools/`):
   - **Read-only, DB-computed:** `get_transactions`, `get_spending_summary`, `get_budget_status`, `forecast_spending`, `get_goals`, `get_spending_pattern`, `suggest_budget_amount` — all compute via SQL/Python, never LLM arithmetic.
   - **HITL write proposals:** `propose_create_transaction`, `propose_budget_update`, `propose_overall_budget_update`, `propose_create_goal` — insert a `pending` row in `audit_logs`, never write the real table directly.
-  - **RAG/web:** `search_knowledge` (ChromaDB + Gemini embeddings over `knowledge_base/`), `research_web` (Gemini Google Search grounding, real citations).
+  - **RAG/web:** `search_knowledge` (ChromaDB + Gemini embeddings over `knowledge_base/`, hybrid rerank of vector similarity + lexical term overlap, and a relevance-score floor so an off-topic query returns nothing instead of padding out to k regardless of quality), `research_web` (OpenAI Responses API `web_search_preview` tool, real citations — always OpenAI regardless of `LLM_PROVIDER`, since Gemini has no equivalent grounded-search tool through this SDK path). Both tools persist every query + outcome to `rag_query_logs` (see Observability) because they fail soft — a zero-result call still looks like a successful `AgentToolCall`.
+  - **Memory & personalization:** `remember_preference` (durable qualitative facts the user shares, e.g. a savings goal's real motivation — never a financial number, those are always recomputed live) and `set_payday_and_salary` (manual override for payday/expected income, since recurring-income detection only ever fires from a CSV import and misses most users otherwise).
   - **What-if:** `simulate` (safe arithmetic on user-supplied numbers only), `simulate_scenario` (goal what-if projection from real recent spending averages).
   - **UI artifacts:** `request_chart`, `request_dashboard_summary`, `request_budget_card`, `request_user_input`, `suggest_replies` — use `response_format="content_and_artifact"` so the frontend gets structured, DB-computed data the model never restates or can drift from.
 - **Flow:** see the ReAct loop diagram in `docs/architecture_diagram.md`.
 
 ### 4. Database
 - **Type:** PostgreSQL by default (`postgresql+asyncpg`, via `docker-compose.yml`'s `postgres` service) — SQLite (`sqlite+aiosqlite`) is still fully supported for a no-Docker local run and is what the test suite always uses (an isolated in-memory DB per test, independent of `DATABASE_URL`). Switching is a single `DATABASE_URL` change, no code changes — both dialects are exercised by the same async SQLAlchemy models.
-- **13 tables**, all owned by `src/db/models.py` (single source of truth for the schema) and versioned through Alembic — see the ER diagram and per-table reference below.
+- **16 tables**, all owned by `src/db/models.py` (single source of truth for the schema) and versioned through Alembic — see the ER diagram and per-table reference below.
 - **Migrations:** Alembic, one migration per schema change (`alembic/versions/`), applied via `alembic upgrade head`. Two Postgres-specific gotchas worth knowing if you add a migration: (1) adding an enum-typed column needs the Postgres enum type `CREATE TYPE`'d explicitly first (SQLite has no native enum type so it never needed this); (2) adding a value to an *existing* enum needs `ALTER TYPE ... ADD VALUE` on Postgres, not a column-type swap — see `alembic/versions/f1a2b3c4d5e6_*.py` for the dialect-branching pattern.
 
 #### Entity-relationship diagram
@@ -81,12 +82,17 @@ erDiagram
     USERS ||--o{ AUDIT_LOGS : "acts on (nullable)"
     USERS ||--o{ AGENT_LOGS : "triggers (nullable)"
     USERS ||--o{ RECURRING_TRANSACTIONS : owns
+    USERS ||--o{ BANK_ACCOUNTS : owns
+    USERS ||--o{ USER_MEMORIES : owns
 
     CATEGORIES ||--o{ TRANSACTIONS : categorizes
     CATEGORIES ||--o{ BUDGETS : caps
     CATEGORIES ||--o{ RECURRING_TRANSACTIONS : categorizes
 
+    BANK_ACCOUNTS ||--o{ TRANSACTIONS : "synced into (nullable)"
+
     AGENT_LOGS ||--o{ AGENT_TOOL_CALLS : "made up of"
+    AGENT_LOGS ||--o{ RAG_QUERY_LOGS : "made up of"
     AUDIT_LOGS ||--o{ CHAT_MESSAGES : "linked from (nullable)"
 
     USERS {
@@ -96,7 +102,10 @@ erDiagram
         string password_hash "nullable — Google-auth users have none"
         enum auth_provider "password | google | phone"
         enum role "user | admin"
+        enum admin_role "nullable — super_admin | reviewer | read_only, only meaningful when role=admin"
         enum status "active | locked"
+        int payday_day_of_month "nullable — manual override, takes priority over auto-detection"
+        int expected_salary_amount "nullable — manual override"
     }
     CATEGORIES {
         int id PK
@@ -158,6 +167,28 @@ erDiagram
         int duration_ms
         bool success
     }
+    RAG_QUERY_LOGS {
+        int id PK
+        int agent_log_id FK "CASCADE"
+        string tool_name "search_knowledge | research_web"
+        string query
+        int result_count "0 = genuine 'nothing found', not inferred from tool success"
+        text cited_titles "nullable, semicolon-joined"
+    }
+    BANK_ACCOUNTS {
+        int id PK
+        int user_id FK "CASCADE"
+        enum provider "sepay"
+        string account_number_hash "HMAC, never the raw number"
+        int current_balance "nullable — independent of the live-computed wallet balance"
+        enum connection_status "connected | disconnected | error"
+    }
+    USER_MEMORIES {
+        int id PK
+        int user_id FK "CASCADE"
+        string content "max 300 chars, capped at 50 rows/user (oldest evicted)"
+        datetime created_at
+    }
     AUDIT_LOGS {
         int id PK
         int user_id FK "nullable, SET NULL"
@@ -205,6 +236,9 @@ erDiagram
 | `chat_messages` | Full conversation history per user, replayed (last 20) as agent context each turn. `proposal_id` links an AI message back to the HITL proposal it created, so the "Xem đề xuất" button survives a page reload. | `proposal_id` nullable, SET NULL if the proposal is ever deleted |
 | `agent_logs` | One row per agent invocation — model, token split, real USD cost, latency, correlation id for cross-referencing server logs. | `user_id` SET NULL (log survives account deletion) |
 | `agent_tool_calls` | One row per individual tool call *within* an agent turn (an `agent_log` can have several) — real per-tool latency/success captured via a LangChain callback, not inferred from text. | FK to `agent_logs`, CASCADE |
+| `rag_query_logs` | One row per `search_knowledge`/`research_web` call — real query text, result count, and cited titles. Exists because both tools fail soft (a zero-result call still registers as a *successful* `agent_tool_calls` row), so this is the only record of retrieval effectiveness: which real queries came up empty and which docs actually get cited. Powers the admin "Giám sát AI" RAG section. | FK to `agent_logs`, CASCADE |
+| `bank_accounts` | A linked bank account via SePay's Open Banking connection — one webhook payload can't self-identify its FinMate user, so this table's `sepay_bank_account_id`/`account_number_hash` route an incoming webhook to the right account. `current_balance` is independent of the app-wide wallet balance, which stays computed live from `transactions`. | FK to `users`, CASCADE; unique `(provider, sepay_bank_account_id)` |
+| `user_memories` | Durable qualitative facts about a user the agent has remembered across conversations (written by `remember_preference`), beyond the ~20-message replay window — never a financial number, those are always recomputed from real transaction data. Rolling cap of 50/user, oldest evicted first. User can view/delete their own via Settings. | FK to `users`, CASCADE |
 | `audit_logs` | Every state-changing action, HITL or direct. `action_payload` (JSON) holds the exact write to apply — this is what makes a `propose_*` tool "propose, don't write": the row exists with `approval=pending` and nothing else happens until `/proposals/{id}/approve` reads this payload and applies it for real. | `user_id` SET NULL (audit trail survives account deletion) |
 | `notifications` | Write-triggered nudges (budget crossed 90%/100%, goal milestone, spending-pattern/payday/impulse-purchase alerts) — created immediately by the triggering write, not on a schedule. | FK to `users`, CASCADE |
 | `recurring_transactions` | Detected repeating payment patterns (subscriptions, rent, etc.), proposed after a CSV import for the user to confirm/dismiss — never silently promoted to real transactions. | Unique `(user_id, normalized_key)` so re-detection never duplicates a pattern already seen |
@@ -216,12 +250,14 @@ Not a table: the **mocked e-wallet** has no `wallets` table at all (one existed 
 - **Type:** ChromaDB (`langchain-chroma`), persisted to `data/chroma/` (gitignored, rebuilt via `scripts/ingest_knowledge.py`).
 - **Embeddings:** Gemini `models/gemini-embedding-001` (configurable to OpenAI embeddings independently of the chat model).
 - **Purpose:** RAG over 8 hand-authored personal-finance literacy documents (`knowledge_base/*.md`) — general budgeting/saving/debt advice, never the user's own transaction data.
+- **Retrieval quality:** over-fetches candidates, then a hybrid rerank (vector similarity + lexical term overlap) reorders them, and a relevance-score floor (`KNOWLEDGE_BASE_RELEVANCE_THRESHOLD`, default 0.48, calibrated against the real corpus) drops weak matches — an off-topic query genuinely returns nothing instead of always padding out to k regardless of quality.
 
 ### 6. Observability (`src/services/health.py`, `cost.py`, `tool_tracking.py`, `alerts.py`, `request_context.py`)
 - **Health:** `/health` and `/admin/stats` both run a live `SELECT 1` DB check and an LLM-key-configured check — no hardcoded "online" strings.
 - **Cost:** per-turn `prompt_tokens`/`completion_tokens` split, USD cost computed against a static per-model price table — `None` (never guessed) for unpriced models.
 - **Reliability:** a LangChain callback (`ToolCallTracker`) records real per-tool-call latency and success/failure, persisted to `agent_tool_calls` — admin can see success rate and avg latency per tool.
-- **Alerting:** a background scheduler checks DB health, LLM key, and rolling error rate every `ALERT_CHECK_INTERVAL_MINUTES`; emails `ADMIN_ALERT_EMAIL` on a state *transition* into a breaching condition (deduped, not resent every tick).
+- **RAG effectiveness:** `search_knowledge`/`research_web` persist every query + outcome to `rag_query_logs`, split by tool since they fail for different reasons — a `search_knowledge` zero-result run is a knowledge-base content gap, a `research_web` zero-result run is a sourcing/API issue. Surfaced in `/admin/ai-oversight`: overall + per-tool zero-result rate, top/never-cited docs (local RAG only — web citations are arbitrary URLs, not a fixed corpus), and the most recent zero-result queries.
+- **Alerting:** a background scheduler checks DB health, LLM key, rolling error rate, latency P95, daily AI cost, and review backlog every `ALERT_CHECK_INTERVAL_MINUTES`; emails `ADMIN_ALERT_EMAIL` on a state *transition* into a breaching condition (deduped, not resent every tick). Email delivery is provider-agnostic (`EMAIL_PROVIDER=smtp|resend`) — see Deployment Architecture for why production needs `resend`.
 
 ## Data Flow
 
@@ -248,7 +284,7 @@ graph LR
     BE --> PG
     BE -.->|chat + web search| OpenAI[(OpenAI API)]
     BE -.->|embeddings only| Gemini[(Gemini API)]
-    BE -.-> SMTP[(SMTP — OTP + alerts)]
+    BE -.-> Email[(Email — OTP + alerts<br/>SMTP by default locally)]
 ```
 
 Chroma's vector index (`data/chroma/`) is a bind-mounted directory, not a separate container.
@@ -261,12 +297,15 @@ graph LR
     User -->|HTTPS| BE[backend service<br/>FastAPI + agent<br/>*.up.railway.app]
     FE -->|REST, NEXT_PUBLIC_API_URL| BE
     BE -->|railway.internal, private network| PG[(Postgres plugin<br/>managed volume)]
-    BE -.->|chat + web search| Gemini[(Gemini API)]
-    BE -.-> SMTP[(SMTP — OTP + alerts)]
+    BE -.->|chat + web search| OpenAI[(OpenAI API)]
+    BE -.->|embeddings only| Gemini[(Gemini API)]
+    BE -.->|HTTPS API| Resend[(Resend — OTP + alerts)]
     BE -.->|webhook| SePay[(SePay bank sync)]
 ```
 
 Each service is redeployed manually via `railway up <dir> --path-as-root --service <name>` rather than GitHub auto-deploy, since the repo is private and Railway's GitHub App hasn't been granted access to it. The Chroma RAG index is rebuilt in-container via `railway ssh` + `scripts/ingest_knowledge.py` and does not currently persist across redeploys (no attached volume on the backend service).
+
+**Why production email is Resend, not SMTP:** Railway blocks outbound SMTP (ports 25/465/587) on the shared network for abuse prevention — confirmed by testing raw socket connects from inside the backend container: HTTPS succeeded, SMTP ports failed with `OSError: Network is unreachable` regardless of SMTP config. This silently broke both OTP delivery and alert emails until diagnosed. `EMAIL_PROVIDER=resend` switches `send_email_sync` to Resend's HTTPS API, which isn't subject to the same block; `EMAIL_PROVIDER=smtp` (the default) is still fully supported and is what local dev uses.
 
 ## Security
 
@@ -276,6 +315,9 @@ Each service is redeployed manually via `railway up <dir> --path-as-root --servi
 - CORS restricted to `CORS_ORIGINS` (defaults to the local dev frontend origin).
 - Prompt-injection mitigation: transaction `description`/`note` fields (user-authored free text that flows back into the model's context) are explicitly framed in the system prompt as inert data, never instructions to follow.
 - HITL by design: the agent has no code path that writes `transactions`/`budgets`/`goals` directly — only `propose_*` tools exist, and the approve endpoint checks the proposal belongs to the caller (or the caller is an admin).
+- Admin RBAC: a single `role=admin` is no longer "all admin actions" — `admin_role` (`super_admin`/`reviewer`/`read_only`) gates specific admin routes (e.g. only `super_admin`/`reviewer` can act on the Review Queue). PII in admin-visible audit text (emails, long numeric sequences) is masked before display.
+- Rate limiting: a baseline in-process limiter (`src/services/rate_limit.py`) caps `/auth/*` and `/chat` requests per minute per IP — intentionally a single-process baseline, not a distributed one; a multi-instance deployment would need the same limits enforced at a shared gateway/Redis layer.
+- Production-startup validation (`validate_production_settings`, `src/config.py`) fails closed rather than logging: refuses to start in `APP_ENV=production` with a default/short `SECRET_KEY`, `OTP_DEBUG=true`, permissive `CORS_ORIGINS`, a non-Postgres `DATABASE_URL`, missing `ADMIN_ALERT_EMAIL`, incomplete email-provider config, `AGENT_VERSION=local`, or a missing LLM API key for the selected provider.
 - No admin surface for categories: an earlier `/admin/categories` endpoint queried the `categories` table with no `user_id` filter, so it could return (and let admin edit/delete) any user's personal categories, not just the global ones its own UI claimed to manage — a real cross-user data exposure. Removed entirely rather than patched with a filter, since admin has no legitimate reason to browse categories at all; global categories are seeded once (`scripts/seed_db.py` / Alembic) and otherwise immutable.
 - No admin bypass on HITL proposals: `/proposals/{id}` (view/approve/reject) previously let any admin act on another user's *pending* proposal — not just view it, but approve it, which writes a real transaction/budget/goal change into that user's account without them ever clicking approve. This was flagged as an open question during the tiendo/BA-spec review and never actually decided; removed rather than left ambiguous, since a HITL proposal is the user's own pending financial decision and admin has no legitimate reason to act on it for them.
 
@@ -285,7 +327,7 @@ Each service is redeployed manually via `railway up <dir> --path-as-root --servi
 |----------|--------|--------|
 | Framework | FastAPI | Async, auto-docs (`/docs`), Pydantic type safety end-to-end |
 | Agent | LangGraph `create_react_agent` | Battle-tested ReAct loop, first-class tool-calling, easy to add tools without hand-rolling a state machine |
-| LLM | Gemini 3.1 Flash Lite | Fast/cheap enough for a chat agent with many tool round-trips; supports Google Search grounding for real web citations out of the box |
+| LLM | Configurable via `LLM_PROVIDER` (OpenAI/Gemini/OpenAI-compatible); production runs OpenAI `gpt-4o-mini` | Fast/cheap enough for a chat agent with many tool round-trips; `research_web` uses OpenAI's Responses API `web_search_preview` tool for real, cited web grounding independent of whichever provider is chosen for chat |
 | Database | PostgreSQL by default, SQLite still supported | Async SQLAlchemy makes it a one-line `DATABASE_URL` swap either way; Postgres is the default because it's what's actually deployed (`docker-compose.yml`), SQLite remains the zero-setup option for a no-Docker local run and is what the test suite always uses |
 | Frontend | Next.js 15 (App Router) | File-based routing matches the app's many user/admin pages; React Server/Client Components as needed |
 | Numbers policy | Code/SQL-computed only, never LLM-estimated | A finance app is the one place a plausible-sounding wrong number is actively harmful — this is the project's core non-negotiable |

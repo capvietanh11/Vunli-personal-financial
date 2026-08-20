@@ -21,7 +21,10 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 - **Tự động phân loại danh mục (AI)** — cùng một bộ phân loại AI (`src/services/categorization.py`) được dùng ở nhiều nơi: import CSV/bank-sync (đã có), giao dịch tạo qua chat khi không nói rõ danh mục, giao dịch định kỳ phát hiện được từ dữ liệu chưa phân loại, và `scripts/backfill_categories.py` để phân loại lại dữ liệu cũ theo lô. Dưới ngưỡng tin cậy (`CLASSIFICATION_CONFIDENCE_THRESHOLD`, mặc định 0.6) luôn để trống + đánh dấu `needs_review` thay vì đoán bừa.
 - **OCR hóa đơn** — chụp/tải ảnh hóa đơn, Gemini Vision trích xuất số tiền/ngày/mô tả, người dùng xác nhận trước khi lưu.
 - **Cảnh báo chủ động** — vượt 90%/100% ngân sách, đạt mốc mục tiêu tiết kiệm, sắp tới giai đoạn hay chi tiêu nhiều trong tháng.
-- **Admin observability** — dashboard theo dõi cost ($/request), latency (P50/P95/P99), error rate, độ tin cậy theo từng tool, correlation ID cho mọi request, alert email khi vượt ngưỡng lỗi hoặc mất API key.
+- **Bộ nhớ dài hạn + coaching chủ động** — agent ghi nhớ sở thích/hoàn cảnh người dùng tự chia sẻ (`remember_preference`, người dùng xem/xóa được ở Cài đặt), và khi người dùng nói về một khoản chi *dự định* (chưa xảy ra), agent bắt buộc đối chiếu với ngân sách/dự báo thật + bộ nhớ đã lưu trước khi khuyên, thay vì trả lời chung chung.
+- **Ngày nhận lương & nhịp tài chính** — người dùng có thể khai báo ngày nhận lương/thu nhập dự kiến (qua Cài đặt hoặc nhắn trong chat), dashboard dùng số này để tính "còn bao nhiêu ngày tới lương, có thể chi bao nhiêu/ngày" — không đoán mò khi chưa có đủ lịch sử thu nhập.
+- **Admin observability** — RBAC 3 cấp (`super_admin`/`reviewer`/`read_only`), Review Queue duyệt giao dịch AI phân loại độ tin cậy thấp (có che PII), trang Vận hành theo dõi cost ($/request), latency P95, error rate, backlog review — cảnh báo qua email khi vượt ngưỡng — và trang Giám sát AI theo dõi cả hiệu quả RAG (tỉ lệ tìm được tài liệu, tài liệu chưa từng được trích dẫn) tách riêng theo từng tool.
+- **Rate limiting** — giới hạn request/phút cho `/auth/*` và `/chat` theo IP, chống brute-force/spam cơ bản.
 
 ## Target User
 
@@ -32,14 +35,14 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 
 | Layer | Technology |
 |-------|-----------|
-| AI Agent | LangGraph (`create_react_agent`) + Gemini (`langchain-google-genai`) |
+| AI Agent | LangGraph (`create_react_agent`) + LLM provider chọn qua `LLM_PROVIDER` (`openai`/`google`/`openai_compatible`) — production đang chạy OpenAI `gpt-4o-mini`; embeddings cho RAG luôn dùng Gemini bất kể provider chat nào; `research_web` luôn dùng OpenAI Responses API (`web_search_preview`) độc lập với `LLM_PROVIDER` |
 | Backend | FastAPI + Python 3.11, async SQLAlchemy 2.0 + Alembic |
 | Frontend | Next.js 15 + React 19 + TypeScript + Tailwind v4 |
 | Database | PostgreSQL (qua `docker compose up`, xem `docker-compose.yml`) — SQLite vẫn dùng được (chỉ đổi `DATABASE_URL`) nhưng không còn là mặc định |
 | Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
 | Auth | bcrypt password hash + JWT trong httpOnly cookie |
 | Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
-| Testing | pytest + pytest-asyncio (354 tests, in-memory SQLite, không gọi API thật) |
+| Testing | pytest + pytest-asyncio (370 tests, in-memory SQLite, không gọi API thật) |
 
 ## Live Demo
 
@@ -103,7 +106,7 @@ Chạy `python scripts/seed_db.py` cũng tạo thêm 4 tài khoản mock (`bich@
 ### Chạy test
 
 ```bash
-pytest -q                      # backend — 354 test, SQLite in-memory riêng mỗi test, không gọi API thật
+pytest -q                      # backend — 370 test, SQLite in-memory riêng mỗi test, không gọi API thật
 ruff check src tests           # lint
 cd frontend && npx tsc --noEmit  # frontend type-check
 ```
@@ -120,9 +123,13 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 | `SECRET_KEY` | ✅ ngoài dev | Ký JWT session — đổi khỏi giá trị mặc định insecure |
 | `DATABASE_URL` | — | Mặc định `postgresql+asyncpg://finmate:finmate@localhost:5432/finmate` (khớp `docker-compose.yml`); có thể đổi lại sang `sqlite+aiosqlite:///...` nếu muốn chạy không cần Postgres |
 | `CHROMA_PERSIST_DIR` | — | Nơi lưu vector index RAG |
-| `SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM_EMAIL` | ✅ ở prod | Gửi OTP thật và alert email — bỏ trống thì OTP debug-mode + alert chỉ log warning |
-| `ADMIN_ALERT_EMAIL` | — | Email nhận cảnh báo khi DB offline / thiếu API key / tỉ lệ lỗi vượt ngưỡng |
+| `EMAIL_PROVIDER` | — | `smtp` (mặc định) hoặc `resend`. Production đang dùng `resend` — Railway chặn outbound SMTP (25/465/587) ở tầng network để chống spam, nên `smtplib` luôn lỗi "Network is unreachable" dù cấu hình SMTP đúng; Resend gọi HTTPS nên không bị chặn. Local dev vẫn dùng SMTP mặc định là được |
+| `RESEND_API_KEY`/`RESEND_FROM_EMAIL` | ✅ nếu `EMAIL_PROVIDER=resend` | API key Resend + địa chỉ gửi (`onboarding@resend.dev` dùng được ngay, không cần verify domain riêng) |
+| `SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM_EMAIL` | ✅ nếu `EMAIL_PROVIDER=smtp` ở prod | Gửi OTP thật và alert email khi dùng SMTP — bỏ trống thì OTP debug-mode + alert chỉ log warning |
+| `ADMIN_ALERT_EMAIL` | — | Email nhận cảnh báo khi DB offline / thiếu API key / tỉ lệ lỗi hoặc latency P95 vượt ngưỡng |
 | `WEB_SEARCH_ENABLED` | — | Bật/tắt tool tra cứu web có trích dẫn (real citations) |
+| `WEB_SEARCH_CONTEXT_SIZE`/`WEB_SEARCH_MAX_ATTEMPTS` | — | `low`/`medium`/`high` và 1-3 lần thử — tool này chiếm phần lớn P95 latency của agent (~8.75s/lần gọi thật), hai biến này đánh đổi độ sâu tìm kiếm lấy tốc độ |
+| `KNOWLEDGE_BASE_RELEVANCE_THRESHOLD` | — | Ngưỡng điểm liên quan (0-1, mặc định 0.48) để `search_knowledge` chấp nhận một tài liệu — dưới ngưỡng thì coi là "không tìm thấy" thay vì luôn trả đủ k kết quả bất kể có liên quan hay không |
 | `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET` | ✅ (nếu dùng liên kết ngân hàng thật) | Token API + secret xác thực webhook cho tính năng đồng bộ giao dịch ngân hàng qua SePay — đầy đủ ở `.env.example` |
 | `CLASSIFICATION_CONFIDENCE_THRESHOLD` | — | Ngưỡng tin cậy (0–1, mặc định 0.6) cho mọi lần AI gợi ý danh mục — dưới ngưỡng thì để trống + `needs_review` |
 | `NEXT_PUBLIC_API_URL` (frontend) | — | URL backend, đặt trong `frontend/.env.local` |
@@ -138,6 +145,7 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 | "Tháng này tôi chi nhiều nhất vào đâu?" | `get_spending_summary` | Tổng hợp SQL theo danh mục, không phải AI ước lượng |
 | "Nếu tôi giảm chi ăn uống 300k mỗi tháng thì bao lâu đạt mục tiêu tiết kiệm?" | `simulate_scenario` | Widget mô phỏng what-if với biểu đồ dự phóng từng tháng cho mỗi mục tiêu |
 | "Tôi nên để dành bao nhiêu tiền cho quỹ dự phòng khẩn cấp?" | `search_knowledge` | Trả lời trích dẫn tài liệu nội bộ thật, hiện trong bảng "Nguồn tham khảo" |
+| "Lãi suất gửi tiết kiệm ngân hàng nào cao nhất hiện nay?" | `research_web` | Câu hỏi có thông tin đổi theo thời gian → agent tự chuyển sang tìm kiếm web thật (OpenAI Responses API), trích dẫn nguồn có URL |
 | "Tôi vừa chi 50k ăn trưa" | `propose_create_transaction` | Tạo đề xuất chờ phê duyệt (HITL) — không tự ghi thẳng vào DB |
 | "Tôi muốn để dành 2 triệu đi du lịch" | `request_user_input` → `propose_create_goal` | Hỏi ngày hoàn thành trước, chờ người dùng chọn, rồi mới tạo đề xuất mục tiêu |
 | "Ngân sách ăn uống của tôi còn bao nhiêu?" | `request_budget_card` | Thẻ ngân sách một danh mục, có % đã dùng và số ngày còn lại |
@@ -188,6 +196,10 @@ Ngoài chat, có thể thử trực tiếp: import file sao kê CSV/Excel ở `/
 | POST | `/transactions/ocr/preview`, `/confirm` 🔒 | OCR hóa đơn 2 bước |
 | GET | `/admin/stats`, `/admin/tool-stats` 🔒admin | Cost, latency percentile, error rate, độ tin cậy theo tool |
 | GET | `/admin/agent-logs`, `/admin/audit-logs` 🔒admin | Log agent + audit trail, có correlation ID |
+| GET | `/admin/ops-status` 🔒admin | Trạng thái cảnh báo real-time (DB, API key, error rate, latency P95, cost, review backlog) |
+| GET | `/admin/ai-oversight` 🔒admin | Độ tin cậy phân loại AI, tỉ lệ HITL được duyệt, hiệu quả RAG theo tool |
+| GET/POST | `/admin/review-queue` 🔒`super_admin`/`reviewer` | Giao dịch AI phân loại độ tin cậy thấp chờ người duyệt, PII được che khi hiển thị |
+| GET | `/memories`, DELETE `/memories/{id}` 🔒 | Xem/xóa các fact agent đã ghi nhớ về người dùng |
 
 ## Kiến trúc & Data flow
 

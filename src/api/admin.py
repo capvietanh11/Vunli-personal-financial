@@ -19,6 +19,7 @@ from src.db.models import (
     AgentLog,
     AgentStatus,
     AgentToolCall,
+    AlertHistory,
     ApprovalStatus,
     AuditLog,
     Category,
@@ -27,6 +28,7 @@ from src.db.models import (
     ClassificationStatus,
     RagQueryLog,
     Role,
+    SystemSetting,
     Transaction,
     User,
 )
@@ -41,6 +43,9 @@ from src.models.schemas import (
     AgentLogOut,
     AgentToolCallOut,
     AiOversightOut,
+    AlertHistoryOut,
+    ChatEnabledOut,
+    ChatEnabledUpdate,
     DemoDataResult,
     DemoDataStatus,
     FeedbackTrendDay,
@@ -62,6 +67,7 @@ from src.services.auth import effective_admin_role, require_admin, require_admin
 from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_data
 from src.services.health import check_database, check_llm_status
 from src.services.llm import resolved_llm_model_name
+from src.services.system_settings import CHAT_ENABLED_KEY, get_setting, set_setting
 
 MAX_ERROR_MESSAGE_LEN = 300  # tool error_message is an internal exception string, but truncated as a safety net anyway
 
@@ -425,6 +431,28 @@ async def get_ai_oversight(db: AsyncSession = Depends(get_db)):
         for name, call_count, success_count, avg_duration_ms in (await db.execute(failing_stmt)).all()
     ]
 
+    slowest_stmt = (
+        select(
+            AgentToolCall.tool_name,
+            func.count(AgentToolCall.id).label("call_count"),
+            func.sum(cast(AgentToolCall.success, Integer)).label("success_count"),
+            func.avg(AgentToolCall.duration_ms).label("avg_duration_ms"),
+        )
+        .group_by(AgentToolCall.tool_name)
+        .order_by(func.avg(AgentToolCall.duration_ms).desc())
+        .limit(5)
+    )
+    slowest_tools = [
+        ToolStatOut(
+            tool_name=name,
+            call_count=call_count,
+            success_count=success_count or 0,
+            success_rate=round(((success_count or 0) / call_count) * 100, 1) if call_count else 0.0,
+            avg_duration_ms=round(avg_duration_ms, 1) if avg_duration_ms is not None else 0.0,
+        )
+        for name, call_count, success_count, avg_duration_ms in (await db.execute(slowest_stmt)).all()
+    ]
+
     recent_failures = (
         await db.scalars(
             select(AgentToolCall)
@@ -561,6 +589,7 @@ async def get_ai_oversight(db: AsyncSession = Depends(get_db)):
         proposals_by_type=proposals_by_type,
         tool_health_trend=tool_health_trend,
         top_failing_tools=top_failing_tools,
+        slowest_tools=slowest_tools,
         recent_tool_failures=recent_tool_failures,
         feedback_trend=feedback_trend,
         month_to_date_cost_usd=month_to_date_cost_usd,
@@ -672,6 +701,50 @@ async def get_ops_status(db: AsyncSession = Depends(get_db)):
         email_configured=bool(get_settings().admin_alert_email),
         checked_at=datetime.now(),
     )
+
+
+@router.get("/alert-history", response_model=list[AlertHistoryOut])
+async def list_alert_history(db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(AlertHistory).order_by(AlertHistory.created_at.desc()).limit(50))).all()
+    return rows
+
+
+@router.get("/system-settings/chat-enabled", response_model=ChatEnabledOut)
+async def get_chat_enabled(db: AsyncSession = Depends(get_db)):
+    setting = await db.get(SystemSetting, CHAT_ENABLED_KEY)
+    if setting is None:
+        return ChatEnabledOut(chat_enabled=True)
+    updated_by = await db.get(User, setting.updated_by_user_id) if setting.updated_by_user_id else None
+    return ChatEnabledOut(
+        chat_enabled=setting.value == "true",
+        updated_at=setting.updated_at,
+        updated_by_email=updated_by.email if updated_by else None,
+    )
+
+
+@router.patch("/system-settings/chat-enabled", response_model=ChatEnabledOut)
+async def update_chat_enabled(
+    payload: ChatEnabledUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
+    """A kill switch, not a config tweak — deliberately super_admin-only and audit-
+    logged, same trust level as changing another user's role."""
+    old_value = await get_setting(db, CHAT_ENABLED_KEY, default="true")
+    new_value = "true" if payload.chat_enabled else "false"
+    setting = await set_setting(db, CHAT_ENABLED_KEY, new_value, admin.id)
+    db.add(AuditLog(
+        actor_user_id=admin.id,
+        action="Bật/tắt AI chat (kill switch)",
+        old_value=old_value,
+        new_value=new_value,
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
+    await db.commit()
+    await db.refresh(setting)
+    return ChatEnabledOut(chat_enabled=payload.chat_enabled, updated_at=setting.updated_at, updated_by_email=admin.email)
 
 
 # ---- Logs ----

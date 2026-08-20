@@ -303,6 +303,11 @@ class Transaction(Base):
     classification_status: Mapped[ClassificationStatus | None] = mapped_column(
         SqlEnum(ClassificationStatus), default=None
     )
+    # Clean merchant/payee name extracted by the same AI call that suggests a category
+    # (src/services/categorization.py) — e.g. "MBBANK.499384.CIRCLEK HCMC" -> "Circle K".
+    # Same discipline as category suggestions: null rather than a guessed name when the
+    # raw description doesn't clearly identify a merchant, never fabricated.
+    merchant: Mapped[str | None] = mapped_column(String(120), default=None)
     # Sanitized copy of the provider payload for reconciliation — never includes the
     # webhook's own auth header/signature (stripped before storing, see src/api/sepay.py).
     raw_payload: Mapped[str | None] = mapped_column(Text, default=None)
@@ -496,6 +501,46 @@ class AuditLog(Base):
     # Only set for pending AI-proposed actions (source=ai_agent, approval=pending).
     action_payload: Mapped[str | None] = mapped_column(Text, default=None)
     review_notes: Mapped[str | None] = mapped_column(String(500), default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+
+class SystemSetting(Base):
+    """Generic admin-toggleable key/value config, checked live on every request that
+    cares about it — unlike Settings (.env, loaded once at process startup), a row
+    here takes effect immediately with no redeploy. Exists for the AI kill switch
+    (key='chat_enabled'): an incident during production hours shouldn't require
+    waiting on a full Railway build+deploy cycle just to stop the bleeding. A missing
+    row means "not overridden", not "disabled" — callers must fail open to normal
+    operation, never fail closed to disabled, when the key has never been set."""
+
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(String(500))
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None)
+
+
+class AlertHistory(Base):
+    """One row per ops-alert state *transition* (fired or cleared) — not one row per
+    scheduler tick, which runs every ALERT_CHECK_INTERVAL_MINUTES and would otherwise
+    write a mostly-redundant "still normal" row forever. src/services/alerts.py's
+    in-memory _active_alerts set already tracks current state for de-duping repeat
+    emails; this table is the durable history that lets admin see incident timelines
+    (when did X start, how long did it last) instead of only the live snapshot
+    evaluate_ops_alerts() returns."""
+
+    __tablename__ = "alert_history"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(50), index=True)
+    label: Mapped[str] = mapped_column(String(200))
+    event: Mapped[str] = mapped_column(String(10))  # "fired" | "cleared"
+    status: Mapped[str] = mapped_column(String(20))
+    value: Mapped[float | None] = mapped_column(default=None)
+    threshold: Mapped[float | None] = mapped_column(default=None)
+    unit: Mapped[str | None] = mapped_column(String(20), default=None)
+    message: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
 

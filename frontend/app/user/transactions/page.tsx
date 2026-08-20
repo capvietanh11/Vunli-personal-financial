@@ -14,6 +14,10 @@ const formatDate = (iso: string) => {
   return `${d}/${m}/${y}`;
 };
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
+const monthLabel = (ym: string) => {
+  const [y, m] = ym.split('-');
+  return `Tháng ${Number(m)}/${y}`;
+};
 const todayIso = () => {
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
@@ -206,6 +210,7 @@ export default function Transactions() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [catFilter, setCatFilter] = useState('');
+  const [periodFilter, setPeriodFilter] = useState('');
   const [page, setPage] = useState(1);
   const [showAdd, setShowAdd] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -259,21 +264,25 @@ export default function Transactions() {
     const params = new URLSearchParams(window.location.search);
     const categoryParam = params.get('category');
     const typeParam = params.get('type');
+    const periodParam = params.get('period');
     if (categoryParam) setCatFilter(categoryParam);
     if (typeParam === 'chi' || typeParam === 'thu') setTypeFilter(typeParam);
+    if (periodParam) setPeriodFilter(periodParam);
   }, []);
 
   const filtered = txList.filter(tx => {
     const catName = tx.category_id ? categoriesById[tx.category_id]?.name : 'Khác';
     return (!search || tx.description.toLowerCase().includes(search.toLowerCase())) &&
       (!typeFilter || tx.type === typeFilter) &&
-      (!catFilter || catName === catFilter);
+      (!catFilter || catName === catFilter) &&
+      (!periodFilter || tx.tx_date.startsWith(periodFilter));
   });
 
   const perPage = TRANSACTIONS_PER_PAGE;
   const totalPages = Math.ceil(filtered.length / perPage) || 1;
   const paged = filtered.slice((page - 1) * perPage, page * perPage);
   const categoryNames = Array.from(new Set(categories.map(c => c.name)));
+  const availablePeriods = Array.from(new Set(txList.map(tx => tx.tx_date.slice(0, 7)))).sort((a, b) => b.localeCompare(a));
 
   const handleDelete = async () => {
     if (deleteId === null) return;
@@ -315,6 +324,11 @@ export default function Transactions() {
       <div className="flex gap-3 flex-wrap">
         <input type="text" placeholder="Tìm kiếm giao dịch..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
           className="flex-1 min-w-48 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+        <select value={periodFilter} onChange={e => { setPeriodFilter(e.target.value); setPage(1); }}
+          className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
+          <option value="">Tất cả tháng</option>
+          {availablePeriods.map(p => <option key={p} value={p}>{monthLabel(p)}</option>)}
+        </select>
         <select value={typeFilter} onChange={e => { setTypeFilter(e.target.value); setPage(1); }}
           className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
           <option value="">Tất cả loại</option>
@@ -364,6 +378,7 @@ export default function Transactions() {
                           </span>
                         )}
                       </div>
+                      {tx.merchant && <div className="text-xs font-normal text-slate-400 mt-0.5">{tx.merchant}</div>}
                     </td>
                     <td className="py-3.5 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>

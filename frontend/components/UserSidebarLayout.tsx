@@ -158,9 +158,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
           {!collapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-rhythm-900">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              </div>
+              <img src="/logo.png" alt="FinMate" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
               <div className="min-w-0">
                 <span className="font-bold text-base text-slate-900 truncate block">FinMate</span>
                 <div className="text-xs text-slate-400 truncate">Tài khoản cá nhân</div>

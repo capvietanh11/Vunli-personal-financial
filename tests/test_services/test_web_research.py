@@ -41,10 +41,11 @@ def clear_settings_cache():
 
 
 @pytest.mark.asyncio
-async def test_research_finance_web_retries_with_forced_tool_when_first_call_has_no_citations(monkeypatch):
-    """The model sometimes answers without calling web_search_preview, yielding no
-    citations even though the request succeeded. A forced-tool retry should recover
-    instead of surfacing a false "no data" result to the user."""
+async def test_research_finance_web_forces_tool_choice_on_every_attempt(monkeypatch):
+    """This tool is only ever invoked for time-sensitive facts the model shouldn't
+    answer from its own training data (per the agent's system prompt), so tool_choice
+    is forced on every attempt — an unforced first attempt would just risk a plain
+    untrusted answer with no citations, at the cost of a wasted ~8s round-trip."""
     monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
 
@@ -75,10 +76,45 @@ async def test_research_finance_web_retries_with_forced_tool_when_first_call_has
 
     assert result.usable
     assert result.answer == "Lai suat cao nhat la 7.8%/nam."
-    assert len(calls) == 3  # single citation isn't "multi-source" yet, so it keeps retrying
-    assert "tool_choice" not in calls[0]
+    assert len(calls) == 2  # web_search_max_attempts default — single citation still usable
+    assert calls[0]["tool_choice"] == {"type": "web_search_preview"}
     assert calls[1]["tool_choice"] == {"type": "web_search_preview"}
-    assert calls[2]["tool_choice"] == {"type": "web_search_preview"}
+    assert calls[0]["tools"][0]["search_context_size"] == "medium"
+
+
+@pytest.mark.asyncio
+async def test_research_finance_web_respects_configured_max_attempts(monkeypatch):
+    """web_search_max_attempts is a latency/depth tuning knob — lowering it should cap
+    the number of OpenAI round-trips even when the result stays under-sourced."""
+    monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("WEB_SEARCH_MAX_ATTEMPTS", "1")
+
+    calls: list[dict] = []
+
+    class FakeResponses:
+        async def create(self, **kwargs):
+            calls.append(kwargs)
+            return _text_response("Lai suat cao nhat la 7.8%/nam.")
+
+    class FakeClient:
+        def __init__(self, api_key: str):
+            self.responses = FakeResponses()
+
+    async def _no_cache(query: str) -> None:
+        return None
+
+    async def _no_op_cache(result) -> None:
+        return None
+
+    monkeypatch.setattr("openai.AsyncOpenAI", FakeClient)
+    monkeypatch.setattr("src.services.web_research._find_fresh_cache", _no_cache)
+    monkeypatch.setattr("src.services.web_research._cache_result", _no_op_cache)
+
+    result = await research_finance_web("lai suat ngan hang nao cao nhat", force_live=True)
+
+    assert result.usable
+    assert len(calls) == 1  # capped even though only 1 citation was ever gathered
 
 
 @pytest.mark.asyncio

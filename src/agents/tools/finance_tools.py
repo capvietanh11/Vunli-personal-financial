@@ -26,9 +26,12 @@ async def search_knowledge(query: str) -> tuple[str, dict]:
     riêng của người dùng — dùng get_transactions/get_budget_status/get_goals cho việc đó).
 
     LUÔN gọi công cụ này trước khi đưa ra lời khuyên tài chính chung, thay vì tự bịa lời
-    khuyên. Kết quả trả về ghi rõ [Nguồn: <tên tài liệu>] cho từng đoạn — khi trả lời, PHẢI
-    trích dẫn tên tài liệu đó để người dùng có thể kiểm chứng, và nếu không tìm thấy tài liệu
-    phù hợp thì nói rõ là không có tài liệu, không tự suy diễn.
+    khuyên; nếu không tìm thấy tài liệu phù hợp thì nói rõ là không có tài liệu, không tự
+    suy diễn. Kết quả trả về ghi rõ [Nguồn: <tên tài liệu>] cho từng đoạn CHỈ để nội bộ đối
+    chiếu — giao diện đã tự hiển thị danh sách nguồn riêng ở sidebar, nên câu trả lời cuối
+    cùng cho người dùng TUYỆT ĐỐI KHÔNG được lặp lại tên tài liệu/nguồn đó, chỉ trả lời tự
+    nhiên bằng nội dung đã tra cứu được, và PHẢI kết thúc bằng `suggest_replies` gợi ý bước
+    tiếp theo thay vì một câu hỏi mở chung chung.
 
     Args:
         query: Câu hỏi hoặc chủ đề cần tra cứu (ví dụ: "quỹ dự phòng khẩn cấp nên để bao nhiêu")

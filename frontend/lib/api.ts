@@ -368,6 +368,7 @@ export interface Transaction {
   reference_code: string | null;
   classification_confidence: number | null;
   classification_status: ClassificationStatus | null;
+  merchant: string | null;
   created_at: string;
 }
 
@@ -587,6 +588,19 @@ export interface FeedbackTrendDay {
   down: number;
 }
 
+export interface RagZeroResultQuery {
+  tool_name: string;
+  query: string;
+  created_at: string;
+}
+
+export interface RagToolBreakdown {
+  tool_name: string;
+  query_count: number;
+  zero_result_count: number;
+  zero_result_rate: number;
+}
+
 export interface AiOversight {
   needs_review_count: number;
   classified_count: number;
@@ -600,10 +614,18 @@ export interface AiOversight {
   proposals_by_type: ProposalTypeCount[];
   tool_health_trend: ToolHealthTrendDay[];
   top_failing_tools: ToolStat[];
+  slowest_tools: ToolStat[];
   recent_tool_failures: ToolFailureSample[];
   feedback_trend: FeedbackTrendDay[];
   month_to_date_cost_usd: number | null;
   projected_month_cost_usd: number | null;
+  rag_query_count: number;
+  rag_zero_result_count: number;
+  rag_zero_result_rate: number | null;
+  rag_by_tool: RagToolBreakdown[];
+  rag_top_cited_docs: ProposalTypeCount[];
+  rag_never_cited_docs: string[];
+  rag_recent_zero_result_queries: RagZeroResultQuery[];
 }
 
 export async function adminGetAiOversight(): Promise<AiOversight> {
@@ -735,6 +757,39 @@ export async function adminGetOpsStatus(): Promise<OpsStatus> {
   return request('/api/v1/admin/ops-status');
 }
 
+export interface AlertHistoryEntry {
+  id: number;
+  key: string;
+  label: string;
+  event: 'fired' | 'cleared';
+  status: string;
+  value: number | null;
+  threshold: number | null;
+  unit: string | null;
+  message: string;
+  created_at: string;
+}
+
+export async function adminGetAlertHistory(): Promise<AlertHistoryEntry[]> {
+  return request('/api/v1/admin/alert-history');
+}
+
+export interface ChatEnabled {
+  chat_enabled: boolean;
+  updated_at: string | null;
+  updated_by_email: string | null;
+}
+
+export async function adminGetChatEnabled(): Promise<ChatEnabled> {
+  return request('/api/v1/admin/system-settings/chat-enabled');
+}
+
+export async function adminSetChatEnabled(chatEnabled: boolean): Promise<ChatEnabled> {
+  return request('/api/v1/admin/system-settings/chat-enabled', {
+    method: 'PATCH', body: JSON.stringify({ chat_enabled: chatEnabled }),
+  });
+}
+
 // ---- Admin: Demo data ----
 
 export interface DemoDataStatus {
@@ -831,6 +886,7 @@ export interface CsvImportRow {
   matched_category_id: number | null;
   suggested_category_id: number | null;
   suggestion_confidence: number | null;
+  suggested_merchant: string | null;
   note: string | null;
   valid: boolean;
   error: string | null;
@@ -857,6 +913,7 @@ export interface CsvImportConfirmRow {
   amount: number;
   category_id?: number | null;
   note?: string | null;
+  merchant?: string | null;
 }
 
 export interface CsvImportResult {

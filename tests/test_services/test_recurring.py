@@ -4,6 +4,7 @@ import pytest
 import pytest_asyncio
 
 from src.db.models import Category, RecurringStatus, RecurringTransaction, Role, Transaction, TxType, User
+from src.services.categorization import CategorySuggestion
 from src.services.recurring import (
     detect_and_upsert_recurring_transactions,
     detect_recurring_candidates,
@@ -228,7 +229,7 @@ async def test_upsert_auto_classifies_pattern_with_no_category(monkeypatch, seed
     rather than being left blank."""
 
     async def confident_suggestion(description, tx_type, categories):
-        return 1, 0.9  # id=1 "Giải trí", seeded by the fixture
+        return CategorySuggestion(1, 0.9, "Netflix")  # id=1 "Giải trí", seeded by the fixture
 
     monkeypatch.setattr("src.services.recurring.suggest_category_for_transaction", confident_suggestion)
 
@@ -246,7 +247,7 @@ async def test_upsert_auto_classifies_pattern_with_no_category(monkeypatch, seed
 @pytest.mark.asyncio
 async def test_upsert_leaves_category_blank_when_suggestion_unconfident(monkeypatch, seeded_session_factory):
     async def unsure_suggestion(description, tx_type, categories):
-        return 1, 0.1  # below the default 0.6 threshold
+        return CategorySuggestion(1, 0.1, None)  # below the default 0.6 threshold
 
     monkeypatch.setattr("src.services.recurring.suggest_category_for_transaction", unsure_suggestion)
 

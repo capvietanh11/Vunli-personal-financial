@@ -245,6 +245,7 @@ class TransactionCreate(BaseModel):
     amount: int = Field(..., description="VND nguyên; dương = thu, âm = chi")
     payment_method: str | None = None
     note: str | None = None
+    merchant: str | None = Field(default=None, max_length=120)
 
 
 class TransactionUpdate(BaseModel):
@@ -256,6 +257,7 @@ class TransactionUpdate(BaseModel):
     payment_method: str | None = None
     note: str | None = None
     status: TxStatus | None = None
+    merchant: str | None = Field(default=None, max_length=120)
 
 
 class TransactionOut(BaseModel):
@@ -276,6 +278,7 @@ class TransactionOut(BaseModel):
     reference_code: str | None = None
     classification_confidence: float | None = None
     classification_status: ClassificationStatus | None = None
+    merchant: str | None = None
     created_at: datetime
 
 
@@ -559,6 +562,29 @@ class ToolStatOut(BaseModel):
     avg_duration_ms: float
 
 
+class ChatEnabledOut(BaseModel):
+    chat_enabled: bool
+    updated_at: datetime | None = None
+    updated_by_email: str | None = Field(default=None, description="Admin cuối cùng đã đổi trạng thái, nếu có")
+
+
+class ChatEnabledUpdate(BaseModel):
+    chat_enabled: bool
+
+
+class AlertHistoryOut(BaseModel):
+    id: int
+    key: str
+    label: str
+    event: Literal["fired", "cleared"]
+    status: str
+    value: float | None
+    threshold: float | None
+    unit: str | None
+    message: str
+    created_at: datetime
+
+
 class AdminAuditLogOut(BaseModel):
     id: int
     user_id: int | None
@@ -726,6 +752,9 @@ class AiOversightOut(BaseModel):
     # Tool health
     tool_health_trend: list[ToolHealthTrendDay] = Field(default_factory=list, description="7 ngày gần nhất, gộp mọi tool")
     top_failing_tools: list[ToolStatOut] = Field(default_factory=list, description="Tối đa 5 tool có nhiều lỗi nhất")
+    slowest_tools: list[ToolStatOut] = Field(
+        default_factory=list, description="Tối đa 5 tool có latency trung bình cao nhất, mọi tool (không chỉ tool lỗi)"
+    )
     recent_tool_failures: list[ToolFailureSample] = Field(default_factory=list, description="Tối đa 10 lỗi gần nhất")
 
     # Feedback trend
@@ -812,6 +841,7 @@ class CsvImportRow(BaseModel):
     matched_category_id: int | None
     suggested_category_id: int | None = None
     suggestion_confidence: float | None = None
+    suggested_merchant: str | None = None
     note: str | None
     valid: bool
     error: str | None
@@ -831,6 +861,7 @@ class CsvImportConfirmRow(BaseModel):
     amount: int
     category_id: int | None = None
     note: str | None = None
+    merchant: str | None = Field(default=None, max_length=120)
 
 
 class CsvImportConfirmRequest(BaseModel):

@@ -33,9 +33,7 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
       <aside className="w-60 flex flex-col flex-shrink-0" style={{ background: '#1e293b' }}>
         <div className="p-5 border-b" style={{ borderColor: '#334155' }}>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            </div>
+            <img src="/logo.png" alt="FinMate" className="w-8 h-8 rounded-lg object-cover flex-shrink-0" />
             <div>
               <span className="font-bold text-base text-white" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
               <div className="text-xs" style={{ color: '#64748b' }}>Bảng điều khiển Admin</div>

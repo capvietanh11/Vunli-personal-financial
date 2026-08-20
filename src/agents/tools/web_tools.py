@@ -14,6 +14,11 @@ async def research_web(query: str, force_live: bool = False) -> tuple[str, dict]
     reports insufficient evidence, retry once with a more precise query or say that
     there is not enough reliable source material to answer.
 
+    The returned content includes a "Nguon co the trich dan" source list for internal
+    grounding only — the frontend already renders sources in its own sidebar, so the
+    final answer to the user must NOT repeat those titles/URLs, and must end with a
+    `suggest_replies` next-step suggestion instead of a generic open-ended question.
+
     Args:
         query: A general research topic without personal or transaction data.
         force_live: True for latest information, rates, tax, regulations, or other

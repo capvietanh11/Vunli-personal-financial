@@ -49,9 +49,14 @@ class Settings(BaseSettings):
 
     # Web-grounded research via OpenAI's web_search_preview tool, intentionally
     # separate from the normal chat model so it can be disabled or pointed at
-    # another OpenAI model that supports web search.
+    # another OpenAI model that supports web search. This tool alone averages ~8.75s
+    # per call in production (every other agent tool is local DB/RAG, <100ms) — it's
+    # the dominant driver of P95 latency, so its cost knobs are tunable without a
+    # code change: fewer/cheaper attempts trades citation depth for speed.
     web_search_enabled: bool = True
     web_research_model: str = "gpt-4o-mini"
+    web_search_context_size: Literal["low", "medium", "high"] = "medium"
+    web_search_max_attempts: int = Field(default=2, ge=1, le=3)
     web_cache_ttl_hours: int = Field(default=24, ge=1, le=720)
     web_cache_relevance_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
 
@@ -104,7 +109,14 @@ class Settings(BaseSettings):
     # rather than relying on app_env alone to gate it.
     otp_debug: bool = False
 
-    # Email delivery (SMTP). Used for email OTP and password recovery.
+    # Email delivery. Used for email OTP, password recovery, and ops alerts.
+    # "resend" talks HTTPS to the Resend API — needed on hosts (e.g. Railway) that block
+    # outbound SMTP ports (25/465/587) for abuse prevention, where raw smtplib silently
+    # fails with "Network is unreachable" no matter how the SMTP fields are configured.
+    email_provider: Literal["smtp", "resend"] = "smtp"
+    resend_api_key: str = ""
+    resend_from_email: str = "onboarding@resend.dev"
+
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -174,7 +186,10 @@ def validate_production_settings(settings: Settings) -> None:
         errors.append("DATABASE_URL must use PostgreSQL in production")
     if not settings.admin_alert_email:
         errors.append("ADMIN_ALERT_EMAIL is required")
-    if not settings.smtp_host or not settings.smtp_from_email:
+    if settings.email_provider == "resend":
+        if not settings.resend_api_key or not settings.resend_from_email:
+            errors.append("RESEND_API_KEY and RESEND_FROM_EMAIL are required when EMAIL_PROVIDER=resend")
+    elif not settings.smtp_host or not settings.smtp_from_email:
         errors.append("SMTP_HOST and SMTP_FROM_EMAIL are required for OTP recovery")
     if settings.agent_version == "local":
         errors.append("AGENT_VERSION must identify the deployed release or git SHA")

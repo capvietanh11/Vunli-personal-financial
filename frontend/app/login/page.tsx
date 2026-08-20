@@ -42,11 +42,7 @@ const features = [
 function Logo() {
   return (
     <div className="flex items-center gap-3">
-      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/20">
-        <svg width="27" height="27" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M12 2 3 7l9 5 9-5-9-5ZM3 12l9 5 9-5M3 17l9 5 9-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </div>
+      <img src="/logo.png" alt="FinMate" className="h-12 w-12 rounded-xl object-cover" />
       <span className="text-2xl font-bold">FinMate</span>
     </div>
   );
