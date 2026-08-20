@@ -83,6 +83,19 @@ export default function Reports() {
 
   const topIncrease = [...catData].sort((a, b) => (b.value - b.prev) - (a.value - a.prev))[0];
 
+  const handleAskAi = () => {
+    // Prefill the chat draft with the exact numbers this insight is about, instead of
+    // sending the user to a blank chat where they have to retype everything the AI
+    // just told them — reuses the same sessionStorage handoff ai-chat/page.tsx already
+    // reads on mount for preserving an unsent draft across navigation.
+    const driver = topIncrease && topIncrease.value - topIncrease.prev !== 0
+      ? `, chủ yếu do ${topIncrease.name} ${topIncrease.value - topIncrease.prev > 0 ? 'tăng' : 'giảm'} ${fmt(Math.abs(topIncrease.value - topIncrease.prev))}`
+      : '';
+    const question = `Vì sao chi tiêu tháng này ${expenseChange >= 0 ? 'tăng' : 'giảm'} ${Math.abs(expenseChange)}% so với tháng trước${driver}? Tôi nên làm gì để tối ưu hơn?`;
+    sessionStorage.setItem('finmate:chatDraft', question);
+    router.push('/user/ai-chat');
+  };
+
   if (loading) {
     return <div className="p-6 text-center text-slate-400 text-sm">Đang tải báo cáo...</div>;
   }
@@ -142,7 +155,7 @@ export default function Reports() {
               ) : null}.
               {' '}Nếu duy trì tốc độ chi tiêu hiện tại, bạn dự kiến tiết kiệm được <strong>{fmt(balance)}</strong> cuối tháng.
             </p>
-            <button onClick={() => router.push('/user/ai-chat')} className="mt-3 text-xs font-semibold text-violet-700 border border-violet-300 bg-white rounded-lg px-3 py-1.5 hover:bg-violet-50 transition-colors flex items-center gap-1.5">
+            <button onClick={() => handleAskAi()} className="mt-3 text-xs font-semibold text-violet-700 border border-violet-300 bg-white rounded-lg px-3 py-1.5 hover:bg-violet-50 transition-colors flex items-center gap-1.5">
               <MessageCircle className="w-3.5 h-3.5" />Hỏi FinMate AI để biết thêm
             </button>
           </div>
