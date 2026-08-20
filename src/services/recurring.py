@@ -150,11 +150,11 @@ async def _fill_missing_categories(db: AsyncSession, user_id: int, candidates: l
     for candidate in candidates:
         if candidate["category_id"] is not None:
             continue
-        suggested_id, confidence = await suggest_category_for_transaction(
+        suggestion = await suggest_category_for_transaction(
             candidate["description"], candidate["type"], list(categories)
         )
-        if suggested_id is not None and confidence >= threshold:
-            candidate["category_id"] = suggested_id
+        if suggestion.category_id is not None and suggestion.confidence >= threshold:
+            candidate["category_id"] = suggestion.category_id
 
 
 async def detect_and_upsert_recurring_transactions(db: AsyncSession, user_id: int) -> list[RecurringTransaction]:

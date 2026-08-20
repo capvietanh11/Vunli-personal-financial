@@ -17,11 +17,12 @@ from src.db.models import (
     TxType,
     User,
 )
+from src.services.categorization import CategorySuggestion
 from tests.conftest import make_test_session_factory
 
 
 async def _no_suggestion(description, tx_type, categories):
-    return None, 0.0
+    return CategorySuggestion(None, 0.0, None)
 
 
 @pytest_asyncio.fixture
@@ -215,6 +216,7 @@ async def test_propose_create_transaction_creates_pending_proposal(seeded_sessio
             "note": "quán gần công ty",
             "classification_confidence": None,
             "classification_status": None,
+            "merchant": None,  # category_name matched directly — the AI fallback classifier never ran
         }
 
         # Nothing actually written yet — no Transaction row should exist.
@@ -261,7 +263,7 @@ async def test_propose_create_transaction_unknown_category_still_proposes(seeded
 @pytest.mark.asyncio
 async def test_propose_create_transaction_auto_classifies_when_no_category_name(monkeypatch, seeded_session_factory):
     async def confident_suggestion(description, tx_type, categories):
-        return 1, 0.85  # id=1 "Ăn uống", seeded by the fixture
+        return CategorySuggestion(1, 0.85, "Bún chả 24")  # id=1 "Ăn uống", seeded by the fixture
 
     monkeypatch.setattr("src.agents.tools.action_tools.suggest_category_for_transaction", confident_suggestion)
 
@@ -277,12 +279,13 @@ async def test_propose_create_transaction_auto_classifies_when_no_category_name(
         assert payload["category_id"] == 1
         assert payload["classification_confidence"] == 0.85
         assert payload["classification_status"] == "classified"
+        assert payload["merchant"] == "Bún chả 24"
 
 
 @pytest.mark.asyncio
 async def test_propose_create_transaction_low_confidence_stays_unclassified(monkeypatch, seeded_session_factory):
     async def unsure_suggestion(description, tx_type, categories):
-        return 1, 0.2  # below the default 0.6 threshold
+        return CategorySuggestion(1, 0.2, None)  # below the default 0.6 threshold
 
     monkeypatch.setattr("src.agents.tools.action_tools.suggest_category_for_transaction", unsure_suggestion)
 

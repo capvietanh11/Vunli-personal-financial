@@ -368,6 +368,7 @@ export interface Transaction {
   reference_code: string | null;
   classification_confidence: number | null;
   classification_status: ClassificationStatus | null;
+  merchant: string | null;
   created_at: string;
 }
 
@@ -885,6 +886,7 @@ export interface CsvImportRow {
   matched_category_id: number | null;
   suggested_category_id: number | null;
   suggestion_confidence: number | null;
+  suggested_merchant: string | null;
   note: string | null;
   valid: boolean;
   error: string | null;
@@ -911,6 +913,7 @@ export interface CsvImportConfirmRow {
   amount: number;
   category_id?: number | null;
   note?: string | null;
+  merchant?: string | null;
 }
 
 export interface CsvImportResult {

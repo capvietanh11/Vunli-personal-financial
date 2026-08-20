@@ -5,6 +5,7 @@ import pytest_asyncio
 
 from scripts.backfill_categories import _backfill_user
 from src.db.models import Category, ClassificationStatus, Role, Transaction, TxType, User
+from src.services.categorization import CategorySuggestion
 from tests.conftest import make_test_session_factory
 
 
@@ -34,7 +35,7 @@ async def seeded_session_factory():
 
 async def _fake_suggest_categories(rows, categories):
     """id=1 -> confident match, id=2 -> unconfident match, id=3 -> no suggestion at all."""
-    return {1: (1, 0.9), 2: (1, 0.3)}
+    return {1: CategorySuggestion(1, 0.9, "Bún chả 24"), 2: CategorySuggestion(1, 0.3, None)}
 
 
 @pytest.mark.asyncio
@@ -67,6 +68,7 @@ async def test_apply_writes_confident_matches_and_flags_the_rest(monkeypatch, se
         assert tx1.category_id == 1
         assert tx1.classification_status == ClassificationStatus.classified
         assert tx1.classification_confidence == 0.9
+        assert tx1.merchant == "Bún chả 24"
 
         tx2 = await session.get(Transaction, 2)  # confidence 0.3 < default threshold 0.6
         assert tx2.category_id is None

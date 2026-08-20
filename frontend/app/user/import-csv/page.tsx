@@ -109,6 +109,7 @@ export default function ImportCSV() {
         amount: r.amount!,
         category_id: categoryChoice[r.row_number] ?? null,
         note: r.note,
+        merchant: r.suggested_merchant,
       }));
       const result = await confirmCsvImport(rows);
       setImportedCount(result.imported);
@@ -291,7 +292,14 @@ export default function ImportCSV() {
                     <tr key={row.row_number} className={`border-b border-slate-100 ${!row.valid ? 'bg-red-50' : 'hover:bg-slate-50'} transition-fast`}>
                       <td className="py-2.5 px-3 text-xs text-slate-400">{row.row_number}</td>
                       <td className={`py-2.5 px-3 text-xs font-mono ${!row.tx_date ? 'text-red-500 font-semibold' : 'text-slate-500'}`}>{row.tx_date ? formatDate(row.tx_date) : '—'}</td>
-                      <td className={`py-2.5 px-3 text-sm font-medium ${!row.description ? 'text-red-500' : 'text-slate-900'}`}>{row.description || <em className="not-italic text-red-400">Trống</em>}</td>
+                      <td className={`py-2.5 px-3 text-sm font-medium ${!row.description ? 'text-red-500' : 'text-slate-900'}`}>
+                        {row.description || <em className="not-italic text-red-400">Trống</em>}
+                        {row.suggested_merchant && (
+                          <span className="block text-[10px] font-normal text-violet-600 flex items-center gap-1 mt-0.5">
+                            <Sparkles className="w-2.5 h-2.5" />{row.suggested_merchant}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3">
                         {row.type ? (
                           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${row.type === 'thu' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}`}>

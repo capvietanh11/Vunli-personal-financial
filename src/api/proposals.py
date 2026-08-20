@@ -146,6 +146,7 @@ async def approve_proposal(
                     if payload.get("classification_status")
                     else None
                 ),
+                merchant=payload.get("merchant"),
             )
         )
     elif payload["type"] == "create_category":

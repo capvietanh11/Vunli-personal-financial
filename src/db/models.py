@@ -299,6 +299,11 @@ class Transaction(Base):
     classification_status: Mapped[ClassificationStatus | None] = mapped_column(
         SqlEnum(ClassificationStatus), default=None
     )
+    # Clean merchant/payee name extracted by the same AI call that suggests a category
+    # (src/services/categorization.py) — e.g. "MBBANK.499384.CIRCLEK HCMC" -> "Circle K".
+    # Same discipline as category suggestions: null rather than a guessed name when the
+    # raw description doesn't clearly identify a merchant, never fabricated.
+    merchant: Mapped[str | None] = mapped_column(String(120), default=None)
     # Sanitized copy of the provider payload for reconciliation — never includes the
     # webhook's own auth header/signature (stripped before storing, see src/api/sepay.py).
     raw_payload: Mapped[str | None] = mapped_column(Text, default=None)

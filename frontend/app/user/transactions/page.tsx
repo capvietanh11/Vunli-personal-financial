@@ -378,6 +378,7 @@ export default function Transactions() {
                           </span>
                         )}
                       </div>
+                      {tx.merchant && <div className="text-xs font-normal text-slate-400 mt-0.5">{tx.merchant}</div>}
                     </td>
                     <td className="py-3.5 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>

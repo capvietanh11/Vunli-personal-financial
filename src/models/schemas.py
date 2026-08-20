@@ -245,6 +245,7 @@ class TransactionCreate(BaseModel):
     amount: int = Field(..., description="VND nguyên; dương = thu, âm = chi")
     payment_method: str | None = None
     note: str | None = None
+    merchant: str | None = Field(default=None, max_length=120)
 
 
 class TransactionUpdate(BaseModel):
@@ -256,6 +257,7 @@ class TransactionUpdate(BaseModel):
     payment_method: str | None = None
     note: str | None = None
     status: TxStatus | None = None
+    merchant: str | None = Field(default=None, max_length=120)
 
 
 class TransactionOut(BaseModel):
@@ -276,6 +278,7 @@ class TransactionOut(BaseModel):
     reference_code: str | None = None
     classification_confidence: float | None = None
     classification_status: ClassificationStatus | None = None
+    merchant: str | None = None
     created_at: datetime
 
 
@@ -833,6 +836,7 @@ class CsvImportRow(BaseModel):
     matched_category_id: int | None
     suggested_category_id: int | None = None
     suggestion_confidence: float | None = None
+    suggested_merchant: str | None = None
     note: str | None
     valid: bool
     error: str | None
@@ -852,6 +856,7 @@ class CsvImportConfirmRow(BaseModel):
     amount: int
     category_id: int | None = None
     note: str | None = None
+    merchant: str | None = Field(default=None, max_length=120)
 
 
 class CsvImportConfirmRequest(BaseModel):

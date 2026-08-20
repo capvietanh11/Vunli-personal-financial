@@ -80,17 +80,17 @@ async def _backfill_user(session: AsyncSession, user_id: int, apply: bool) -> di
                     t.classification_status = ClassificationStatus.needs_review
                 continue
 
-            category_id, confidence = suggestion
-            if confidence >= threshold:
+            if suggestion.confidence >= threshold:
                 classified += 1
                 if apply:
-                    t.category_id = category_id
-                    t.classification_confidence = confidence
+                    t.category_id = suggestion.category_id
+                    t.classification_confidence = suggestion.confidence
                     t.classification_status = ClassificationStatus.classified
+                    t.merchant = suggestion.merchant
             else:
                 needs_review += 1
                 if apply:
-                    t.classification_confidence = confidence
+                    t.classification_confidence = suggestion.confidence
                     t.classification_status = ClassificationStatus.needs_review
 
     return {"scanned": len(transactions), "classified": classified, "needs_review": needs_review}

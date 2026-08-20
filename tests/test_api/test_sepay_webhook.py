@@ -9,6 +9,7 @@ from sqlalchemy import select
 from src.config import get_settings
 from src.db.models import BankAccount, BankProvider, Role, Transaction, TxSource, TxType, User
 from src.services.bank_sync import hash_account_number, mask_account_number
+from src.services.categorization import CategorySuggestion
 
 pytestmark = pytest.mark.asyncio
 
@@ -74,9 +75,9 @@ async def _seed_bank_account(
         await session.commit()
 
 
-def _mock_classification(monkeypatch, category_id: int | None, confidence: float):
+def _mock_classification(monkeypatch, category_id: int | None, confidence: float, merchant: str | None = None):
     async def _fake(*args, **kwargs):
-        return category_id, confidence
+        return CategorySuggestion(category_id, confidence, merchant)
 
     monkeypatch.setattr("src.services.bank_sync.suggest_category_for_transaction", _fake)
 
