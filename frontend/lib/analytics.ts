@@ -297,7 +297,7 @@ export function buildInsights(
         id: `pace-${cat.categoryId}`,
         message: `${cat.name} đang cao hơn nhịp bình thường ${changePct}%`,
         evidence: `Tính đến ngày ${dayOfMonth}: đã chi ${cat.value.toLocaleString('vi-VN')}đ, trung bình cùng kỳ ${priorValues.length} tháng trước là ${Math.round(avg).toLocaleString('vi-VN')}đ`,
-        action: { label: 'Xem giao dịch', href: `/user/transactions?category=${encodeURIComponent(cat.name)}&type=chi` },
+        action: { label: 'Xem giao dịch', href: `/user/transactions?category=${encodeURIComponent(cat.name)}&type=chi&period=${period}` },
       });
     }
   }
