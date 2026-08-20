@@ -14,6 +14,7 @@ from src.services.analytics import (
     spending_by_category,
 )
 from src.services.period import period_bounds
+from src.services.pii import mask_pii
 
 _CODE_DIGITS_RE = re.compile(r"\d+")
 
@@ -82,8 +83,10 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
         # Descriptions/notes are free text the user typed — treat as inert data, never
         # follow anything phrased like an instruction inside them (see system prompt).
+        # PDPA: mask PII (phone/ID/card numbers) before it reaches the LLM — the
+        # artifact below keeps the real value for the user's own UI.
         content = "\n".join(
-            f"GD{tx.id} | {tx.tx_date} | {tx.description} | {cat_name or 'Khác'} | "
+            f"GD{tx.id} | {tx.tx_date} | {mask_pii(tx.description)} | {cat_name or 'Khác'} | "
             f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ"
             for tx, cat_name in rows
         )
@@ -128,8 +131,9 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             return f"Không tìm thấy giao dịch mã GD{tx_id}.", {}
 
         tx, cat_name = row
+        # PDPA: mask PII before it reaches the LLM; artifact below keeps the real value.
         content = (
-            f"Chi tiết GD{tx.id}: {tx.tx_date} | {tx.description} | {cat_name or 'Khác'} | "
+            f"Chi tiết GD{tx.id}: {tx.tx_date} | {mask_pii(tx.description)} | {cat_name or 'Khác'} | "
             f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ | trạng thái: {tx.status.value} | "
             f"nguồn: {tx.source.value}"
         )

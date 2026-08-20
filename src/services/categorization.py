@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from src.db.models import Category, TxType
 from src.models.schemas import CsvImportRow
 from src.services.llm import get_llm, llm_api_key_configured
+from src.services.pii import mask_pii
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ def _build_prompt(rows: list[CsvImportRow], categories: list[Category]) -> str:
     cat_lines = "\n".join(f"- id={c.id}, tên=\"{c.name}\", loại={c.type.value}" for c in categories)
     row_lines = "\n".join(
         f"- row_number={r.row_number}, loại={r.type.value if r.type else ''}, "
-        f'nội dung="{r.description}", ghi chú="{r.note or ""}"'
+        f'nội dung="{mask_pii(r.description)}", ghi chú="{mask_pii(r.note) or ""}"'
         for r in rows
     )
     return (
@@ -130,7 +131,7 @@ async def suggest_category_for_transaction(
         "Bạn đang phân loại một giao dịch tài chính vào danh mục có sẵn.\n"
         "Danh mục có sẵn (chỉ được chọn category_id từ danh sách này):\n"
         f"{cat_lines}\n\n"
-        f'Nội dung giao dịch: "{description}"\n\n'
+        f'Nội dung giao dịch: "{mask_pii(description)}"\n\n'
         "Trả về category_id phù hợp nhất, hoặc null nếu không có danh mục nào phù hợp rõ ràng. "
         "Đừng đoán bừa — nếu không chắc, trả về confidence thấp hoặc category_id null. Trả về thêm "
         "merchant là tên merchant/người bán sạch rút ra được từ nội dung, null nếu không rõ ràng."
