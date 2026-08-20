@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
 @theme {
@@ -25,6 +25,14 @@
 }
 
 .font-rhythm {
+  font-family: 'Be Vietnam Pro', 'DM Sans', sans-serif;
+}
+
+/* Marketing landing page only — distinct from the app-wide Inter/DM Sans pairing */
+.font-landing-body {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+.font-landing-heading {
   font-family: 'Be Vietnam Pro', 'DM Sans', sans-serif;
 }
 
