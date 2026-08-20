@@ -5,6 +5,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'FinMate',
   description: 'Trợ lý tài chính cá nhân thông minh',
+  icons: { icon: '/logo.png', apple: '/logo.png' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
