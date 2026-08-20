@@ -286,8 +286,10 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* TIMELINE — hôm nay đến kỳ lương */}
-      {payday && (
+      {/* TIMELINE — hôm nay đến kỳ lương. Chỉ hiện khi có ít nhất 1 hóa đơn để vẽ giữa hai
+      mốc — nếu không, đây chỉ là 2 chấm lặp lại đúng số liệu đã có trên hero, không thêm
+      thông tin gì. */}
+      {payday && timelineBills.length > 0 && (
         <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] overflow-x-auto">
           <div className="flex items-center gap-1.5 mb-4">
             <span className="text-[13.5px] font-semibold text-slate-900">Từ hôm nay đến ngày nhận lương</span>
