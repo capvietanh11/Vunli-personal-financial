@@ -1028,8 +1028,8 @@ export async function listBankAccounts(): Promise<BankAccount[]> {
   return request('/api/v1/bank-accounts');
 }
 
-export async function listAvailableSepayAccounts(): Promise<SepayAvailableAccount[]> {
-  return request('/api/v1/bank-accounts/sepay/available');
+export async function lookupSepayAccount(accountNumber: string): Promise<SepayAvailableAccount | null> {
+  return request(`/api/v1/bank-accounts/sepay/lookup${toQueryString({ account_number: accountNumber })}`);
 }
 
 export async function linkBankAccount(sepayBankAccountId: string): Promise<BankAccount> {

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Landmark, Wallet as WalletIcon } from 'lucide-react';
 import {
   type BankAccount, type SepayAvailableAccount, type Wallet,
-  getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts,
+  getWallet, linkBankAccount, listBankAccounts, lookupSepayAccount,
   topupWallet, unlinkBankAccount,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
@@ -15,27 +15,41 @@ const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, '')
 const BANK_ACCOUNTS_POLL_MS = 30_000;
 
 function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLinked: (acc: BankAccount) => void }) {
-  const [available, setAvailable] = useState<SepayAvailableAccount[] | null>(null);
+  const [accountNumber, setAccountNumber] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [found, setFound] = useState<SepayAvailableAccount | null>(null);
   const [error, setError] = useState('');
-  const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
 
-  useEffect(() => {
-    listAvailableSepayAccounts()
-      .then(setAvailable)
-      .catch(err => setError(err instanceof Error ? err.message : 'Không tải được danh sách tài khoản từ SePay.'));
-  }, []);
-
-  const handleLink = async (acc: SepayAvailableAccount) => {
-    setLinkingId(acc.sepay_bank_account_id);
+  const handleSearch = async () => {
+    const cleaned = accountNumber.trim();
+    if (!cleaned) return;
+    setSearching(true);
+    setSearched(false);
     setError('');
     try {
-      const linked = await linkBankAccount(acc.sepay_bank_account_id);
+      setFound(await lookupSepayAccount(cleaned));
+      setSearched(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tra cứu được tài khoản này.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleLink = async () => {
+    if (!found) return;
+    setLinking(true);
+    setError('');
+    try {
+      const linked = await linkBankAccount(found.sepay_bank_account_id);
       onLinked(linked);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể liên kết tài khoản này.');
     } finally {
-      setLinkingId(null);
+      setLinking(false);
     }
   };
 
@@ -43,28 +57,38 @@ function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLi
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
         <h3 className="font-semibold text-lg text-slate-900 mb-1">Liên kết tài khoản ngân hàng</h3>
-        <p className="text-xs text-slate-400 mb-4">Chọn tài khoản đã thêm vào SePay (my.sepay.vn) để đồng bộ giao dịch tự động vào FinMate.</p>
+        <p className="text-xs text-slate-400 mb-4">Nhập số tài khoản đã thêm vào SePay (my.sepay.vn) để tra cứu và đồng bộ giao dịch tự động vào FinMate.</p>
         {error && <p className="text-red-500 text-xs mb-3">{error}</p>}
-        {available === null ? (
-          <p className="text-sm text-slate-400 text-center py-4">Đang tải...</p>
-        ) : available.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-4">Không có tài khoản nào khả dụng — thêm tài khoản trong SePay trước, hoặc tài khoản đã được liên kết hết.</p>
-        ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto">
-            {available.map(acc => (
-              <button key={acc.sepay_bank_account_id} onClick={() => handleLink(acc)} disabled={linkingId !== null}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left disabled:opacity-60">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 truncate">{acc.bank_name}</p>
-                  <p className="text-xs text-slate-500">{acc.account_number_masked}</p>
-                </div>
-                <span className="text-xs font-semibold text-emerald-600 whitespace-nowrap">
-                  {linkingId === acc.sepay_bank_account_id ? 'Đang liên kết...' : 'Liên kết'}
-                </span>
-              </button>
-            ))}
+
+        <div className="flex gap-2">
+          <input value={accountNumber} onChange={e => { setAccountNumber(e.target.value); setSearched(false); }}
+            onKeyDown={e => { if (e.key === 'Enter') handleSearch(); }} placeholder="Số tài khoản ngân hàng"
+            className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+          <button onClick={handleSearch} disabled={searching || !accountNumber.trim()}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-fast disabled:opacity-60 flex-shrink-0">
+            {searching ? '...' : 'Tra cứu'}
+          </button>
+        </div>
+
+        {searched && !found && (
+          <p className="text-sm text-slate-400 text-center py-4">
+            Không tìm thấy tài khoản này — kiểm tra lại số tài khoản, đảm bảo đã thêm vào SePay, hoặc tài khoản đã được liên kết rồi.
+          </p>
+        )}
+
+        {found && (
+          <div className="mt-3 flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-900 truncate">{found.bank_name}</p>
+              <p className="text-xs text-slate-500">{found.account_number_masked}</p>
+            </div>
+            <button onClick={handleLink} disabled={linking}
+              className="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg px-3 py-1.5 whitespace-nowrap disabled:opacity-60 flex-shrink-0">
+              {linking ? 'Đang liên kết...' : 'Liên kết'}
+            </button>
           </div>
         )}
+
         <button onClick={onClose} className="w-full mt-4 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
           Đóng
         </button>

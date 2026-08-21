@@ -31,17 +31,22 @@ class TestBankAccountsList:
         assert res.json() == []
 
 
-class TestSepayAvailableAccounts:
-    async def test_lists_unlinked_accounts(self, client, monkeypatch):
+class TestSepayAccountLookup:
+    async def test_finds_account_by_exact_number(self, client, monkeypatch):
         _mock_sepay_accounts(monkeypatch)
-        res = await client.get("/api/v1/bank-accounts/sepay/available")
+        res = await client.get("/api/v1/bank-accounts/sepay/lookup", params={"account_number": "0123456789"})
         assert res.status_code == 200
         data = res.json()
-        assert len(data) == 1
-        assert data[0]["sepay_bank_account_id"] == "42"
-        assert data[0]["account_number_masked"].endswith("6789")
+        assert data["sepay_bank_account_id"] == "42"
+        assert data["account_number_masked"].endswith("6789")
 
-    async def test_excludes_accounts_already_linked_by_anyone(self, client_with_db, monkeypatch):
+    async def test_unknown_number_returns_null_not_a_list(self, client, monkeypatch):
+        _mock_sepay_accounts(monkeypatch)
+        res = await client.get("/api/v1/bank-accounts/sepay/lookup", params={"account_number": "9999999999"})
+        assert res.status_code == 200
+        assert res.json() is None
+
+    async def test_already_linked_by_anyone_returns_null(self, client_with_db, monkeypatch):
         ac, session_factory = client_with_db
         _mock_sepay_accounts(monkeypatch)
         async with session_factory() as session:
@@ -57,9 +62,13 @@ class TestSepayAvailableAccounts:
             )
             await session.commit()
 
-        res = await ac.get("/api/v1/bank-accounts/sepay/available")
+        res = await ac.get("/api/v1/bank-accounts/sepay/lookup", params={"account_number": "0123456789"})
         assert res.status_code == 200
-        assert res.json() == []
+        assert res.json() is None
+
+    async def test_blank_number_returns_400(self, client):
+        res = await client.get("/api/v1/bank-accounts/sepay/lookup", params={"account_number": "  "})
+        assert res.status_code == 400
 
 
 class TestLinkBankAccount:

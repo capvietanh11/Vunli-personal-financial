@@ -23,34 +23,40 @@ async def list_bank_accounts(db: AsyncSession = Depends(get_db), user: User = De
     return rows
 
 
-@router.get("/bank-accounts/sepay/available", response_model=list[SepayAvailableAccountOut])
-async def list_available_sepay_accounts(
-    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+@router.get("/bank-accounts/sepay/lookup", response_model=SepayAvailableAccountOut | None)
+async def lookup_sepay_account(
+    account_number: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    """Bank accounts present in the app's SePay merchant account that no FinMate
-    user (this one or anyone else) has linked yet."""
+    """Find ONE bank account by its exact number among the app's SePay merchant
+    account. Deliberately not a browsable list: since every account here is real
+    (single shared SePay merchant, not per-user OAuth), a user should only ever be
+    able to find the account they already know the number of — not see everyone
+    else's. Returns null (never a list) whether the number doesn't exist in SePay
+    at all or already belongs to someone, so neither case reveals more than the
+    other."""
+    cleaned = account_number.strip()
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập số tài khoản")
+
     try:
         raw_accounts = await list_sepay_bank_accounts()
     except SepayApiError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
-    already_linked = set(
-        (await db.scalars(select(BankAccount.sepay_bank_account_id))).all()
+    match = next((acc for acc in raw_accounts if str(acc.get("account_number") or "").strip() == cleaned), None)
+    if match is None:
+        return None
+
+    sepay_id = str(match.get("id"))
+    already_linked = await db.scalar(select(BankAccount).where(BankAccount.sepay_bank_account_id == sepay_id))
+    if already_linked is not None:
+        return None
+
+    return SepayAvailableAccountOut(
+        sepay_bank_account_id=sepay_id,
+        bank_name=match.get("bank_full_name") or match.get("bank_short_name") or "Ngân hàng",
+        account_number_masked=mask_account_number(cleaned),
     )
-    available = []
-    for acc in raw_accounts:
-        sepay_id = str(acc.get("id"))
-        if sepay_id in already_linked:
-            continue
-        account_number = str(acc.get("account_number") or "")
-        available.append(
-            SepayAvailableAccountOut(
-                sepay_bank_account_id=sepay_id,
-                bank_name=acc.get("bank_full_name") or acc.get("bank_short_name") or "Ngân hàng",
-                account_number_masked=mask_account_number(account_number) if account_number else "",
-            )
-        )
-    return available
 
 
 @router.post("/bank-accounts/link", response_model=BankAccountOut, status_code=201)
