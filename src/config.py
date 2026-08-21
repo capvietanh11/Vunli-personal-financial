@@ -127,7 +127,7 @@ class Settings(BaseSettings):
     # SePay bank-sync integration (src/api/sepay.py webhook, src/api/bank_accounts.py).
     # One SePay merchant account backs the whole app — SEPAY_API_TOKEN calls SePay's
     # own API (GET /v2/bank-accounts) to list bank accounts already linked there, which
-    # the user then picks from to link in FinMate. SEPAY_MODE is informational only
+    # the user then picks from to link in Vunli. SEPAY_MODE is informational only
     # (surfaced in the UI as "Test Mode"); SePay's sandbox/live behavior is controlled
     # on their own dashboard, not by this app.
     sepay_api_base_url: str = "https://userapi.sepay.vn"

@@ -330,7 +330,7 @@ export async function deleteCategory(id: number): Promise<void> {
   return request(`/api/v1/categories/${id}`, { method: 'DELETE' });
 }
 
-// ---- Memory (things FinMate AI has remembered about you) ----
+// ---- Memory (things Vunli AI has remembered about you) ----
 
 export interface UserMemory {
   id: number;
@@ -1022,15 +1022,14 @@ export interface SepayAvailableAccount {
   sepay_bank_account_id: string;
   bank_name: string;
   account_number_masked: string;
-  account_holder_name: string | null;
 }
 
 export async function listBankAccounts(): Promise<BankAccount[]> {
   return request('/api/v1/bank-accounts');
 }
 
-export async function listAvailableSepayAccounts(): Promise<SepayAvailableAccount[]> {
-  return request('/api/v1/bank-accounts/sepay/available');
+export async function lookupSepayAccount(accountNumber: string): Promise<SepayAvailableAccount | null> {
+  return request(`/api/v1/bank-accounts/sepay/lookup${toQueryString({ account_number: accountNumber })}`);
 }
 
 export async function linkBankAccount(sepayBankAccountId: string): Promise<BankAccount> {

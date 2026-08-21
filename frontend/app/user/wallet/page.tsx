@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Landmark, Wallet as WalletIcon } from 'lucide-react';
 import {
   type BankAccount, type SepayAvailableAccount, type Wallet,
-  createBankHubLinkToken, getWallet, linkBankAccount, listAvailableSepayAccounts, listBankAccounts,
-  syncBankHubAccounts, topupWallet, unlinkBankAccount,
+  getWallet, linkBankAccount, listBankAccounts, lookupSepayAccount,
+  topupWallet, unlinkBankAccount,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -14,70 +14,42 @@ const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const BANK_ACCOUNTS_POLL_MS = 30_000;
 
-// SePay Bank Hub — self-service hosted iframe flow (each user links THEIR OWN bank
-// account). No npm package; SePay only ships a vanilla <script> SDK (see
-// developer.sepay.vn/en/bankhub/sdk), so it's loaded on demand instead of imported.
-const BANKHUB_SDK_URL = 'https://bankhub.sepay.vn/assets/sdk/1.0.0/bankhub.min.js';
-
-interface BankHubInstance {
-  initLink: (hostedLinkUrl: string) => void;
-  open: () => void;
-  destroy: () => void;
-}
-interface BankHubConstructor {
-  new (opts: {
-    mode: 'modal';
-    onSuccess: (result: unknown) => void;
-    onExit: (result: unknown) => void;
-    onOpen?: (data: unknown) => void;
-    onExpired: (data: unknown) => void;
-  }): BankHubInstance;
-}
-declare global {
-  interface Window { BankHub?: BankHubConstructor }
-}
-
-function loadBankHubSdk(): Promise<BankHubConstructor> {
-  return new Promise((resolve, reject) => {
-    if (window.BankHub) { resolve(window.BankHub); return; }
-    const existing = document.querySelector<HTMLScriptElement>(`script[src="${BANKHUB_SDK_URL}"]`);
-    const onReady = () => (window.BankHub ? resolve(window.BankHub) : reject(new Error('Bank Hub SDK không khả dụng')));
-    if (existing) {
-      existing.addEventListener('load', onReady);
-      existing.addEventListener('error', () => reject(new Error('Không tải được Bank Hub SDK')));
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = BANKHUB_SDK_URL;
-    script.async = true;
-    script.onload = onReady;
-    script.onerror = () => reject(new Error('Không tải được Bank Hub SDK'));
-    document.body.appendChild(script);
-  });
-}
-
 function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLinked: (acc: BankAccount) => void }) {
-  const [available, setAvailable] = useState<SepayAvailableAccount[] | null>(null);
+  const [accountNumber, setAccountNumber] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [found, setFound] = useState<SepayAvailableAccount | null>(null);
   const [error, setError] = useState('');
-  const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
 
-  useEffect(() => {
-    listAvailableSepayAccounts()
-      .then(setAvailable)
-      .catch(err => setError(err instanceof Error ? err.message : 'Không tải được danh sách tài khoản từ SePay.'));
-  }, []);
-
-  const handleLink = async (acc: SepayAvailableAccount) => {
-    setLinkingId(acc.sepay_bank_account_id);
+  const handleSearch = async () => {
+    const cleaned = accountNumber.trim();
+    if (!cleaned) return;
+    setSearching(true);
+    setSearched(false);
     setError('');
     try {
-      const linked = await linkBankAccount(acc.sepay_bank_account_id);
+      setFound(await lookupSepayAccount(cleaned));
+      setSearched(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tra cứu được tài khoản này.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleLink = async () => {
+    if (!found) return;
+    setLinking(true);
+    setError('');
+    try {
+      const linked = await linkBankAccount(found.sepay_bank_account_id);
       onLinked(linked);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể liên kết tài khoản này.');
     } finally {
-      setLinkingId(null);
+      setLinking(false);
     }
   };
 
@@ -85,28 +57,38 @@ function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLi
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
         <h3 className="font-semibold text-lg text-slate-900 mb-1">Liên kết tài khoản ngân hàng</h3>
-        <p className="text-xs text-slate-400 mb-4">Chọn tài khoản đã thêm vào SePay (my.sepay.vn) để đồng bộ giao dịch tự động vào FinMate.</p>
+        <p className="text-xs text-slate-400 mb-4">Nhập số tài khoản đã thêm vào SePay (my.sepay.vn) để tra cứu và đồng bộ giao dịch tự động vào Vunli.</p>
         {error && <p className="text-red-500 text-xs mb-3">{error}</p>}
-        {available === null ? (
-          <p className="text-sm text-slate-400 text-center py-4">Đang tải...</p>
-        ) : available.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-4">Không có tài khoản nào khả dụng — thêm tài khoản trong SePay trước, hoặc tài khoản đã được liên kết hết.</p>
-        ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto">
-            {available.map(acc => (
-              <button key={acc.sepay_bank_account_id} onClick={() => handleLink(acc)} disabled={linkingId !== null}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left disabled:opacity-60">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 truncate">{acc.bank_name}</p>
-                  <p className="text-xs text-slate-500">{acc.account_number_masked}{acc.account_holder_name ? ` · ${acc.account_holder_name}` : ''}</p>
-                </div>
-                <span className="text-xs font-semibold text-emerald-600 whitespace-nowrap">
-                  {linkingId === acc.sepay_bank_account_id ? 'Đang liên kết...' : 'Liên kết'}
-                </span>
-              </button>
-            ))}
+
+        <div className="flex gap-2">
+          <input value={accountNumber} onChange={e => { setAccountNumber(e.target.value); setSearched(false); }}
+            onKeyDown={e => { if (e.key === 'Enter') handleSearch(); }} placeholder="Số tài khoản ngân hàng"
+            className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+          <button onClick={handleSearch} disabled={searching || !accountNumber.trim()}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-fast disabled:opacity-60 flex-shrink-0">
+            {searching ? '...' : 'Tra cứu'}
+          </button>
+        </div>
+
+        {searched && !found && (
+          <p className="text-sm text-slate-400 text-center py-4">
+            Không tìm thấy tài khoản này — kiểm tra lại số tài khoản, đảm bảo đã thêm vào SePay, hoặc tài khoản đã được liên kết rồi.
+          </p>
+        )}
+
+        {found && (
+          <div className="mt-3 flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-900 truncate">{found.bank_name}</p>
+              <p className="text-xs text-slate-500">{found.account_number_masked}</p>
+            </div>
+            <button onClick={handleLink} disabled={linking}
+              className="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg px-3 py-1.5 whitespace-nowrap disabled:opacity-60 flex-shrink-0">
+              {linking ? 'Đang liên kết...' : 'Liên kết'}
+            </button>
           </div>
         )}
+
         <button onClick={onClose} className="w-full mt-4 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
           Đóng
         </button>
@@ -125,7 +107,6 @@ export default function WalletPage() {
 
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [showLinkBank, setShowLinkBank] = useState(false);
-  const [bankHubBusy, setBankHubBusy] = useState(false);
 
   const [topupAmount, setTopupAmount] = useState('');
   const [topupBusy, setTopupBusy] = useState(false);
@@ -154,45 +135,6 @@ export default function WalletPage() {
     const interval = setInterval(loadBankAccounts, BANK_ACCOUNTS_POLL_MS);
     return () => clearInterval(interval);
   }, []);
-
-  const handleLinkViaBankHub = async () => {
-    setBankHubBusy(true);
-    setError('');
-    try {
-      const BankHub = await loadBankHubSdk();
-      const { hosted_link_url } = await createBankHubLinkToken();
-
-      const instance = new BankHub({
-        mode: 'modal',
-        onSuccess: async () => {
-          try {
-            const accs = await syncBankHubAccounts();
-            setBankAccounts(accs);
-            setNotice('Đã liên kết tài khoản ngân hàng của bạn thành công.');
-          } catch {
-            setError('Liên kết thành công nhưng đồng bộ chưa xong — thử tải lại trang.');
-          } finally {
-            instance.destroy();
-            setBankHubBusy(false);
-          }
-        },
-        onExit: () => {
-          instance.destroy();
-          setBankHubBusy(false);
-        },
-        onExpired: () => {
-          instance.destroy();
-          setBankHubBusy(false);
-          setError('Phiên liên kết đã hết hạn, vui lòng thử lại.');
-        },
-      });
-      instance.initLink(hosted_link_url);
-      instance.open();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể mở luồng liên kết ngân hàng.');
-      setBankHubBusy(false);
-    }
-  };
 
   const handleUnlinkBank = async (acc: BankAccount) => {
     if (!(await confirm(`Hủy liên kết "${acc.bank_name} ${acc.account_number_masked}"? Giao dịch đã đồng bộ trước đó vẫn được giữ lại.`))) return;
@@ -254,19 +196,13 @@ export default function WalletPage() {
             <Landmark className="w-4 h-4 text-blue-600" />
             <h3 className="font-semibold text-slate-900">Ngân hàng liên kết</h3>
           </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setShowLinkBank(true)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-fast">
-              Chọn từ danh sách demo
-            </button>
-            <button onClick={handleLinkViaBankHub} disabled={bankHubBusy}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-              {bankHubBusy ? 'Đang mở...' : '+ Liên kết ngân hàng của bạn'}
-            </button>
-          </div>
+          <button onClick={() => setShowLinkBank(true)}
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast">
+            + Liên kết tài khoản ngân hàng
+          </button>
         </div>
         <p className="text-xs text-slate-400 mb-4">
-          Liên kết ngân hàng của chính bạn (điền thông tin + xác nhận OTP ngay trong FinMate, không cần rời khỏi app) để giao dịch chuyển khoản tự động ghi nhận, không cần nhập tay.
+          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào Vunli, không cần nhập tay. Nhãn "SePay" sẽ hiện trên các giao dịch được đồng bộ.
         </p>
         {bankAccounts.length === 0 ? (
           <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl">

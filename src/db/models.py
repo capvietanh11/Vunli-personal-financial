@@ -232,7 +232,7 @@ class BankAccount(Base):
     One SePay merchant account (SEPAY_API_TOKEN) backs the whole app;
     `sepay_bank_account_id` is the id SePay assigns that bank account (from
     GET /v2/bank-accounts), used to route an incoming webhook to the right
-    FinMate user. `account_number_hash` is an HMAC of the full account number
+    Vunli user. `account_number_hash` is an HMAC of the full account number
     (never stored in the clear) used as a fallback matcher when a webhook's
     `accountNumber` needs to be looked up directly. `current_balance` is the
     balance SePay/the bank reported for THIS account — independent of the

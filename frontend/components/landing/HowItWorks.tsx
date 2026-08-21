@@ -9,7 +9,7 @@ const steps = [
     number: 2,
     title: "AI phân loại & phân tích",
     description:
-      "FinMate tự gắn danh mục, phát hiện chi tiêu định kỳ và tính toán số liệu bằng công thức thật.",
+      "Vunli tự gắn danh mục, phát hiện chi tiêu định kỳ và tính toán số liệu bằng công thức thật.",
     accent: false,
   },
   {

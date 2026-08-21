@@ -71,7 +71,7 @@ function AgentNoAccess() {
       <div className="flex items-start gap-3">
         <Ban className="w-6 h-6 text-red-500 flex-shrink-0" />
         <div>
-          <p className="font-semibold text-slate-900">FinMate AI không thể truy cập dữ liệu</p>
+          <p className="font-semibold text-slate-900">Vunli AI không thể truy cập dữ liệu</p>
           <p className="text-sm text-slate-500 mt-1">AI chỉ có quyền xem dữ liệu của tài khoản đang đăng nhập. Không thể truy cập thông tin của người dùng khác.</p>
           <code className="block mt-2 text-xs bg-slate-100 text-red-600 px-3 py-1.5 rounded-lg font-mono">Error: Access denied – cross-user data access forbidden</code>
         </div>
@@ -87,7 +87,7 @@ function AgentNoInfo() {
       <div className="flex items-start gap-3">
         <HelpCircle className="w-5 h-5 text-amber-500 flex-shrink-0" />
         <div>
-          <p className="font-semibold text-slate-900">FinMate AI cần thêm thông tin</p>
+          <p className="font-semibold text-slate-900">Vunli AI cần thêm thông tin</p>
           <p className="text-sm text-slate-500 mt-1">Không đủ dữ liệu giao dịch để phân tích. Bạn cần thêm ít nhất 5 giao dịch để AI có thể đưa ra nhận xét chính xác.</p>
           <button className="mt-2 text-xs font-semibold text-amber-600 border border-amber-200 bg-transparent rounded-xl px-3 py-1 hover:bg-amber-100 transition-fast">+ Thêm giao dịch ngay</button>
         </div>
@@ -126,7 +126,7 @@ function OcrError() {
     <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100 text-center">
       <ImageOff className="w-8 h-8 mb-3 mx-auto text-slate-400" />
       <p className="font-semibold text-slate-900 mb-1">Không thể nhận dạng hóa đơn</p>
-      <p className="text-sm text-slate-500 mb-3">Hình ảnh không đủ rõ nét hoặc góc chụp không phù hợp. FinMate AI cần ảnh độ phân giải cao và ánh sáng tốt.</p>
+      <p className="text-sm text-slate-500 mb-3">Hình ảnh không đủ rõ nét hoặc góc chụp không phù hợp. Vunli AI cần ảnh độ phân giải cao và ánh sáng tốt.</p>
       <div className="flex gap-2 justify-center">
         <button className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-fast">Chụp lại</button>
         <button className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">Nhập tay</button>

@@ -775,7 +775,7 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
         <div className="px-6 py-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
-            <h3 className="font-semibold text-slate-900">Xác nhận đề xuất của FinMate AI</h3>
+            <h3 className="font-semibold text-slate-900">Xác nhận đề xuất của Vunli AI</h3>
           </div>
         </div>
 
@@ -803,7 +803,7 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
 
           <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
-            <p className="text-xs text-slate-500">Dữ liệu chỉ thay đổi sau khi bạn phê duyệt. FinMate AI không tự động thực hiện thay đổi.</p>
+            <p className="text-xs text-slate-500">Dữ liệu chỉ thay đổi sau khi bạn phê duyệt. Vunli AI không tự động thực hiện thay đổi.</p>
           </div>
         </div>
 
@@ -833,7 +833,7 @@ function renderAiText(text: string) {
 const WELCOME_MESSAGE: Message = {
   id: 0,
   role: 'ai',
-  text: 'Xin chào! Tôi là **FinMate AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n📎 Mẹo: bấm nút ghim cạnh ô nhập để đính kèm ảnh hóa đơn (mình tự đọc bằng OCR) hoặc file sao kê CSV/Excel/TXT ngay tại đây.',
+  text: 'Xin chào! Tôi là **Vunli AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n📎 Mẹo: bấm nút ghim cạnh ô nhập để đính kèm ảnh hóa đơn (mình tự đọc bằng OCR) hoặc file sao kê CSV/Excel/TXT ngay tại đây.',
 };
 
 const CHAT_DRAFT_STORAGE_KEY = 'finmate:chatDraft';
@@ -933,7 +933,7 @@ export default function AiChat() {
   };
 
   const handleClearHistory = async () => {
-    if (!(await confirm('Xóa toàn bộ lịch sử trò chuyện với FinMate AI?'))) return;
+    if (!(await confirm('Xóa toàn bộ lịch sử trò chuyện với Vunli AI?'))) return;
     try {
       await clearChatHistory();
     } catch {
@@ -985,7 +985,7 @@ export default function AiChat() {
       const errMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
-        text: 'Xin lỗi, FinMate AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
+        text: 'Xin lỗi, Vunli AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
       };
       setMessages(m => [...m, errMsg]);
     } finally {
@@ -1042,7 +1042,7 @@ export default function AiChat() {
       <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
         <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-5 h-5 text-emerald-600" /></div>
         <div className="flex-1">
-          <h2 className="font-semibold text-slate-900">FinMate AI</h2>
+          <h2 className="font-semibold text-slate-900">Vunli AI</h2>
           <p className="text-xs text-emerald-600 font-mono uppercase tracking-wide">● Đang hoạt động</p>
         </div>
         <button onClick={handleClearHistory} title="Xóa cuộc trò chuyện"
@@ -1138,7 +1138,7 @@ export default function AiChat() {
             <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
             <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-md px-4 py-3 flex items-center gap-2.5">
               <span className="text-sm text-slate-500">
-                FinMate AI đang chuẩn bị câu trả lời{userFirstName ? ` cho ${userFirstName}` : ''}, bạn chờ tí nhé
+                Vunli AI đang chuẩn bị câu trả lời{userFirstName ? ` cho ${userFirstName}` : ''}, bạn chờ tí nhé
               </span>
               <div className="flex gap-1 items-center h-5">
                 {[0, 1, 2].map(i => (
@@ -1167,7 +1167,7 @@ export default function AiChat() {
           )}
           <input type="text" value={input} onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
-            placeholder="Hỏi FinMate AI về tài chính của bạn..."
+            placeholder="Hỏi Vunli AI về tài chính của bạn..."
             className="flex-1 pl-[22px] pr-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast" />
           <button onClick={() => sendMessage(input)} disabled={!input.trim() || loading}
             className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center transition-fast hover:bg-emerald-700 disabled:opacity-40">

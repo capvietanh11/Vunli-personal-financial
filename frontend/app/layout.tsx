@@ -3,7 +3,7 @@ import { AuthProvider } from '@/lib/auth-context';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'FinMate',
+  title: 'Vunli',
   description: 'Trợ lý tài chính cá nhân thông minh',
   icons: { icon: '/logo.png', apple: '/logo.png' },
 };

@@ -33,9 +33,9 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
       <aside className="w-60 flex flex-col flex-shrink-0" style={{ background: '#1e293b' }}>
         <div className="p-5 border-b" style={{ borderColor: '#334155' }}>
           <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="FinMate" className="w-8 h-8 rounded-lg object-cover flex-shrink-0" />
+            <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg object-cover flex-shrink-0" />
             <div>
-              <span className="font-bold text-base text-white" style={{ fontFamily: 'DM Sans, sans-serif' }}>FinMate</span>
+              <span className="font-bold text-base text-white" style={{ fontFamily: 'DM Sans, sans-serif' }}>Vunli</span>
               <div className="text-xs" style={{ color: '#64748b' }}>Bảng điều khiển Admin</div>
             </div>
           </div>
@@ -69,7 +69,7 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
         <header className="bg-white border-b border-slate-100 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
           <div>
             <h2 className="font-semibold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>Quản trị hệ thống</h2>
-            <p className="text-xs text-slate-400 mt-0.5">FinMate Admin Portal</p>
+            <p className="text-xs text-slate-400 mt-0.5">Vunli Admin Portal</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-semibold">{roleLabel}</div>

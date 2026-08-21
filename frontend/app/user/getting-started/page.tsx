@@ -7,8 +7,8 @@ import { useAuth } from '@/lib/auth-context';
 const steps = [
   {
     icon: Bot,
-    title: 'Trò chuyện với FinMate AI',
-    body: 'Hỏi bất cứ điều gì về tài chính của bạn — "tháng này tôi chi nhiều nhất vào đâu", "nên đặt ngân sách ăn uống bao nhiêu". FinMate luôn tính từ dữ liệu thật, không đoán.',
+    title: 'Trò chuyện với Vunli AI',
+    body: 'Hỏi bất cứ điều gì về tài chính của bạn — "tháng này tôi chi nhiều nhất vào đâu", "nên đặt ngân sách ăn uống bao nhiêu". Vunli luôn tính từ dữ liệu thật, không đoán.',
   },
   {
     icon: Wallet,
@@ -18,7 +18,7 @@ const steps = [
   {
     icon: PiggyBank,
     title: 'Theo dõi ngân sách & mục tiêu',
-    body: 'Đặt hạn mức theo danh mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm — FinMate sẽ tự cảnh báo khi bạn sắp vượt mức hoặc sắp đến giai đoạn thường chi tiêu nhiều.',
+    body: 'Đặt hạn mức theo danh mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm — Vunli sẽ tự cảnh báo khi bạn sắp vượt mức hoặc sắp đến giai đoạn thường chi tiêu nhiều.',
   },
 ];
 
@@ -31,13 +31,13 @@ export default function GettingStarted() {
       <div className="text-center pt-4">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold uppercase tracking-wide mb-3">
           <Sparkles className="w-3.5 h-3.5" />
-          Chào mừng đến với FinMate
+          Chào mừng đến với Vunli
         </div>
         <h1 className="text-2xl font-semibold text-slate-900">
           Xin chào{fullName ? `, ${fullName}` : ''}! Bắt đầu như thế nào?
         </h1>
         <p className="text-sm text-slate-500 mt-2 max-w-lg mx-auto">
-          Chỉ mất 1 phút để hiểu cách FinMate hoạt động — sau đó bạn có thể bắt đầu theo bất kỳ cách nào phù hợp với bạn.
+          Chỉ mất 1 phút để hiểu cách Vunli hoạt động — sau đó bạn có thể bắt đầu theo bất kỳ cách nào phù hợp với bạn.
         </p>
       </div>
 
@@ -76,8 +76,8 @@ export default function GettingStarted() {
               <Receipt className="w-5 h-5 text-emerald-600" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900 group-hover:text-emerald-700">Trò chuyện với FinMate AI</p>
-              <p className="text-xs text-slate-500 mt-0.5">Chưa có file sẵn cũng không sao — cứ nhắn giao dịch đầu tiên hoặc hỏi FinMate bất cứ điều gì.</p>
+              <p className="text-sm font-semibold text-slate-900 group-hover:text-emerald-700">Trò chuyện với Vunli AI</p>
+              <p className="text-xs text-slate-500 mt-0.5">Chưa có file sẵn cũng không sao — cứ nhắn giao dịch đầu tiên hoặc hỏi Vunli bất cứ điều gì.</p>
             </div>
           </button>
         </div>

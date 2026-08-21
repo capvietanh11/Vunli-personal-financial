@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
@@ -19,7 +19,7 @@ const navItems = [
   { href: '/user/reports', label: 'Báo cáo', icon: <ChartIcon /> },
   { href: '/user/goals', label: 'Mục tiêu', icon: <GoalIcon /> },
   { href: '/user/wallet', label: 'Ví điện tử', icon: <WalletNavIcon /> },
-  { href: '/user/ai-chat', label: 'FinMate AI', icon: <AiIcon />, badge: 'AI' },
+  { href: '/user/ai-chat', label: 'Vunli AI', icon: <AiIcon />, badge: 'AI' },
   { href: '/user/usage', label: 'Mức sử dụng', icon: <UsageIcon /> },
   { href: '/user/settings', label: 'Cài đặt', icon: <SettingsIcon /> },
 ] as const;
@@ -52,18 +52,46 @@ const NOTIF_REF_HREF: Record<string, string> = {
   small_purchase_streak: '/user/reports',
 };
 
-function NotificationBell() {
+function useNotificationsWithToasts() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [open, setOpen] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const [toasts, setToasts] = useState<Notification[]>([]);
+  // null until the first poll resolves, so that first batch never toasts — only
+  // notifications that show up on a LATER poll count as "just happened".
+  const seenIds = useRef<Set<number> | null>(null);
 
-  const load = () => { listNotifications().then(setNotifications).catch(() => {}); };
+  const load = () => {
+    listNotifications().then(list => {
+      if (seenIds.current === null) {
+        seenIds.current = new Set(list.map(n => n.id));
+      } else {
+        const fresh = list.filter(n => !n.read_at && !seenIds.current!.has(n.id));
+        if (fresh.length > 0) setToasts(t => [...t, ...fresh]);
+        list.forEach(n => seenIds.current!.add(n.id));
+      }
+      setNotifications(list);
+    }).catch(() => {});
+  };
 
   useEffect(() => {
     load();
     const interval = setInterval(load, POLL_MS);
     return () => clearInterval(interval);
   }, []);
+
+  const dismissToast = (id: number) => setToasts(t => t.filter(n => n.id !== id));
+
+  return { notifications, setNotifications, toasts, dismissToast };
+}
+
+function NotificationBell({
+  notifications,
+  setNotifications,
+}: {
+  notifications: Notification[];
+  setNotifications: Dispatch<SetStateAction<Notification[]>>;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -79,12 +107,12 @@ function NotificationBell() {
   const handleMarkRead = async (n: Notification) => {
     if (n.read_at) return;
     setNotifications(list => list.map(x => x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x));
-    try { await markNotificationRead(n.id); } catch { load(); }
+    try { await markNotificationRead(n.id); } catch { listNotifications().then(setNotifications).catch(() => {}); }
   };
 
   const handleMarkAllRead = async () => {
     setNotifications(list => list.map(x => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
-    try { await markAllNotificationsRead(); } catch { load(); }
+    try { await markAllNotificationsRead(); } catch { listNotifications().then(setNotifications).catch(() => {}); }
   };
 
   return (
@@ -134,10 +162,50 @@ function NotificationBell() {
 
 const SIDEBAR_COLLAPSED_KEY = 'finmate-sidebar-collapsed';
 
+function ToastItem({ notification, onDismiss }: { notification: Notification; onDismiss: () => void }) {
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setShown(true));
+    const timer = setTimeout(onDismiss, 6000);
+    return () => { cancelAnimationFrame(raf); clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Link href={NOTIF_REF_HREF[notification.ref_type] ?? '#'} onClick={onDismiss}
+      className={`flex items-start gap-2.5 bg-white rounded-xl border border-slate-100 shadow-lg px-4 py-3 transition-all duration-300 hover:bg-slate-50 ${shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
+      <span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+        notification.severity === 'danger' ? 'bg-red-500' : notification.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
+      }`} />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-slate-900">{notification.title}</p>
+        <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{notification.body}</p>
+      </div>
+      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDismiss(); }}
+        className="text-slate-300 hover:text-slate-500 flex-shrink-0" aria-label="Đóng thông báo">
+        <XIcon />
+      </button>
+    </Link>
+  );
+}
+
+function ToastStack({ toasts, onDismiss }: { toasts: Notification[]; onDismiss: (id: number) => void }) {
+  if (toasts.length === 0) return null;
+  return (
+    <div className="fixed bottom-4 right-4 z-40 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
+      {toasts.map(n => (
+        <ToastItem key={n.id} notification={n} onDismiss={() => onDismiss(n.id)} />
+      ))}
+    </div>
+  );
+}
+
 export default function UserSidebarLayout({ logout, children }: Props) {
   const pathname = usePathname();
   const { fullName } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  const { notifications, setNotifications, toasts, dismissToast } = useNotificationsWithToasts();
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
@@ -158,9 +226,9 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
           {!collapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
-              <img src="/logo.png" alt="FinMate" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
+              <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
               <div className="min-w-0">
-                <span className="font-bold text-base text-slate-900 truncate block">FinMate</span>
+                <span className="font-bold text-base text-slate-900 truncate block">Vunli</span>
                 <div className="text-xs text-slate-400 truncate">Tài khoản cá nhân</div>
               </div>
             </div>
@@ -223,7 +291,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <NotificationBell />
+            <NotificationBell notifications={notifications} setNotifications={setNotifications} />
             <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold bg-rhythm-900">
                 {fullName ? fullName[0] : '?'}
@@ -241,6 +309,8 @@ export default function UserSidebarLayout({ logout, children }: Props) {
           {children}
         </div>
       </main>
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
@@ -260,3 +330,4 @@ function StartIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fi
 function LayersIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12,2 2,7 12,12 22,7"/><polyline points="2,17 12,22 22,17"/><polyline points="2,12 12,17 22,12"/></svg>; }
 function LogoutIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>; }
 function BellIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>; }
+function XIcon() { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>; }
