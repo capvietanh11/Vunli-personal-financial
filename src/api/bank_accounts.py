@@ -48,7 +48,6 @@ async def list_available_sepay_accounts(
                 sepay_bank_account_id=sepay_id,
                 bank_name=acc.get("bank_full_name") or acc.get("bank_short_name") or "Ngân hàng",
                 account_number_masked=mask_account_number(account_number) if account_number else "",
-                account_holder_name=acc.get("account_holder_name"),
             )
         )
     return available

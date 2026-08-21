@@ -56,7 +56,7 @@ function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLi
                 className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left disabled:opacity-60">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-900 truncate">{acc.bank_name}</p>
-                  <p className="text-xs text-slate-500">{acc.account_number_masked}{acc.account_holder_name ? ` · ${acc.account_holder_name}` : ''}</p>
+                  <p className="text-xs text-slate-500">{acc.account_number_masked}</p>
                 </div>
                 <span className="text-xs font-semibold text-emerald-600 whitespace-nowrap">
                   {linkingId === acc.sepay_bank_account_id ? 'Đang liên kết...' : 'Liên kết'}

@@ -1022,7 +1022,6 @@ export interface SepayAvailableAccount {
   sepay_bank_account_id: string;
   bank_name: string;
   account_number_masked: string;
-  account_holder_name: string | null;
 }
 
 export async function listBankAccounts(): Promise<BankAccount[]> {
