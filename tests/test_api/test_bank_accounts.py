@@ -155,8 +155,8 @@ class TestUnlinkBankAccount:
         user2 = await _seed_second_user(session_factory)
         _act_as(user2)
         try:
-            available = await ac.get("/api/v1/bank-accounts/sepay/available")
-            assert available.json() == []
+            lookup = await ac.get("/api/v1/bank-accounts/sepay/lookup", params={"account_number": "0123456789"})
+            assert lookup.json() is None
 
             claim_attempt = await ac.post("/api/v1/bank-accounts/link", json={"sepay_bank_account_id": "42"})
             assert claim_attempt.status_code == 409
@@ -174,8 +174,8 @@ class TestUnlinkBankAccount:
         bank_account_id = linked.json()["id"]
         await ac.delete(f"/api/v1/bank-accounts/{bank_account_id}")
 
-        available = await ac.get("/api/v1/bank-accounts/sepay/available")
-        assert len(available.json()) == 1  # reappears for the original owner only
+        lookup = await ac.get("/api/v1/bank-accounts/sepay/lookup", params={"account_number": "0123456789"})
+        assert lookup.json() is not None  # reappears for the original owner only
 
         relinked = await ac.post("/api/v1/bank-accounts/link", json={"sepay_bank_account_id": "42"})
         assert relinked.status_code == 200  # reactivated the same row, not a fresh 201
