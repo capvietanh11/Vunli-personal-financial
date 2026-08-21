@@ -19,7 +19,7 @@ const navItems = [
   { href: '/user/reports', label: 'Báo cáo', icon: <ChartIcon /> },
   { href: '/user/goals', label: 'Mục tiêu', icon: <GoalIcon /> },
   { href: '/user/wallet', label: 'Ví điện tử', icon: <WalletNavIcon /> },
-  { href: '/user/ai-chat', label: 'FinMate AI', icon: <AiIcon />, badge: 'AI' },
+  { href: '/user/ai-chat', label: 'Vunli AI', icon: <AiIcon />, badge: 'AI' },
   { href: '/user/usage', label: 'Mức sử dụng', icon: <UsageIcon /> },
   { href: '/user/settings', label: 'Cài đặt', icon: <SettingsIcon /> },
 ] as const;
@@ -224,9 +224,9 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
           {!collapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
-              <img src="/logo.png" alt="FinMate" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
+              <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
               <div className="min-w-0">
-                <span className="font-bold text-base text-slate-900 truncate block">FinMate</span>
+                <span className="font-bold text-base text-slate-900 truncate block">Vunli</span>
                 <div className="text-xs text-slate-400 truncate">Tài khoản cá nhân</div>
               </div>
             </div>

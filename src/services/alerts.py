@@ -166,7 +166,7 @@ async def check_and_send_alerts(db: AsyncSession) -> None:
         await _fire(
             db,
             alert,
-            f"[FinMate] {alert['label']} ở mức {alert['status']}",
+            f"[Vunli] {alert['label']} ở mức {alert['status']}",
             f"{alert['message']}. Giá trị: {alert['value']} {alert['unit']}; "
             f"ngưỡng: {alert['threshold']} {alert['unit']}.",
         )

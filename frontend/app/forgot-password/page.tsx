@@ -57,7 +57,7 @@ export default function ForgotPasswordPage() {
       <div className="w-full max-w-[500px]">
         <button type="button" onClick={() => router.push('/login')} className="mx-auto mb-8 flex items-center gap-3 text-slate-950">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-xl font-bold text-white">F</span>
-          <span className="text-2xl font-bold">FinMate</span>
+          <span className="text-2xl font-bold">Vunli</span>
         </button>
 
         <section className="rounded-3xl border border-slate-100 bg-white p-7 shadow-lg shadow-slate-200/50 sm:p-10">
@@ -65,7 +65,7 @@ export default function ForgotPasswordPage() {
             <div className="text-center">
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-3xl text-emerald-600">✓</div>
               <h1 className="mt-5 text-2xl font-bold text-slate-950">Đổi mật khẩu thành công</h1>
-              <p className="mt-2 text-sm leading-6 text-slate-500">Bạn có thể sử dụng mật khẩu mới để đăng nhập vào FinMate.</p>
+              <p className="mt-2 text-sm leading-6 text-slate-500">Bạn có thể sử dụng mật khẩu mới để đăng nhập vào Vunli.</p>
               <button type="button" onClick={() => router.push('/login')} className="mt-7 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700">Quay lại đăng nhập</button>
             </div>
           ) : (

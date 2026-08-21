@@ -403,10 +403,10 @@ class BankAccountOut(BaseModel):
 
 class SepayAvailableAccountOut(BaseModel):
     """One bank account already added to the app's single SePay merchant account
-    (from GET /v2/bank-accounts) that no FinMate user has linked yet.
+    (from GET /v2/bank-accounts) that no Vunli user has linked yet.
 
     Deliberately excludes the account holder's real name: this list is visible to
-    every FinMate user browsing available accounts to claim (single shared SePay
+    every Vunli user browsing available accounts to claim (single shared SePay
     merchant account, not per-user OAuth), so only bank name + masked number are
     shown — enough for someone to recognize their own account, without exposing
     another person's full legal name to every signed-up user."""

@@ -145,7 +145,7 @@ export default function Settings() {
   };
 
   const handleDeleteMemory = async (memory: UserMemory) => {
-    if (!(await confirm(`Xóa điều FinMate AI đã ghi nhớ: "${memory.content}"?`))) return;
+    if (!(await confirm(`Xóa điều Vunli AI đã ghi nhớ: "${memory.content}"?`))) return;
     try {
       await deleteMemory(memory.id);
       setMyMemories(mems => mems.filter(m => m.id !== memory.id));
@@ -273,7 +273,7 @@ export default function Settings() {
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
         <h3 className="font-semibold text-slate-900 mb-1">Nhịp lương</h3>
         <p className="text-xs text-slate-400 mb-4">
-          Cho FinMate biết ngày nhận lương để trang Tổng quan tính "còn bao nhiêu ngày tới kỳ lương" và "chi được bao nhiêu/ngày" chính xác ngay — không cần chờ phát hiện tự động. Bạn cũng có thể nói thẳng trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng".
+          Cho Vunli biết ngày nhận lương để trang Tổng quan tính "còn bao nhiêu ngày tới kỳ lương" và "chi được bao nhiêu/ngày" chính xác ngay — không cần chờ phát hiện tự động. Bạn cũng có thể nói thẳng trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng".
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -313,7 +313,7 @@ export default function Settings() {
               <div>
                 <p className="font-semibold text-slate-900">Tài khoản được bảo vệ bởi Google</p>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
-                  Bạn đăng nhập FinMate bằng Google. FinMate không lưu mật khẩu Google, vì vậy mật khẩu không thể thay đổi tại đây.
+                  Bạn đăng nhập Vunli bằng Google. Vunli không lưu mật khẩu Google, vì vậy mật khẩu không thể thay đổi tại đây.
                 </p>
                 <a
                   href="https://myaccount.google.com/security"
@@ -359,7 +359,7 @@ export default function Settings() {
         {[
           { key: 'budgetAlerts' as const, label: 'Cảnh báo vượt ngân sách', desc: 'Thông báo khi chi tiêu vượt quá ngân sách' },
           { key: 'weeklyReports' as const, label: 'Báo cáo tuần', desc: 'Nhận báo cáo tổng hợp hàng tuần' },
-          { key: 'aiSuggestions' as const, label: 'Đề xuất từ FinMate AI', desc: 'Nhận gợi ý tiết kiệm từ AI' },
+          { key: 'aiSuggestions' as const, label: 'Đề xuất từ Vunli AI', desc: 'Nhận gợi ý tiết kiệm từ AI' },
         ].map(n => (
           <div key={n.key} className="flex items-center justify-between py-3 border-b border-slate-100 last:border-0">
             <div>
@@ -383,7 +383,7 @@ export default function Settings() {
           </button>
         </div>
         <p className="text-xs text-slate-400 mb-4">
-          Danh mục riêng của bạn, dùng thêm bên cạnh danh mục chung của hệ thống — chỉ bạn thấy được. FinMate AI cũng có thể tự đề xuất tạo danh mục mới khi cần, chờ bạn phê duyệt trong khung chat.
+          Danh mục riêng của bạn, dùng thêm bên cạnh danh mục chung của hệ thống — chỉ bạn thấy được. Vunli AI cũng có thể tự đề xuất tạo danh mục mới khi cần, chờ bạn phê duyệt trong khung chat.
         </p>
         {myCategories.length === 0 ? (
           <p className="text-sm text-slate-400 text-center py-4">Bạn chưa có danh mục cá nhân nào.</p>
@@ -413,10 +413,10 @@ export default function Settings() {
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
         <h3 className="font-semibold text-slate-900 mb-1">Bộ nhớ AI</h3>
         <p className="text-xs text-slate-400 mb-4">
-          Những điều FinMate AI đã ghi nhớ về bạn qua các lần trò chuyện (sở thích, hoàn cảnh, mục tiêu dài hạn) — không bao giờ là số liệu tài chính, số đó luôn tính lại từ dữ liệu thật. Bạn có thể xóa bất kỳ mục nào.
+          Những điều Vunli AI đã ghi nhớ về bạn qua các lần trò chuyện (sở thích, hoàn cảnh, mục tiêu dài hạn) — không bao giờ là số liệu tài chính, số đó luôn tính lại từ dữ liệu thật. Bạn có thể xóa bất kỳ mục nào.
         </p>
         {myMemories.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-4">FinMate AI chưa ghi nhớ điều gì về bạn.</p>
+          <p className="text-sm text-slate-400 text-center py-4">Vunli AI chưa ghi nhớ điều gì về bạn.</p>
         ) : (
           <div className="space-y-2">
             {myMemories.map(mem => (

@@ -267,7 +267,7 @@ export default function Dashboard() {
               <p className="text-rhythm-200 text-[13px] font-medium flex items-center gap-1.5"><CalendarIcon /> Nhịp tài chính hôm nay</p>
               <p className="mt-2 text-2xl sm:text-[28px] font-bold tracking-tight text-balance">Chưa đủ dữ liệu thu nhập để dự đoán kỳ lương</p>
               <p className="mt-2 text-white/70 text-[14px] leading-relaxed max-w-xl">
-                Cho FinMate biết ngày nhận lương ở Cài đặt (hoặc nhắn trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng") để bắt đầu ngay — hoặc ghi nhận thêm ít nhất 2 khoản thu để FinMate tự ước tính.
+                Cho Vunli biết ngày nhận lương ở Cài đặt (hoặc nhắn trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng") để bắt đầu ngay — hoặc ghi nhận thêm ít nhất 2 khoản thu để Vunli tự ước tính.
               </p>
             </>
           )}
@@ -280,7 +280,7 @@ export default function Dashboard() {
             )}
             <button onClick={() => router.push('/user/ai-chat')}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-white/80 text-[12.5px] hover:bg-white/[0.16] hover:text-white transition-colors">
-              <ChatIcon /> Hỏi FinMate AI vì sao
+              <ChatIcon /> Hỏi Vunli AI vì sao
             </button>
           </div>
         </div>

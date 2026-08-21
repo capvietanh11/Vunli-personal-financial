@@ -92,7 +92,7 @@ export default function RegisterPage() {
       <div className="relative z-10 mx-auto w-full max-w-[560px]">
         <div className="mb-8 flex items-center justify-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500 text-xl font-bold text-white shadow-sm">F</div>
-          <span className="text-2xl font-bold text-slate-950">FinMate</span>
+          <span className="text-2xl font-bold text-slate-950">Vunli</span>
         </div>
 
         <section className="rounded-3xl border border-slate-100 bg-white p-7 shadow-lg shadow-slate-200/50 sm:p-10">

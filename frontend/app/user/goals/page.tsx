@@ -167,12 +167,12 @@ export default function Goals() {
         <div className="flex items-start gap-3">
           <Bot className="w-5 h-5 text-emerald-600 flex-shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-slate-900 mb-1">FinMate AI gợi ý</p>
+            <p className="text-sm font-semibold text-slate-900 mb-1">Vunli AI gợi ý</p>
             <p className="text-sm text-slate-500 leading-relaxed">
-              Hỏi FinMate AI để nhận đề xuất tiết kiệm cụ thể dựa trên chi tiêu thực tế của bạn.
+              Hỏi Vunli AI để nhận đề xuất tiết kiệm cụ thể dựa trên chi tiêu thực tế của bạn.
             </p>
             <button onClick={() => router.push('/user/ai-chat')} className="mt-2 text-xs font-semibold uppercase tracking-wide text-emerald-700 border border-emerald-200 bg-emerald-50 rounded-xl px-3 py-1 hover:bg-emerald-100 transition-fast">
-              Hỏi FinMate AI thêm
+              Hỏi Vunli AI thêm
             </button>
           </div>
         </div>

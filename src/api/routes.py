@@ -301,7 +301,7 @@ async def chat(
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
     if not await is_chat_enabled(db):
         raise HTTPException(
-            status_code=503, detail="FinMate AI đang tạm dừng phục vụ để bảo trì. Vui lòng thử lại sau."
+            status_code=503, detail="Vunli AI đang tạm dừng phục vụ để bảo trì. Vui lòng thử lại sau."
         )
 
     uid = user.id

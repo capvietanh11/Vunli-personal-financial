@@ -61,7 +61,7 @@ export default function Usage() {
     <div className="p-6 space-y-5">
       <div>
         <h2 className="text-xl font-semibold text-slate-900">Mức sử dụng AI</h2>
-        <p className="text-sm text-slate-500 mt-0.5">Theo dõi số lượt gọi và token FinMate AI đã dùng cho tài khoản của bạn — model đang dùng: <span className="font-mono text-slate-700">{usage.model_name}</span></p>
+        <p className="text-sm text-slate-500 mt-0.5">Theo dõi số lượt gọi và token Vunli AI đã dùng cho tài khoản của bạn — model đang dùng: <span className="font-mono text-slate-700">{usage.model_name}</span></p>
       </div>
 
       {/* Stat cards */}
@@ -110,7 +110,7 @@ export default function Usage() {
           </div>
           <div>
             <p className="text-sm font-semibold text-slate-900">Gói cước &amp; thanh toán</p>
-            <p className="text-sm text-slate-500 mt-1">FinMate hiện chưa thu phí — bạn đang dùng bản miễn phí không giới hạn. Gói cước và thanh toán sẽ được bổ sung sau.</p>
+            <p className="text-sm text-slate-500 mt-1">Vunli hiện chưa thu phí — bạn đang dùng bản miễn phí không giới hạn. Gói cước và thanh toán sẽ được bổ sung sau.</p>
           </div>
         </div>
       </div>

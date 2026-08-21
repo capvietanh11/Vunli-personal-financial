@@ -23,7 +23,7 @@ const features = [
     icon: <path d="M4 19V9m5 10v-6m5 6V7m5 12V4M3 14l5-5 4 3 7-7" />,
   },
   {
-    title: "FinMate AI",
+    title: "Vunli AI",
     description: "Trợ lý tài chính 24/7",
     icon: <><rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4m-2 0h4M3 11h2m14 0h2" /></>,
   },
@@ -42,8 +42,8 @@ const features = [
 function Logo() {
   return (
     <div className="flex items-center gap-3">
-      <img src="/logo.png" alt="FinMate" className="h-12 w-12 rounded-xl object-cover" />
-      <span className="text-2xl font-bold">FinMate</span>
+      <img src="/logo.png" alt="Vunli" className="h-12 w-12 rounded-xl object-cover" />
+      <span className="text-2xl font-bold">Vunli</span>
     </div>
   );
 }
@@ -110,7 +110,7 @@ export default function LoginPage() {
               Hiểu dòng tiền.<br />Làm chủ tài chính.
             </h1>
             <p className="mb-8 text-lg leading-8 text-white/90">
-              FinMate tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
+              Vunli tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
             </p>
 
             <div className="grid grid-cols-2 gap-4">
@@ -126,7 +126,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <p className="text-sm text-white/80">© 2026 FinMate. Bảo lưu mọi quyền.</p>
+          <p className="text-sm text-white/80">© 2026 Vunli. Bảo lưu mọi quyền.</p>
         </div>
       </section>
 

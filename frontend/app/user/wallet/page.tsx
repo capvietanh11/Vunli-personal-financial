@@ -57,7 +57,7 @@ function LinkBankAccountModal({ onClose, onLinked }: { onClose: () => void; onLi
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
         <h3 className="font-semibold text-lg text-slate-900 mb-1">Liên kết tài khoản ngân hàng</h3>
-        <p className="text-xs text-slate-400 mb-4">Nhập số tài khoản đã thêm vào SePay (my.sepay.vn) để tra cứu và đồng bộ giao dịch tự động vào FinMate.</p>
+        <p className="text-xs text-slate-400 mb-4">Nhập số tài khoản đã thêm vào SePay (my.sepay.vn) để tra cứu và đồng bộ giao dịch tự động vào Vunli.</p>
         {error && <p className="text-red-500 text-xs mb-3">{error}</p>}
 
         <div className="flex gap-2">
@@ -202,7 +202,7 @@ export default function WalletPage() {
           </button>
         </div>
         <p className="text-xs text-slate-400 mb-4">
-          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào FinMate, không cần nhập tay. Nhãn "SePay" sẽ hiện trên các giao dịch được đồng bộ.
+          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào Vunli, không cần nhập tay. Nhãn "SePay" sẽ hiện trên các giao dịch được đồng bộ.
         </p>
         {bankAccounts.length === 0 ? (
           <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl">
