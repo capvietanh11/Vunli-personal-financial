@@ -51,6 +51,7 @@ function ArrowRightIcon() { return <svg {...ic} strokeWidth={2.2}><path d="M5 12
 function TrendUpIcon() { return <svg {...ic}><path d="M12 19V5M5 12l7-7 7 7" /></svg>; }
 function PieIcon() { return <svg {...ic}><path d="M21 12A9 9 0 1 1 12 3" /><path d="M21 12 12 12 12 3a9 9 0 0 1 9 9Z" /></svg>; }
 function ShieldIcon() { return <svg {...ic}><path d="M12 3 5 6v5c0 4.5 3 8 7 9 4-1 7-4.5 7-9V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>; }
+function InfoIcon() { return <svg {...ic}><circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><circle cx="12" cy="8.2" r="0.6" fill="currentColor" /></svg>; }
 
 function RecurringCard({
   items, monthlyTotal, onConfirm, onDismiss,
@@ -124,6 +125,7 @@ export default function Dashboard() {
   const [paydayDayOfMonth, setPaydayDayOfMonth] = useState<number | null>(null);
   const [period, setPeriod] = useState(currentPeriod);
   const [showPeriodMenu, setShowPeriodMenu] = useState(false);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -282,7 +284,43 @@ export default function Dashboard() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-white/80 text-[12.5px] hover:bg-white/[0.16] hover:text-white transition-colors">
               <ChatIcon /> Hỏi Vunli AI vì sao
             </button>
+            {safeToSpend && (
+              <button onClick={() => setShowBreakdown(v => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-transparent border border-white/25 text-white/80 text-[12.5px] hover:bg-white/10 hover:text-white transition-colors">
+                <InfoIcon /> {showBreakdown ? 'Ẩn cách tính' : 'Xem cách tính'}
+              </button>
+            )}
           </div>
+
+          {safeToSpend && showBreakdown && (
+            <div className="mt-4 max-w-[420px] rounded-2xl bg-white/[0.08] border border-white/15 p-5">
+              <p className="text-[11.5px] font-semibold text-rhythm-200 uppercase tracking-wide mb-3">Cách Vunli tính ra con số này</p>
+              <div className="flex items-center justify-between py-1.5 text-[13.5px]">
+                <span className="text-white/70">Thu nhập {monthLabel(period).toLowerCase()}</span>
+                <span className="font-semibold">{fmt(cashFlow.income)}</span>
+              </div>
+              <div className="flex items-center justify-between py-1.5 text-[13.5px] border-t border-white/10">
+                <span className="text-white/70">− Hóa đơn cố định</span>
+                <span className="font-semibold">{fmt(cashFlow.essential)}</span>
+              </div>
+              <div className="flex items-center justify-between py-1.5 text-[13.5px] border-t border-white/10">
+                <span className="text-white/70">− Mục tiêu tiết kiệm</span>
+                <span className="font-semibold">{fmt(cashFlow.goalTarget)}</span>
+              </div>
+              <div className="flex items-center justify-between py-1.5 text-[13.5px] border-t border-white/10">
+                <span className="text-white/70">− Đã chi tiêu linh hoạt</span>
+                <span className="font-semibold">{fmt(cashFlow.flexible)}</span>
+              </div>
+              <div className="flex items-center justify-between py-2 text-[13.5px] border-t border-white/25 mt-1">
+                <span className="text-rhythm-200 font-semibold">= Còn tự do</span>
+                <span className="font-bold text-rhythm-200">{fmt(cashFlow.free)}</span>
+              </div>
+              <div className="flex items-center justify-between py-1.5 text-[13.5px]">
+                <span className="text-white/70">÷ {safeToSpend.daysUntilPayday} ngày còn lại tới lương</span>
+                <span className="font-bold">≈ {fmt(safeToSpend.perDay)}/ngày</span>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -313,6 +351,27 @@ export default function Dashboard() {
               <span className="mt-2.5 text-[12px] font-semibold text-rhythm-900">Ngày nhận lương</span>
               <span className="text-[11px] text-slate-400">{formatShortDate(payday.date)}</span>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* INSIGHTS — "Điều cần chú ý", đưa lên đầu vì đây là thông tin hành động được
+      nhiều nhất trên trang: cảnh báo vượt ngân sách nên thấy ngay, không phải cuộn hết
+      các biểu đồ khác mới thấy. */}
+      {insights.length > 0 && (
+        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
+          <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 mb-3.5"><SparkleIcon /> Điều cần chú ý</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {insights.map((insight: Insight) => (
+              <div key={insight.id} className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5">
+                <p className="text-[12.5px] font-semibold text-slate-900">{insight.message}</p>
+                <p className="text-[11.5px] text-slate-500 mt-1 leading-relaxed">{insight.evidence}</p>
+                <button onClick={() => router.push(insight.action.href)}
+                  className="mt-2.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-rhythm-900 hover:underline">
+                  {insight.action.label} <ArrowRightIcon />
+                </button>
+              </div>
+            ))}
           </div>
         </section>
       )}
@@ -394,10 +453,11 @@ export default function Dashboard() {
       {/* SAVINGS RATE + BUDGET HEALTH — compact score cards, minimal copy */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-[18px]">
         <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col items-center text-center min-w-0">
-          <div className="flex items-center gap-2.5 mb-4 w-full">
+          <div className="flex items-center gap-2.5 mb-1 w-full">
             <div className="w-[30px] h-[30px] rounded-[9px] bg-rhythm-50 text-rhythm-900 flex items-center justify-center flex-shrink-0"><TargetIcon /></div>
             <span className="text-[13.5px] font-semibold text-slate-900">Tỷ lệ tiết kiệm</span>
           </div>
+          <p className="text-[11px] text-slate-400 mb-3 w-full text-left ml-[38px]">So với thu nhập tháng này</p>
           <div className="relative w-[128px] h-[128px] my-1 mb-3.5">
             <svg viewBox="0 0 148 148" className="w-full h-full -rotate-90">
               <defs>
@@ -430,6 +490,7 @@ export default function Dashboard() {
             <span className="text-[13.5px] font-semibold text-slate-900">Điểm sức khỏe ngân sách</span>
             <button onClick={() => router.push('/user/budget')} className="ml-auto text-[11.5px] font-semibold text-rhythm-900 hover:underline flex-shrink-0">Xem ngân sách</button>
           </div>
+          <p className="text-[11px] text-slate-400 ml-[38px]">Mức độ bám sát các hạn mức đã đặt</p>
           <div className="flex items-baseline gap-2 mt-3">
             <span className="text-[30px] font-extrabold tracking-tight text-slate-900">{healthScore ?? '—'}</span>
             {healthTier && (
@@ -529,25 +590,6 @@ export default function Dashboard() {
           )}
         </section>
       </div>
-
-      {/* INSIGHTS — "Điều cần chú ý" */}
-      {insights.length > 0 && (
-        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
-          <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 mb-3.5"><SparkleIcon /> Điều cần chú ý</span>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {insights.map((insight: Insight) => (
-              <div key={insight.id} className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5">
-                <p className="text-[12.5px] font-semibold text-slate-900">{insight.message}</p>
-                <p className="text-[11.5px] text-slate-500 mt-1 leading-relaxed">{insight.evidence}</p>
-                <button onClick={() => router.push(insight.action.href)}
-                  className="mt-2.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-rhythm-900 hover:underline">
-                  {insight.action.label} <ArrowRightIcon />
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {recurring.length > 0 && (
         <RecurringCard items={recurring} monthlyTotal={cashFlow.essential} onConfirm={handleConfirmRecurring} onDismiss={handleDismissRecurring} />
