@@ -46,7 +46,17 @@ function ArrowUpIcon() { return <svg {...ic} strokeWidth={2.4}><path d="M12 19V5
 function ChatIcon() { return <svg {...ic}><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>; }
 function RepeatIcon() { return <svg {...ic}><path d="M17 2l4 4-4 4" /><path d="M3 11V9a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a4 4 0 01-4 4H3" /></svg>; }
 function CalendarIcon() { return <svg {...ic}><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>; }
-function SparkleIcon() { return <svg {...ic}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M17.5 15.5 20 18M6 18l2.5-2.5M17.5 8.5 20 6" /></svg>; }
+function SparkleIcon() {
+  return (
+    <svg {...ic}>
+      <path d="M9.94 15.5a2 2 0 0 0-1.44-1.44L2.36 12.48a.5.5 0 0 1 0-.96l6.14-1.58a2 2 0 0 0 1.44-1.44l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z" />
+      <path d="M20 3v3" />
+      <path d="M21.5 4.5h-3" />
+      <path d="M4.5 17v2" />
+      <path d="M5.5 18h-2" />
+    </svg>
+  );
+}
 function ArrowRightIcon() { return <svg {...ic} strokeWidth={2.2}><path d="M5 12h14M13 6l6 6-6 6" /></svg>; }
 function TrendUpIcon() { return <svg {...ic}><path d="M12 19V5M5 12l7-7 7 7" /></svg>; }
 function PieIcon() { return <svg {...ic}><path d="M21 12A9 9 0 1 1 12 3" /><path d="M21 12 12 12 12 3a9 9 0 0 1 9 9Z" /></svg>; }
