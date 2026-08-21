@@ -14,6 +14,44 @@ const currentCalendarPeriod = () => {
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 
+function csvEscape(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+function buildReportCsv(params: {
+  period: string;
+  totalIncome: number;
+  totalExpense: number;
+  balance: number;
+  savingsRate: number;
+  catData: { name: string; value: number }[];
+  topTx: Transaction[];
+  categoriesById: Record<number, Category>;
+}): string {
+  const { period, totalIncome, totalExpense, balance, savingsRate, catData, topTx, categoriesById } = params;
+  const lines: string[] = [
+    `Báo cáo tài chính,${period}`,
+    '',
+    'Tổng quan',
+    `Thu nhập,${totalIncome}`,
+    `Chi tiêu,${totalExpense}`,
+    `Tiết kiệm,${balance}`,
+    `Tỉ lệ tiết kiệm (%),${savingsRate}`,
+    '',
+    'Chi tiêu theo danh mục',
+    'Danh mục,Số tiền',
+    ...catData.map(c => `${csvEscape(c.name)},${c.value}`),
+    '',
+    'Giao dịch chi lớn nhất',
+    'Ngày,Mô tả,Danh mục,Số tiền',
+    ...topTx.map(tx => {
+      const catName = tx.category_id ? categoriesById[tx.category_id]?.name ?? '' : '';
+      return `${tx.tx_date},${csvEscape(tx.description)},${csvEscape(catName)},${tx.amount}`;
+    }),
+  ];
+  return lines.join('\n');
+}
+
 export default function Reports() {
   const router = useRouter();
   const [selectedPeriod, setSelectedPeriod] = useState(currentCalendarPeriod);
@@ -83,6 +121,20 @@ export default function Reports() {
 
   const topIncrease = [...catData].sort((a, b) => (b.value - b.prev) - (a.value - a.prev))[0];
 
+  const handleExportReport = () => {
+    const csv = buildReportCsv({
+      period: selectedPeriod, totalIncome, totalExpense, balance, savingsRate, catData, topTx, categoriesById,
+    });
+    const BOM = '﻿'; // so Excel opens the Vietnamese text as UTF-8, not mojibake
+    const blob = new Blob([BOM + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bao_cao_${selectedPeriod}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleAskAi = () => {
     // Prefill the chat draft with the exact numbers this insight is about, instead of
     // sending the user to a blank chat where they have to retype everything the AI
@@ -110,7 +162,8 @@ export default function Reports() {
         <div className="flex gap-2.5 items-center flex-wrap">
           <input type="month" value={selectedPeriod} onChange={e => setSelectedPeriod(e.target.value)}
             className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-          <button className="flex items-center gap-2 px-4 py-2 rounded-xl text-slate-700 text-sm font-semibold bg-white border border-slate-200 hover:border-slate-300 transition-all">
+          <button onClick={handleExportReport}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-slate-700 text-sm font-semibold bg-white border border-slate-200 hover:border-slate-300 transition-all">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Xuất báo cáo
           </button>
