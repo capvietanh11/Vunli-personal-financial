@@ -36,4 +36,9 @@ ENV PORT=8000
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
     CMD python -c "import os, urllib.request; port = os.environ.get('PORT', '8000'); urllib.request.urlopen('http://localhost:' + port + '/health')" || exit 1
 
-CMD ["sh", "-c", "uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Runs migrations before serving — alembic upgrade head is a no-op when already
+# current, so this is safe on every start, not just the first. Also the only
+# practical place to run migrations on managed-Postgres PaaS hosts (Railway etc.),
+# whose DB is reachable only from inside their private network, not from a
+# developer's machine.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
