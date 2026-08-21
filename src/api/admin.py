@@ -48,12 +48,14 @@ from src.models.schemas import (
     ChatEnabledUpdate,
     DemoDataResult,
     DemoDataStatus,
+    FeatureUsageOut,
     FeedbackTrendDay,
     OpsAlertOut,
     OpsStatusOut,
     ProposalTypeCount,
     RagToolBreakdown,
     RagZeroResultQuery,
+    RevenueMockOut,
     ReviewCategoryOut,
     ReviewDecisionRequest,
     ReviewQueueItemOut,
@@ -61,12 +63,14 @@ from src.models.schemas import (
     ToolFailureSample,
     ToolHealthTrendDay,
     ToolStatOut,
+    UserMetricsOut,
 )
 from src.services.alerts import evaluate_ops_alerts
 from src.services.auth import effective_admin_role, require_admin, require_admin_roles
 from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_data
 from src.services.health import check_database, check_llm_status
 from src.services.llm import resolved_llm_model_name
+from src.services.monitoring import get_feature_usage, get_mock_revenue, get_user_metrics
 from src.services.system_settings import CHAT_ENABLED_KEY, get_setting, set_setting
 
 MAX_ERROR_MESSAGE_LEN = 300  # tool error_message is an internal exception string, but truncated as a safety net anyway
@@ -314,6 +318,32 @@ async def get_tool_stats(db: AsyncSession = Depends(get_db)):
         )
         for name, call_count, success_count, avg_duration_ms in rows
     ]
+
+
+# ---- System & User Monitoring ----
+
+
+@router.get("/user-metrics", response_model=UserMetricsOut)
+async def get_user_metrics_endpoint(days: int = 30, db: AsyncSession = Depends(get_db)):
+    """New/active users per day, plus 7d/30d active counts and never-active (registered
+    but zero transactions/chat ever) — all real, computed straight from users/transactions/
+    chat_messages. No login-timestamp column exists, so "active" = did something that day."""
+    return await get_user_metrics(db, days=max(1, min(days, 90)))
+
+
+@router.get("/feature-usage", response_model=FeatureUsageOut)
+async def get_feature_usage_endpoint(db: AsyncSession = Depends(get_db)):
+    """Which features get used, ranked by real row counts across the tables each
+    feature writes to (transaction source, chat messages, budgets, goals, ...)."""
+    return await get_feature_usage(db)
+
+
+@router.get("/revenue", response_model=RevenueMockOut)
+async def get_revenue_endpoint(db: AsyncSession = Depends(get_db)):
+    """Mock revenue/subscription view — the app has no real billing system yet, so this
+    is deterministic demo data derived from the real user count, clearly flagged
+    is_mock=true. Replace with real billing data once subscriptions exist."""
+    return await get_mock_revenue(db)
 
 
 # ---- AI Oversight ----

@@ -687,6 +687,53 @@ class ProposalTypeCount(BaseModel):
     count: int
 
 
+class UserMetricsPoint(BaseModel):
+    day: str
+    new_users: int
+    active_users: int = Field(description="Số user riêng biệt có ít nhất 1 giao dịch hoặc tin nhắn chat trong ngày")
+
+
+class UserMetricsOut(BaseModel):
+    daily: list[UserMetricsPoint]
+    total_users: int
+    active_7d: int
+    active_30d: int
+    inactive_users: int = Field(description="Đã đăng ký nhưng chưa từng có giao dịch hay tin nhắn chat nào")
+
+
+class FeatureUsageItem(BaseModel):
+    feature: str
+    count: int
+
+
+class FeatureUsageOut(BaseModel):
+    items: list[FeatureUsageItem]
+
+
+class RevenuePlanBreakdown(BaseModel):
+    plan: str
+    subscribers: int
+    price: int
+    revenue: int
+
+
+class RevenuePeriodPoint(BaseModel):
+    period: str
+    subscriptions: int
+    revenue: int
+
+
+class RevenueMockOut(BaseModel):
+    is_mock: bool = Field(
+        default=True,
+        description="Luôn true — app chưa có hệ thống thanh toán thật, số liệu mô phỏng theo total_users thật",
+    )
+    total_revenue: int
+    total_subscriptions: int
+    by_plan: list[RevenuePlanBreakdown]
+    by_period: list[RevenuePeriodPoint]
+
+
 class ToolFailureSample(BaseModel):
     tool_name: str
     error_message: str = Field(..., description="Đã cắt ngắn — chỉ là exception nội bộ, không phải dữ liệu người dùng")
