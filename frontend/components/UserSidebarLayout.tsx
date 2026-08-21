@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { PanelLeft } from 'lucide-react';
+import { Menu, PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
 
@@ -203,11 +203,15 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   const pathname = usePathname();
   const { fullName } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const { notifications, setNotifications, toasts, dismissToast } = useNotificationsWithToasts();
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
   }, []);
+
+  // Close the mobile drawer whenever the route changes (link click, back button, ...).
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   const toggleCollapsed = () => {
     setCollapsed(prev => {
@@ -219,10 +223,14 @@ export default function UserSidebarLayout({ logout, children }: Props) {
 
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden font-rhythm">
-      {/* Sidebar */}
-      <aside className={`flex flex-col bg-white border-r border-slate-100 flex-shrink-0 transition-[width] duration-200 ${collapsed ? 'w-[72px]' : 'w-60'}`}>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileOpen(false)} />
+      )}
+
+      {/* Sidebar — off-canvas drawer below lg, static (collapsible) sidebar at lg+ */}
+      <aside className={`flex flex-col bg-white border-r border-slate-100 flex-shrink-0 fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-200 lg:static lg:translate-x-0 lg:transition-[width] ${collapsed ? 'lg:w-[72px]' : 'lg:w-60'} ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
-          {!collapsed && (
+          {(!collapsed || mobileOpen) && (
             <div className="flex items-center gap-2.5 min-w-0">
               <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
               <div className="min-w-0">
@@ -232,8 +240,12 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             </div>
           )}
           <button onClick={toggleCollapsed} title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
+            className="hidden lg:flex w-9 h-9 rounded-lg items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
             <PanelLeft className="w-[18px] h-[18px]" />
+          </button>
+          <button onClick={() => setMobileOpen(false)} aria-label="Đóng menu"
+            className="flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
+            <XIcon />
           </button>
         </div>
 
@@ -242,13 +254,13 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             const active = pathname === item.href;
             return (
               <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-rhythm-900 bg-rhythm-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>
+                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-rhythm-900 bg-rhythm-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>
                 <span className={active ? 'text-rhythm-400' : 'text-slate-400'}>{item.icon}</span>
-                {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
-                {!collapsed && 'badge' in item && item.badge && (
-                  <span className="text-xs px-1.5 py-0.5 rounded-md font-semibold text-rhythm-900 bg-rhythm-200">{item.badge}</span>
+                <span className={`flex-1 text-left ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                {'badge' in item && item.badge && (
+                  <span className={`text-xs px-1.5 py-0.5 rounded-md font-semibold text-rhythm-900 bg-rhythm-200 ${collapsed ? 'lg:hidden' : ''}`}>{item.badge}</span>
                 )}
-                {!collapsed && active && <div className="w-1 h-4 rounded-full bg-rhythm-400 -mr-0.5" />}
+                {active && <div className={`w-1 h-4 rounded-full bg-rhythm-400 -mr-0.5 ${collapsed ? 'lg:hidden' : ''}`} />}
               </Link>
             );
           })}
@@ -259,42 +271,48 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             const active = pathname === item.href;
             return (
               <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-violet-700 bg-violet-50' : 'text-slate-600 hover:bg-slate-50'}`}>
+                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-violet-700 bg-violet-50' : 'text-slate-600 hover:bg-slate-50'}`}>
                 <span className="text-slate-400">{item.icon}</span>
-                {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
-                {!collapsed && item.badge && (
-                  <span className={`text-xs px-1.5 py-0.5 rounded-md font-semibold ${item.color === 'violet' ? 'text-violet-700 bg-violet-100' : 'text-slate-500 bg-slate-100'}`}>{item.badge}</span>
+                <span className={`flex-1 text-left ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                {item.badge && (
+                  <span className={`text-xs px-1.5 py-0.5 rounded-md font-semibold ${item.color === 'violet' ? 'text-violet-700 bg-violet-100' : 'text-slate-500 bg-slate-100'} ${collapsed ? 'lg:hidden' : ''}`}>{item.badge}</span>
                 )}
               </Link>
             );
           })}
           <button onClick={logout} title={collapsed ? 'Đăng xuất' : undefined}
-            className={`w-full flex items-center rounded-xl text-sm font-medium text-red-500 hover:bg-red-50 transition-all mt-1 ${collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'}`}>
+            className={`w-full flex items-center rounded-xl text-sm font-medium text-red-500 hover:bg-red-50 transition-all mt-1 ${collapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3 py-2.5' : 'gap-3 px-3 py-2.5'}`}>
             <LogoutIcon />
-            {!collapsed && <span>Đăng xuất</span>}
+            <span className={collapsed ? 'lg:hidden' : ''}>Đăng xuất</span>
           </button>
         </div>
       </aside>
 
       {/* Main */}
-      <main className="flex-1 flex flex-col overflow-hidden">
+      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Top bar */}
-        <header className="bg-white border-b border-slate-100 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
-          <div>
-            <h2 className="font-semibold text-slate-900 text-base">
-              Xin chào, <span className="text-rhythm-900">{fullName ?? '...'}</span> 👋
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'numeric' }).format(new Date())}
-            </p>
+        <header className="bg-white border-b border-slate-100 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setMobileOpen(true)} aria-label="Mở menu"
+              className="flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-slate-500 hover:bg-slate-100 transition-colors flex-shrink-0">
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h2 className="font-semibold text-slate-900 text-base truncate">
+                Xin chào, <span className="text-rhythm-900">{fullName ?? '...'}</span> 👋
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5 hidden sm:block">
+                {new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'numeric' }).format(new Date())}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-shrink-0">
             <NotificationBell notifications={notifications} setNotifications={setNotifications} />
-            <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
+            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-100">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold bg-rhythm-900">
                 {fullName ? fullName[0] : '?'}
               </div>
-              <div className="hidden sm:block">
+              <div className="hidden md:block">
                 <div className="text-xs font-semibold text-slate-900">{fullName ?? 'Đang tải...'}</div>
                 <div className="text-xs text-slate-400">Người dùng</div>
               </div>
@@ -303,7 +321,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         </header>
 
         {/* Page content */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
           {children}
         </div>
       </main>

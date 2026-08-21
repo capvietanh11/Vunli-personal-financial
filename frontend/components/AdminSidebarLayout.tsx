@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Menu, X } from 'lucide-react';
 import type { AdminRole } from '@/lib/api';
 
 interface Props {
@@ -25,21 +26,32 @@ const navItems = [
 
 export default function AdminSidebarLayout({ adminRole, logout, children }: Props) {
   const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
   const effectiveRole = adminRole ?? 'super_admin';
   const roleLabel = effectiveRole === 'super_admin' ? 'Super Admin' : effectiveRole === 'reviewer' ? 'Reviewer' : 'Read-only';
 
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: '#0f172a' }}>
-      {/* Sidebar */}
-      <aside className="w-60 flex flex-col flex-shrink-0" style={{ background: '#1e293b' }}>
-        <div className="p-5 border-b" style={{ borderColor: '#334155' }}>
-          <div className="flex items-center gap-2.5">
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileOpen(false)} />
+      )}
+
+      {/* Sidebar — off-canvas drawer below lg, static sidebar at lg+ */}
+      <aside className={`w-64 lg:w-60 flex flex-col flex-shrink-0 fixed inset-y-0 left-0 z-50 transform transition-transform duration-200 lg:static lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`} style={{ background: '#1e293b' }}>
+        <div className="p-5 border-b flex items-center justify-between" style={{ borderColor: '#334155' }}>
+          <div className="flex items-center gap-2.5 min-w-0">
             <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg object-cover flex-shrink-0" />
-            <div>
-              <span className="font-bold text-base text-white" style={{ fontFamily: 'DM Sans, sans-serif' }}>Vunli</span>
-              <div className="text-xs" style={{ color: '#64748b' }}>Bảng điều khiển Admin</div>
+            <div className="min-w-0">
+              <span className="font-bold text-base text-white truncate block" style={{ fontFamily: 'DM Sans, sans-serif' }}>Vunli</span>
+              <div className="text-xs truncate" style={{ color: '#64748b' }}>Bảng điều khiển Admin</div>
             </div>
           </div>
+          <button onClick={() => setMobileOpen(false)} aria-label="Đóng menu"
+            className="flex lg:hidden w-8 h-8 rounded-lg items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0">
+            <X className="w-[18px] h-[18px]" />
+          </button>
         </div>
 
         <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto sidebar-scroll">
@@ -66,24 +78,30 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
       </aside>
 
       {/* Main */}
-      <main className="flex-1 flex flex-col overflow-hidden bg-slate-50">
-        <header className="bg-white border-b border-slate-100 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
-          <div>
-            <h2 className="font-semibold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>Quản trị hệ thống</h2>
-            <p className="text-xs text-slate-400 mt-0.5">Vunli Admin Portal</p>
+      <main className="flex-1 flex flex-col overflow-hidden bg-slate-50 min-w-0">
+        <header className="bg-white border-b border-slate-100 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setMobileOpen(true)} aria-label="Mở menu"
+              className="flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-slate-500 hover:bg-slate-100 transition-colors flex-shrink-0">
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h2 className="font-semibold text-slate-900 truncate" style={{ fontFamily: 'DM Sans, sans-serif' }}>Quản trị hệ thống</h2>
+              <p className="text-xs text-slate-400 mt-0.5 hidden sm:block">Vunli Admin Portal</p>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-semibold">{roleLabel}</div>
-            <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
+          <div className="flex items-center gap-3 flex-shrink-0">
+            <div className="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-semibold whitespace-nowrap">{roleLabel}</div>
+            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-100">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold" style={{ background: '#ef4444' }}>A</div>
-              <div className="hidden sm:block">
+              <div className="hidden md:block">
                 <div className="text-xs font-semibold text-slate-900">Admin</div>
                 <div className="text-xs text-slate-400">Quản trị viên</div>
               </div>
             </div>
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
           {children}
         </div>
       </main>
