@@ -43,7 +43,7 @@ class ChartPoint(BaseModel):
 
 
 class ChartData(BaseModel):
-    chart_type: Literal["pie", "bar"]
+    chart_type: Literal["pie", "bar", "line"]
     title: str
     data: list[ChartPoint]
 
@@ -165,7 +165,7 @@ class ChatResponse(BaseModel):
     )
     chart_data: ChartData | None = Field(
         default=None,
-        description="Đặt khi agent gọi request_chart — số liệu tính thẳng từ DB, frontend vẽ biểu đồ trực tiếp",
+        description="Đặt khi agent gọi một trong các công cụ chart_* — số liệu tính thẳng từ DB, frontend vẽ biểu đồ trực tiếp",
     )
     dashboard_data: DashboardSummary | None = Field(
         default=None,
@@ -692,6 +692,64 @@ class ProposalTypeCount(BaseModel):
     count: int
 
 
+class UserMetricsPoint(BaseModel):
+    day: str
+    new_users: int
+    active_users: int = Field(description="Số user riêng biệt có ít nhất 1 giao dịch hoặc tin nhắn chat trong ngày")
+
+
+class UserMetricsOut(BaseModel):
+    daily: list[UserMetricsPoint]
+    total_users: int
+    active_7d: int
+    active_30d: int
+    inactive_users: int = Field(description="Đã đăng ký nhưng chưa từng có giao dịch hay tin nhắn chat nào")
+
+
+class FeatureUsageItem(BaseModel):
+    feature: str
+    count: int
+
+
+class FeatureUsageOut(BaseModel):
+    items: list[FeatureUsageItem]
+
+
+class RevenuePlanBreakdown(BaseModel):
+    plan: str
+    subscribers: int
+    price: int
+    revenue: int
+
+
+class RevenuePeriodPoint(BaseModel):
+    period: str
+    subscriptions: int
+    revenue: int
+
+
+class RevenueSubscriberOut(BaseModel):
+    user_id: int
+    full_name: str
+    email_masked: str | None
+    plan: str
+    price: int
+    subscribed_since: str = Field(description="YYYY-MM-DD — mô phỏng, không phải ngày thanh toán thật")
+
+
+class RevenueMockOut(BaseModel):
+    is_mock: bool = Field(
+        default=True,
+        description="Luôn true — app chưa có hệ thống thanh toán thật; các user dưới đây là user THẬT, "
+        "nhưng việc họ có trả phí gói nào là mô phỏng (seeded theo user_id), không phải giao dịch thật",
+    )
+    total_revenue: int
+    total_subscriptions: int
+    by_plan: list[RevenuePlanBreakdown]
+    by_period: list[RevenuePeriodPoint]
+    subscribers: list[RevenueSubscriberOut]
+
+
 class ToolFailureSample(BaseModel):
     tool_name: str
     error_message: str = Field(..., description="Đã cắt ngắn — chỉ là exception nội bộ, không phải dữ liệu người dùng")
@@ -903,6 +961,7 @@ class RecurringTransactionOut(BaseModel):
 
 
 class OcrScanResult(BaseModel):
+    is_receipt: bool = Field(description="false nếu ảnh tải lên không phải hóa đơn — frontend chặn không cho lưu")
     description: str
     tx_date: date | None
     amount: int | None

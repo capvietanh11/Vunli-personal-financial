@@ -46,6 +46,7 @@ async def test_preview_returns_extraction_with_matched_category(client_with_db, 
 
     async def _fake_scan(image_bytes, mime_type, categories):
         return ReceiptExtraction(
+            is_receipt=True,
             merchant="Bún Bò Huế Mẹ Tươi",
             tx_date="2025-08-01",
             amount=95000,
@@ -58,6 +59,7 @@ async def test_preview_returns_extraction_with_matched_category(client_with_db, 
     r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
     assert r.status_code == 200
     body = r.json()
+    assert body["is_receipt"] is True
     assert body["description"] == "Bún Bò Huế Mẹ Tươi"
     assert body["tx_date"] == "2025-08-01"
     assert body["amount"] == 95000
@@ -74,7 +76,9 @@ async def test_preview_drops_category_id_not_in_db(client_with_db, monkeypatch):
     from src.services.ocr import ReceiptExtraction
 
     async def _fake_scan(image_bytes, mime_type, categories):
-        return ReceiptExtraction(merchant="Unknown Shop", tx_date=None, amount=None, category_id=999, confidence=0.2)
+        return ReceiptExtraction(
+            is_receipt=True, merchant="Unknown Shop", tx_date=None, amount=None, category_id=999, confidence=0.2
+        )
 
     monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
 
@@ -83,6 +87,22 @@ async def test_preview_drops_category_id_not_in_db(client_with_db, monkeypatch):
     body = r.json()
     assert body["suggested_category_id"] is None
     assert body["suggested_category_name"] is None
+
+
+@pytest.mark.asyncio
+async def test_preview_flags_non_receipt_image(client_with_db, monkeypatch):
+    client, _ = client_with_db
+    from src.api import ocr as ocr_module
+    from src.services.ocr import ReceiptExtraction
+
+    async def _fake_scan(image_bytes, mime_type, categories):
+        return ReceiptExtraction(is_receipt=False, merchant="", tx_date=None, amount=None, category_id=None, confidence=0.1)
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 200
+    assert r.json()["is_receipt"] is False
 
 
 @pytest.mark.asyncio

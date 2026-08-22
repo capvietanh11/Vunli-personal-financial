@@ -99,7 +99,7 @@ async def test_request_budget_card_no_budget_set(seeded_session_factory):
 @pytest_asyncio.fixture
 async def chart_session_factory(monkeypatch):
     """Three months of transaction history (June/July/August 2025) across two
-    categories, plus goals — enough to exercise every request_chart variant."""
+    categories, plus goals — enough to exercise every chart_* tool."""
     from src.db.base import Base
 
     engine, test_session_local = make_test_session_factory()
@@ -124,9 +124,9 @@ async def chart_session_factory(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_request_chart_spending_by_category_single_month(chart_session_factory):
+async def test_chart_spending_by_category_single_month(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="spending_by_category", period="2025-08")
+    content, artifact = await _tool(tools, "chart_spending_by_category").coroutine(period="2025-08")
 
     assert artifact["chart_type"] == "pie"
     values = {p["label"]: p["value"] for p in artifact["data"]}
@@ -135,11 +135,9 @@ async def test_request_chart_spending_by_category_single_month(chart_session_fac
 
 
 @pytest.mark.asyncio
-async def test_request_chart_spending_by_category_multi_month_range(chart_session_factory):
+async def test_chart_spending_by_category_multi_month_range(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(
-        chart_type="spending_by_category", period="2025-08", months=3
-    )
+    content, artifact = await _tool(tools, "chart_spending_by_category").coroutine(period="2025-08", months=3)
 
     values = {p["label"]: p["value"] for p in artifact["data"]}
     # sum of June + July + August for each category
@@ -148,9 +146,9 @@ async def test_request_chart_spending_by_category_multi_month_range(chart_sessio
 
 
 @pytest.mark.asyncio
-async def test_request_chart_income_expense_trend_respects_months_param(chart_session_factory):
+async def test_chart_income_vs_expense_respects_months_param(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="income_expense_trend", months=2)
+    content, artifact = await _tool(tools, "chart_income_vs_expense").coroutine(months=2)
 
     assert len(artifact["data"]) == 2
     assert artifact["data"][-1]["label"] == "T8"
@@ -158,18 +156,18 @@ async def test_request_chart_income_expense_trend_respects_months_param(chart_se
 
 
 @pytest.mark.asyncio
-async def test_request_chart_income_expense_trend_default_is_six_months(chart_session_factory):
+async def test_chart_income_vs_expense_default_is_six_months(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="income_expense_trend")
+    content, artifact = await _tool(tools, "chart_income_vs_expense").coroutine()
 
     # only 3 months of data exist, so it's capped at what's actually there
     assert len(artifact["data"]) == 3
 
 
 @pytest.mark.asyncio
-async def test_request_chart_goal_progress_includes_target_sorted_by_pct(chart_session_factory):
+async def test_chart_goal_progress_includes_target_sorted_by_pct(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="goal_progress")
+    content, artifact = await _tool(tools, "chart_goal_progress").coroutine()
 
     assert artifact["chart_type"] == "bar"
     # "Du lịch" is at 1/8 = 12.5%, "Mua laptop" is at 15/20 = 75% — least-progressed first
@@ -180,51 +178,84 @@ async def test_request_chart_goal_progress_includes_target_sorted_by_pct(chart_s
 
 
 @pytest.mark.asyncio
-async def test_request_chart_goal_progress_no_goals(chart_session_factory):
+async def test_chart_goal_progress_no_goals(chart_session_factory):
     tools = build_chart_tools(user_id=2)  # different user, no goals seeded
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="goal_progress")
+    content, artifact = await _tool(tools, "chart_goal_progress").coroutine()
 
     assert artifact == {}
     assert "chưa có mục tiêu" in content
 
 
 @pytest.mark.asyncio
-async def test_request_chart_category_trend(chart_session_factory):
+async def test_chart_category_over_time(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(
-        chart_type="category_trend", category="Ăn uống", months=3
-    )
+    content, artifact = await _tool(tools, "chart_category_over_time").coroutine(category="Ăn uống", months=3)
 
-    assert artifact["chart_type"] == "bar"
+    assert artifact["chart_type"] == "line"
     assert [p["value"] for p in artifact["data"]] == [300_000, 400_000, 500_000]
     assert "Ăn uống" in artifact["title"]
 
 
 @pytest.mark.asyncio
-async def test_request_chart_category_trend_requires_category(chart_session_factory):
+async def test_chart_category_over_time_unknown_category(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="category_trend")
-
-    assert artifact == {}
-    assert "category" in content.lower() or "danh mục" in content.lower()
-
-
-@pytest.mark.asyncio
-async def test_request_chart_category_trend_unknown_category(chart_session_factory):
-    tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(
-        chart_type="category_trend", category="Không tồn tại"
-    )
+    content, artifact = await _tool(tools, "chart_category_over_time").coroutine(category="Không tồn tại")
 
     assert artifact == {}
     assert "Không tìm thấy danh mục" in content
 
 
 @pytest.mark.asyncio
-async def test_request_chart_unsupported_type_lists_all_four(chart_session_factory):
+async def test_chart_spending_by_day(chart_session_factory):
     tools = build_chart_tools(user_id=1)
-    content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="bogus")
+    content, artifact = await _tool(tools, "chart_spending_by_day").coroutine(
+        date_from="2025-08-04", date_to="2025-08-07"
+    )
+
+    assert artifact["chart_type"] == "line"
+    # one point per day in range, even days with no spending (value 0)
+    assert [p["value"] for p in artifact["data"]] == [0, 500_000, 200_000, 0]
+    assert "04/08" in artifact["title"] and "07/08" in artifact["title"]
+
+
+@pytest.mark.asyncio
+async def test_chart_spending_by_day_swaps_reversed_range(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_spending_by_day").coroutine(
+        date_from="2025-08-07", date_to="2025-08-04"
+    )
+
+    assert len(artifact["data"]) == 4
+
+
+@pytest.mark.asyncio
+async def test_chart_spending_by_day_rejects_bad_format(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_spending_by_day").coroutine(
+        date_from="04-08-2025", date_to="2025-08-07"
+    )
 
     assert artifact == {}
-    for name in ("spending_by_category", "income_expense_trend", "goal_progress", "category_trend"):
-        assert name in content
+    assert "YYYY-MM-DD" in content
+
+
+@pytest.mark.asyncio
+async def test_chart_spending_by_day_rejects_too_long_range(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_spending_by_day").coroutine(
+        date_from="2025-01-01", date_to="2025-12-31"
+    )
+
+    assert artifact == {}
+    assert "62 ngày" in content
+
+
+@pytest.mark.asyncio
+async def test_chart_spending_by_day_no_data(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_spending_by_day").coroutine(
+        date_from="2025-01-01", date_to="2025-01-05"
+    )
+
+    assert artifact == {}
+    assert "2025-01-01" in content

@@ -147,7 +147,7 @@ export interface ChartPoint {
 }
 
 export interface ChartData {
-  chart_type: 'pie' | 'bar';
+  chart_type: 'pie' | 'bar' | 'line';
   title: string;
   data: ChartPoint[];
 }
@@ -563,6 +563,74 @@ export async function adminGetToolStats(): Promise<ToolStat[]> {
   return request('/api/v1/admin/tool-stats');
 }
 
+// ---- Admin: System & User Monitoring ----
+
+export interface UserMetricsPoint {
+  day: string;
+  new_users: number;
+  active_users: number;
+}
+
+export interface UserMetrics {
+  daily: UserMetricsPoint[];
+  total_users: number;
+  active_7d: number;
+  active_30d: number;
+  inactive_users: number;
+}
+
+export async function adminGetUserMetrics(days = 30): Promise<UserMetrics> {
+  return request(`/api/v1/admin/user-metrics${toQueryString({ days })}`);
+}
+
+export interface FeatureUsageItem {
+  feature: string;
+  count: number;
+}
+
+export interface FeatureUsage {
+  items: FeatureUsageItem[];
+}
+
+export async function adminGetFeatureUsage(): Promise<FeatureUsage> {
+  return request('/api/v1/admin/feature-usage');
+}
+
+export interface RevenuePlanBreakdown {
+  plan: string;
+  subscribers: number;
+  price: number;
+  revenue: number;
+}
+
+export interface RevenuePeriodPoint {
+  period: string;
+  subscriptions: number;
+  revenue: number;
+}
+
+export interface RevenueSubscriber {
+  user_id: number;
+  full_name: string;
+  email_masked: string | null;
+  plan: string;
+  price: number;
+  subscribed_since: string;
+}
+
+export interface RevenueMock {
+  is_mock: boolean;
+  total_revenue: number;
+  total_subscriptions: number;
+  by_plan: RevenuePlanBreakdown[];
+  by_period: RevenuePeriodPoint[];
+  subscribers: RevenueSubscriber[];
+}
+
+export async function adminGetRevenue(): Promise<RevenueMock> {
+  return request('/api/v1/admin/revenue');
+}
+
 // ---- Admin: AI Oversight ----
 
 export interface ProposalTypeCount {
@@ -974,6 +1042,7 @@ export async function topupWallet(amount: number): Promise<Wallet> {
 // ---- OCR receipt scan ----
 
 export interface OcrScanResult {
+  is_receipt: boolean;
   description: string;
   tx_date: string | null;
   amount: number | null;

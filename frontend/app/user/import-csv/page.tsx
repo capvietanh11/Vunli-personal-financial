@@ -269,6 +269,16 @@ export default function ImportCSV() {
             </div>
           )}
 
+          {/* Confirm action — up here too, not just after the table, so it's reachable
+              without scrolling past a long statement first. */}
+          <div className="flex gap-3">
+            <button onClick={reset} className="px-5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Hủy</button>
+            <button onClick={() => setStage('confirming')} disabled={preview.valid_count === 0}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-50">
+              Xác nhận import <strong>{preview.valid_count}</strong> giao dịch hợp lệ →
+            </button>
+          </div>
+
           {/* Table */}
           <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">

@@ -56,7 +56,7 @@ export default function ForgotPasswordPage() {
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-sky-50 px-5 py-10">
       <div className="w-full max-w-[500px]">
         <button type="button" onClick={() => router.push('/login')} className="mx-auto mb-8 flex items-center gap-3 text-slate-950">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-xl font-bold text-white">F</span>
+          <img src="/logo.png" alt="Vunli" className="h-11 w-11 rounded-xl object-cover" />
           <span className="text-2xl font-bold">Vunli</span>
         </button>
 

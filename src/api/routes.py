@@ -81,12 +81,18 @@ def _extract_user_input_request(messages: list) -> UserInputRequest | None:
     return None
 
 
+_CHART_TOOL_NAMES = {
+    "chart_spending_by_category", "chart_income_vs_expense", "chart_goal_progress",
+    "chart_category_over_time", "chart_spending_by_day",
+}
+
+
 def _extract_chart_data(messages: list) -> ChartData | None:
-    """If the agent called request_chart this turn, read the real numbers off the
-    ToolMessage's artifact — computed server-side straight from the DB — rather than
+    """If the agent called one of the chart_* tools this turn, read the real numbers off
+    the ToolMessage's artifact — computed server-side straight from the DB — rather than
     anything the model said, so the chart the frontend draws can't drift from reality."""
     for m in messages:
-        if isinstance(m, ToolMessage) and m.name == "request_chart" and m.artifact:
+        if isinstance(m, ToolMessage) and m.name in _CHART_TOOL_NAMES and m.artifact:
             return ChartData(**m.artifact)
     return None
 

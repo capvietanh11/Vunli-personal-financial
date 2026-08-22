@@ -91,7 +91,7 @@ export default function RegisterPage() {
 
       <div className="relative z-10 mx-auto w-full max-w-[560px]">
         <div className="mb-8 flex items-center justify-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500 text-xl font-bold text-white shadow-sm">F</div>
+          <img src="/logo.png" alt="Vunli" className="h-12 w-12 rounded-2xl object-cover shadow-sm" />
           <span className="text-2xl font-bold text-slate-950">Vunli</span>
         </div>
 

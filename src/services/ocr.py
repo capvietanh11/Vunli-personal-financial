@@ -17,7 +17,11 @@ logger = logging.getLogger(__name__)
 
 
 class ReceiptExtraction(BaseModel):
-    merchant: str = Field(description="Tên cửa hàng/merchant trên hóa đơn")
+    is_receipt: bool = Field(
+        description="true nếu ảnh này thực sự là hóa đơn/biên lai thanh toán có thể đọc được nội dung; "
+        "false nếu ảnh không phải hóa đơn (ảnh khác không liên quan, ảnh mờ/trống không đọc được gì)"
+    )
+    merchant: str = Field(description="Tên cửa hàng/merchant trên hóa đơn — để trống nếu is_receipt=false")
     tx_date: date | None = Field(default=None, description="Ngày giao dịch trên hóa đơn")
     amount: int | None = Field(default=None, description="Tổng số tiền thanh toán trên hóa đơn, đơn vị VND")
     category_id: int | None = Field(default=None, description="category_id phù hợp nhất từ danh sách, hoặc null")
@@ -27,7 +31,13 @@ class ReceiptExtraction(BaseModel):
 def _build_prompt(categories: list[Category]) -> str:
     cat_lines = "\n".join(f'- id={c.id}, tên="{c.name}"' for c in categories if c.type.value == "chi")
     return (
-        "Đây là ảnh chụp một hóa đơn/biên lai thanh toán. Hãy trích xuất thông tin giao dịch từ hóa đơn này.\n\n"
+        "Ảnh này ĐƯỢC NGƯỜI DÙNG KHAI là hóa đơn/biên lai thanh toán, nhưng bạn PHẢI tự xác minh thật "
+        "kỹ trước khi tin — đừng mặc định đúng. Đặt is_receipt=true CHỈ KHI ảnh thực sự là hóa đơn/biên "
+        "lai/sao kê thanh toán có thể đọc được nội dung; đặt is_receipt=false nếu ảnh là thứ khác (ảnh "
+        "chân dung, phong cảnh, ảnh chụp màn hình không liên quan, tài liệu khác...) hoặc quá mờ/thiếu "
+        "để xác định là hóa đơn. Khi is_receipt=false, để merchant rỗng và các trường số/ngày là null — "
+        "ĐỪNG bịa thông tin cho một ảnh không phải hóa đơn.\n\n"
+        "Nếu is_receipt=true, hãy trích xuất thông tin giao dịch từ hóa đơn.\n\n"
         "Danh mục chi tiêu có sẵn (chỉ được chọn category_id từ danh sách này, hoặc null nếu không có "
         "danh mục nào phù hợp rõ ràng):\n"
         f"{cat_lines}\n\n"

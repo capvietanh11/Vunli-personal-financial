@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type CsvImportConfirmRow, type CsvImportPreview,
   type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal,
@@ -131,7 +131,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
         <ResponsiveContainer width="100%" height={160}>
           <PieChart>
             <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={3}>
-              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} />)}
+              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} stroke="none" />)}
             </Pie>
             <Tooltip formatter={(v) => fmtVnd(Number(v))} />
           </PieChart>
@@ -147,6 +147,23 @@ function MiniChart({ chart }: { chart: ChartData }) {
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (chart.chart_type === 'line') {
+    return (
+      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+        <p className="text-xs font-semibold text-slate-900 mb-2">{chart.title}</p>
+        <ResponsiveContainer width="100%" height={180}>
+          <LineChart data={chart.data}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+            <YAxis tickFormatter={v => `${Number(v) / 1e6}tr`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={36} />
+            <Tooltip formatter={(v) => fmtVnd(Number(v))} />
+            <Line type="monotone" dataKey="value" name="Giá trị" stroke="#10b981" strokeWidth={2} dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }} activeDot={{ r: 5 }} />
+          </LineChart>
+        </ResponsiveContainer>
       </div>
     );
   }
@@ -1013,10 +1030,13 @@ export default function AiChat() {
     try {
       if (isImage) {
         const result = await previewOcrScan(file);
-        setMessages(m => [...m, {
+        setMessages(m => [...m, result.is_receipt ? {
           id: Date.now() + 1, role: 'ai',
           text: 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:',
           ocrResult: result,
+        } : {
+          id: Date.now() + 1, role: 'ai',
+          text: 'Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán, mình không nhận dạng được giao dịch nào — bạn thử chụp/tải lại đúng ảnh hóa đơn nhé.',
         }]);
       } else {
         const preview = await previewCsvImport(file);

@@ -107,7 +107,10 @@ export default function Reports() {
     { label: 'Tỉ lệ tiết kiệm', value: savingsRate, prevValue: prevSavingsRate, color: '#8b5cf6', icon: PieChartIcon, pct: true },
   ];
 
-  const chartData = monthBuckets.slice(-6).map(b => ({ month: monthShortLabel(b.month), income: b.income, expense: b.expense }));
+  // Scoped to end at selectedPeriod, not always "now" — otherwise this chart never
+  // reacted to the month picker at all, always showing the most recent real months.
+  const bucketsUpToSelected = monthBuckets.filter(b => b.month <= selectedPeriod);
+  const chartData = bucketsUpToSelected.slice(-6).map(b => ({ month: monthShortLabel(b.month), income: b.income, expense: b.expense }));
 
   const currentCatTotals = groupExpensesByCategory(transactions, categories, selectedPeriod);
   const prevCatTotals = prevBucket ? groupExpensesByCategory(transactions, categories, prevBucket.month) : [];
@@ -244,7 +247,7 @@ export default function Reports() {
               <ResponsiveContainer width="100%" height={160}>
                 <PieChart>
                   <Pie data={catData} cx="50%" cy="50%" outerRadius={65} dataKey="value" paddingAngle={3}>
-                    {catData.map((c, i) => <Cell key={i} fill={c.color} />)}
+                    {catData.map((c, i) => <Cell key={i} fill={c.color} stroke="none" />)}
                   </Pie>
                   <Tooltip formatter={(v) => fmt(Number(v))} />
                 </PieChart>
