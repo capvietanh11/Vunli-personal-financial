@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from langchain_core.tools import BaseTool, tool
 from sqlalchemy import func, or_, select
@@ -71,38 +71,56 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
     """
 
     @tool(response_format="content_and_artifact")
-    async def request_chart(chart_type: str, period: str = "", months: int = 0, category: str = "") -> tuple[str, dict]:
+    async def request_chart(
+        chart_type: str, period: str = "", months: int = 0, category: str = "",
+        date_from: str = "", date_to: str = "",
+    ) -> tuple[str, dict]:
         """Hiển thị một biểu đồ trực quan trong khung chat, dùng số liệu thật tính từ dữ liệu
         của người dùng — KHÔNG phải do bạn ước lượng hay mô tả bằng văn bản.
 
-        Dùng công cụ này khi người dùng muốn "xem biểu đồ", "vẽ biểu đồ", hoặc khi trực quan
-        hóa sẽ giúp họ hiểu số liệu rõ hơn là một đoạn văn bản liệt kê con số. Sau khi gọi,
-        chỉ cần nhận xét ngắn gọn về biểu đồ đã hiển thị, không cần liệt kê lại toàn bộ số liệu.
+        Dùng công cụ này khi người dùng hỏi câu mang tính SO SÁNH hoặc THỐNG KÊ theo thời
+        gian/danh mục — không chỉ khi họ nói thẳng "xem biểu đồ" — hoặc khi trực quan hóa sẽ
+        giúp họ hiểu số liệu rõ hơn là một đoạn văn bản liệt kê con số (ví dụ "so sánh chi tiêu
+        tháng này với tháng trước", "chi tiêu từ ngày 1 đến 15 thế nào"). Sau khi gọi, chỉ cần
+        nhận xét ngắn gọn về biểu đồ đã hiển thị, không cần liệt kê lại toàn bộ số liệu.
 
         Args:
             chart_type: BẮT BUỘC chọn đúng loại theo câu hỏi của người dùng:
                 - "spending_by_category": tỉ lệ chi tiêu theo TỪNG DANH MỤC (biểu đồ tròn).
                   Dùng khi người dùng nói "theo danh mục", "chi vào đâu nhiều nhất".
                 - "income_expense_trend": thu nhập vs chi tiêu theo TỪNG THÁNG (biểu đồ cột).
-                  Dùng khi người dùng muốn so sánh thu/chi qua nhiều tháng.
+                  Dùng khi người dùng muốn so sánh thu/chi qua nhiều tháng — kể cả khi họ chỉ
+                  nói "so sánh chi tiêu tháng này với tháng trước" (không nhắc thu nhập): vẫn
+                  dùng chart_type này với months=2, biểu đồ tự hiện cả hai cột.
                 - "goal_progress": tiến độ từng MỤC TIÊU tiết kiệm (biểu đồ cột: đã tiết kiệm
                   vs còn thiếu). Dùng khi người dùng nói "theo mục tiêu", "tiến độ tiết kiệm".
                 - "category_trend": chi tiêu của MỘT danh mục cụ thể qua từng tháng (biểu đồ
-                  cột). Dùng khi người dùng muốn xem xu hướng của riêng một danh mục theo thời
-                  gian (ví dụ "chi tiêu ăn uống mấy tháng qua thế nào") — BẮT BUỘC kèm category.
+                  đường). Dùng khi người dùng muốn xem xu hướng của riêng một danh mục theo
+                  thời gian (ví dụ "chi tiêu ăn uống mấy tháng qua thế nào") — BẮT BUỘC kèm
+                  category.
+                - "spending_by_day": chi tiêu theo TỪNG NGÀY trong một khoảng ngày cụ thể (biểu
+                  đồ đường) — dùng khi người dùng nói tới một khoảng NGÀY, không phải tháng (ví
+                  dụ "chi tiêu từ ngày 1 đến 15", "tuần trước tôi chi thế nào") — BẮT BUỘC kèm
+                  date_from/date_to. Đừng dùng chart_type khác cho câu hỏi theo khoảng ngày vì
+                  chúng chỉ tính theo tháng, không tính đúng theo ngày lẻ.
             period: Tháng "mốc" (kết thúc), định dạng "YYYY-MM" — chỉ áp dụng cho
                 "spending_by_category". Để trống để tự dùng tháng gần nhất có giao dịch.
             months: BẮT BUỘC suy ra từ câu hỏi, đừng để mặc định nếu người dùng có nói khoảng
                 thời gian — ví dụ "3 tháng gần đây" → months=3, "cả năm"/"12 tháng" → months=12,
-                "quý này" → months=3. Ý nghĩa theo từng chart_type:
+                "quý này" → months=3, "so với tháng trước" → months=2. Ý nghĩa theo từng
+                chart_type:
                 - "spending_by_category": số tháng gộp lại tính đến `period` (mặc định 1 =
                   chỉ một tháng). Ví dụ months=3 sẽ cộng dồn chi tiêu theo danh mục của 3
                   tháng gần nhất thay vì chỉ một tháng.
                 - "income_expense_trend" / "category_trend": số tháng hiển thị trên trục
                   thời gian (mặc định 6, tối đa 24).
-                - "goal_progress": không dùng.
+                - "goal_progress" / "spending_by_day": không dùng.
             category: BẮT BUỘC khi chart_type="category_trend" — tên danh mục chi tiêu cần
                 xem xu hướng (ví dụ "Ăn uống"). Bỏ trống với các chart_type khác.
+            date_from: BẮT BUỘC khi chart_type="spending_by_day" — ngày bắt đầu, định dạng
+                "YYYY-MM-DD". Bỏ trống với các chart_type khác.
+            date_to: BẮT BUỘC khi chart_type="spending_by_day" — ngày kết thúc, định dạng
+                "YYYY-MM-DD" (tối đa cách date_from 62 ngày). Bỏ trống với các chart_type khác.
         """
         async with AsyncSessionLocal() as session:
             if chart_type == "spending_by_category":
@@ -226,14 +244,64 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                 summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
                 content = f"Đã hiển thị biểu đồ xu hướng chi tiêu '{cat.name}' {len(points)} tháng gần nhất. Số liệu: {summary}."
                 return content, {
-                    "chart_type": "bar",
+                    "chart_type": "line",
                     "title": f"Xu hướng chi tiêu — {cat.name}",
+                    "data": points,
+                }
+
+            if chart_type == "spending_by_day":
+                if not date_from or not date_to:
+                    return "Cần chỉ rõ date_from và date_to (định dạng YYYY-MM-DD) để vẽ biểu đồ chi tiêu theo ngày.", {}
+                try:
+                    start = date.fromisoformat(date_from)
+                    end = date.fromisoformat(date_to)
+                except ValueError:
+                    return "date_from/date_to phải đúng định dạng YYYY-MM-DD.", {}
+                if start > end:
+                    start, end = end, start
+                if (end - start).days > 62:
+                    return (
+                        "Khoảng ngày quá dài để vẽ biểu đồ theo từng ngày (tối đa 62 ngày) — "
+                        "dùng chart_type='income_expense_trend' hoặc 'spending_by_category' cho khoảng dài hơn.",
+                        {},
+                    )
+
+                rows = (
+                    await session.execute(
+                        select(Transaction.tx_date, Transaction.amount).where(
+                            Transaction.user_id == user_id,
+                            Transaction.tx_date.between(start, end),
+                            Transaction.type == TxType.chi,
+                        )
+                    )
+                ).all()
+                if not rows:
+                    return f"Không có chi tiêu nào từ {start.isoformat()} đến {end.isoformat()}.", {}
+
+                daily_totals: dict[str, int] = {}
+                for tx_date, amount in rows:
+                    key = tx_date.isoformat()
+                    daily_totals[key] = daily_totals.get(key, 0) + abs(amount)
+
+                points = []
+                cursor = start
+                while cursor <= end:
+                    key = cursor.isoformat()
+                    points.append({"label": f"{cursor.day}/{cursor.month}", "value": daily_totals.get(key, 0)})
+                    cursor += timedelta(days=1)
+
+                summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points if p["value"])
+                period_label = f"{start.strftime('%d/%m')} → {end.strftime('%d/%m')}"
+                content = f"Đã hiển thị biểu đồ chi tiêu theo ngày ({period_label}). Số liệu: {summary}."
+                return content, {
+                    "chart_type": "line",
+                    "title": f"Chi tiêu theo ngày — {period_label}",
                     "data": points,
                 }
 
             return (
                 f"Loại biểu đồ '{chart_type}' không được hỗ trợ. Dùng 'spending_by_category', "
-                "'income_expense_trend', 'goal_progress', hoặc 'category_trend'.",
+                "'income_expense_trend', 'goal_progress', 'category_trend', hoặc 'spending_by_day'.",
                 {},
             )
 

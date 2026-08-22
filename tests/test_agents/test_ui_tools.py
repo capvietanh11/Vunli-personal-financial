@@ -195,7 +195,7 @@ async def test_request_chart_category_trend(chart_session_factory):
         chart_type="category_trend", category="Ăn uống", months=3
     )
 
-    assert artifact["chart_type"] == "bar"
+    assert artifact["chart_type"] == "line"
     assert [p["value"] for p in artifact["data"]] == [300_000, 400_000, 500_000]
     assert "Ăn uống" in artifact["title"]
 
@@ -221,10 +221,79 @@ async def test_request_chart_category_trend_unknown_category(chart_session_facto
 
 
 @pytest.mark.asyncio
-async def test_request_chart_unsupported_type_lists_all_four(chart_session_factory):
+async def test_request_chart_spending_by_day(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_day", date_from="2025-08-04", date_to="2025-08-07"
+    )
+
+    assert artifact["chart_type"] == "line"
+    # one point per day in range, even days with no spending (value 0)
+    assert [p["value"] for p in artifact["data"]] == [0, 500_000, 200_000, 0]
+    assert "04/08" in artifact["title"] and "07/08" in artifact["title"]
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_day_swaps_reversed_range(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_day", date_from="2025-08-07", date_to="2025-08-04"
+    )
+
+    assert len(artifact["data"]) == 4
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_day_requires_both_dates(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_day", date_from="2025-08-04"
+    )
+
+    assert artifact == {}
+    assert "date_from" in content and "date_to" in content
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_day_rejects_bad_format(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_day", date_from="04-08-2025", date_to="2025-08-07"
+    )
+
+    assert artifact == {}
+    assert "YYYY-MM-DD" in content
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_day_rejects_too_long_range(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_day", date_from="2025-01-01", date_to="2025-12-31"
+    )
+
+    assert artifact == {}
+    assert "62 ngày" in content
+
+
+@pytest.mark.asyncio
+async def test_request_chart_spending_by_day_no_data(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_chart").coroutine(
+        chart_type="spending_by_day", date_from="2025-01-01", date_to="2025-01-05"
+    )
+
+    assert artifact == {}
+    assert "2025-01-01" in content
+
+
+@pytest.mark.asyncio
+async def test_request_chart_unsupported_type_lists_all_five(chart_session_factory):
     tools = build_chart_tools(user_id=1)
     content, artifact = await _tool(tools, "request_chart").coroutine(chart_type="bogus")
 
     assert artifact == {}
-    for name in ("spending_by_category", "income_expense_trend", "goal_progress", "category_trend"):
+    for name in (
+        "spending_by_category", "income_expense_trend", "goal_progress", "category_trend", "spending_by_day",
+    ):
         assert name in content

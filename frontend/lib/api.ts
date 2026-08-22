@@ -147,7 +147,7 @@ export interface ChartPoint {
 }
 
 export interface ChartData {
-  chart_type: 'pie' | 'bar';
+  chart_type: 'pie' | 'bar' | 'line';
   title: string;
   data: ChartPoint[];
 }

@@ -43,7 +43,7 @@ class ChartPoint(BaseModel):
 
 
 class ChartData(BaseModel):
-    chart_type: Literal["pie", "bar"]
+    chart_type: Literal["pie", "bar", "line"]
     title: str
     data: list[ChartPoint]
 
