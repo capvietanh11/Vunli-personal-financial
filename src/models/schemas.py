@@ -202,6 +202,18 @@ class ChatMessageOut(BaseModel):
     proposal_id: int | None
     feedback: Literal["up", "down"] | None = None
     created_at: datetime
+    # Deserialized from ChatMessage.widget_json (see src/api/routes.py
+    # _widget_out_fields) — reloading chat history re-shows whichever ONE widget this
+    # message rendered, same as the live response right after sending it.
+    chart_data: ChartData | None = None
+    dashboard_data: DashboardSummary | None = None
+    budget_card: BudgetCard | None = None
+    goal_simulation: GoalSimulation | None = None
+    transaction_list: TransactionListData | None = None
+    transaction_detail: TransactionDetail | None = None
+    # Deserialized from ChatMessage.citations_json — re-shows the "Nguồn tham khảo"
+    # sidebar for this message on history reload, same reasoning as the widget fields.
+    citations: list[WebCitation] = Field(default_factory=list)
 
 
 class UserMemoryOut(BaseModel):

@@ -262,6 +262,17 @@ export interface ChatMessageOut {
   proposal_id: number | null;
   feedback: 'up' | 'down' | null;
   created_at: string;
+  // Whichever ONE widget this message rendered live (see backend _pick_single_widget) —
+  // persisted so reloading history shows it again instead of just the text.
+  chart_data: ChartData | null;
+  dashboard_data: DashboardSummary | null;
+  budget_card: BudgetCard | null;
+  goal_simulation: GoalSimulation | null;
+  transaction_list: TransactionListData | null;
+  transaction_detail: TransactionDetail | null;
+  // Persisted so the "Nguồn tham khảo" sidebar re-shows this message's sources on
+  // history reload instead of going empty.
+  citations: WebCitation[];
 }
 
 export async function listChatHistory(): Promise<ChatMessageOut[]> {

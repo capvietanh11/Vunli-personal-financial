@@ -1,19 +1,35 @@
+import json
 import logging
 import re
 import time
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from sqlalchemy import delete, select
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents.graph import get_agent
+from src.agents.graph import VIETNAM_TIMEZONE, get_agent
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, AgentToolCall, ChatMessage, ChatRole, RagQueryLog, User, UserMemory
+from src.db.models import (
+    AgentLog,
+    AgentStatus,
+    AgentToolCall,
+    Category,
+    ChatMessage,
+    ChatRole,
+    RagQueryLog,
+    Transaction,
+    TxType,
+    User,
+    UserMemory,
+)
 from src.models.schemas import (
     BudgetCard,
     ChartData,
+    ChartPoint,
     ChatMessageFeedbackRequest,
     ChatMessageOut,
     ChatRequest,
@@ -22,12 +38,15 @@ from src.models.schemas import (
     GoalSimulation,
     TransactionDetail,
     TransactionListData,
+    TransactionListItem,
     UserInputRequest,
     WebCitation,
 )
+from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
 from src.services.cost import compute_cost_usd
 from src.services.llm import llm_api_key_configured, resolved_llm_model_name
+from src.services.period import infer_day_range_from_text, is_this_vs_last_month_comparison, shift_period
 from src.services.request_context import request_id_var
 from src.services.system_settings import is_chat_enabled
 from src.services.tool_tracking import ToolCallTracker
@@ -82,8 +101,8 @@ def _extract_user_input_request(messages: list) -> UserInputRequest | None:
 
 
 _CHART_TOOL_NAMES = {
-    "chart_spending_by_category", "chart_income_vs_expense", "chart_goal_progress",
-    "chart_category_over_time", "chart_spending_by_day",
+    "chart_spending_by_category", "chart_income_vs_expense", "chart_period_comparison",
+    "chart_goal_progress", "chart_category_over_time", "chart_spending_by_day",
 }
 
 
@@ -140,6 +159,281 @@ def _extract_transaction_detail(messages: list) -> TransactionDetail | None:
         if isinstance(m, ToolMessage) and m.name == "get_transaction_detail" and m.artifact:
             return TransactionDetail(**m.artifact)
     return None
+
+
+def _pick_single_widget(
+    transaction_detail: TransactionDetail | None,
+    transaction_list: TransactionListData | None,
+    budget_card: BudgetCard | None,
+    chart_data: ChartData | None,
+    goal_simulation: GoalSimulation | None,
+    dashboard_data: DashboardSummary | None,
+) -> tuple[
+    TransactionDetail | None, TransactionListData | None, BudgetCard | None,
+    ChartData | None, GoalSimulation | None, DashboardSummary | None,
+]:
+    """A single ReAct turn can legally call more than one visualization tool (e.g. an
+    ambiguous 'so sánh' question triggering both `request_chart` and
+    `request_dashboard_summary`) — the prompt asks the model not to, but nothing
+    enforces it. Left alone, the frontend stacks every non-null widget in the same
+    message bubble, which reads as a rendering bug ("2 kết quả cùng lúc"). Keep only the
+    most specific one, in priority order, and drop the rest before they ever reach the
+    frontend — this is the single source of truth for "at most one widget per turn"."""
+    widgets = (transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data)
+    keep = next((w for w in widgets if w is not None), None)
+    return tuple(w if w is keep else None for w in widgets)  # type: ignore[return-value]
+
+
+# Keys match the ChatResponse/ChatMessageOut field names — used both to pick which one
+# (of at most one, per _pick_single_widget) to persist, and to know which Pydantic model
+# to rebuild it with on the read path.
+_WIDGET_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
+    "chart_data": ChartData,
+    "dashboard_data": DashboardSummary,
+    "budget_card": BudgetCard,
+    "goal_simulation": GoalSimulation,
+    "transaction_list": TransactionListData,
+    "transaction_detail": TransactionDetail,
+}
+
+
+def _serialize_widget(
+    chart_data: ChartData | None,
+    dashboard_data: DashboardSummary | None,
+    budget_card: BudgetCard | None,
+    goal_simulation: GoalSimulation | None,
+    transaction_list: TransactionListData | None,
+    transaction_detail: TransactionDetail | None,
+) -> str | None:
+    """Encode whichever ONE widget this turn produced (see _pick_single_widget) as
+    ChatMessage.widget_json, so reloading chat history can show it again instead of
+    only the message text surviving — otherwise every chart/dashboard/list a user saw
+    disappears the moment they refresh the page or navigate back to Vunli AI."""
+    widgets = {
+        "chart_data": chart_data,
+        "dashboard_data": dashboard_data,
+        "budget_card": budget_card,
+        "goal_simulation": goal_simulation,
+        "transaction_list": transaction_list,
+        "transaction_detail": transaction_detail,
+    }
+    for kind, value in widgets.items():
+        if value is not None:
+            return json.dumps({"kind": kind, "data": value.model_dump(mode="json")})
+    return None
+
+
+def _deserialize_widget(widget_json: str | None) -> dict:
+    """Inverse of _serialize_widget — kwargs to spread into ChatMessageOut (e.g.
+    {"chart_data": ChartData(...)}), or {} when the message never had a widget or the
+    stored JSON is somehow unreadable (never fails the whole history request over one
+    bad row)."""
+    if not widget_json:
+        return {}
+    try:
+        payload = json.loads(widget_json)
+        model = _WIDGET_MODEL_BY_KIND[payload["kind"]]
+        return {payload["kind"]: model(**payload["data"])}
+    except Exception:
+        logger.warning("Failed to deserialize stored chat widget_json", exc_info=True)
+        return {}
+
+
+def _deserialize_citations(citations_json: str | None) -> list[WebCitation]:
+    """Inverse of the citations_json write in the /chat handler — [] when the message
+    cited nothing, or the stored JSON is somehow unreadable (never fails the whole
+    history request over one bad row)."""
+    if not citations_json:
+        return []
+    try:
+        return [WebCitation(**c) for c in json.loads(citations_json)]
+    except Exception:
+        logger.warning("Failed to deserialize stored chat citations_json", exc_info=True)
+        return []
+
+
+def _infer_tx_type_from_text(text: str) -> TxType | None:
+    """Best-effort: if the user's own message says 'chi tiêu'/'chi phí' (spending)
+    without also saying 'thu nhập' (income), they want expenses only — and vice versa.
+    Ambiguous or unspecified wording (e.g. 'giao dịch', 'thu chi') returns None, meaning
+    show both — same reasoning as `infer_day_range_from_text`, just for transaction
+    type instead of date range."""
+    lowered = text.lower()
+    wants_chi = "chi tiêu" in lowered or "chi phí" in lowered
+    wants_thu = "thu nhập" in lowered
+    if wants_chi and not wants_thu:
+        return TxType.chi
+    if wants_thu and not wants_chi:
+        return TxType.thu
+    return None
+
+
+# "lớn hơn 500k", "trên 1 triệu", "dưới 200 nghìn", "ít hơn 500.000đ" — comparison word
+# + number + optional Vietnamese magnitude unit.
+_AMOUNT_THRESHOLD_RE = re.compile(
+    r"(lớn hơn|nhỏ hơn|vượt quá|trên|dưới|ít hơn)\s+(\d+(?:[.,]\d+)?)\s*(k|nghìn|ngàn|triệu|tr)?",
+    re.IGNORECASE,
+)
+_AMOUNT_UNIT_MULTIPLIER = {"k": 1_000, "nghìn": 1_000, "ngàn": 1_000, "triệu": 1_000_000, "tr": 1_000_000}
+_AMOUNT_COMPARISON_WORDS = {
+    "lớn hơn": ">", "trên": ">", "vượt quá": ">",
+    "nhỏ hơn": "<", "dưới": "<", "ít hơn": "<",
+}
+
+
+def _infer_amount_threshold_from_text(text: str) -> tuple[str, int] | None:
+    """Best-effort extraction of an amount threshold like '> 500,000đ' from phrasing
+    such as 'chi tiêu nào lớn hơn 500k', 'giao dịch trên 1 triệu' — same
+    deterministic-backstop reasoning as `infer_day_range_from_text`/
+    `_infer_tx_type_from_text`, just for a numeric threshold instead of a date range or
+    transaction type. Returns (">"|"<", amount_in_đồng), or None when the phrasing
+    isn't present."""
+    match = _AMOUNT_THRESHOLD_RE.search(text.lower())
+    if not match:
+        return None
+    comparison = _AMOUNT_COMPARISON_WORDS[match.group(1)]
+    unit = (match.group(3) or "").lower()
+    if unit:
+        # A unit word implies "." is a genuine decimal point ("1.5 triệu" = 1,500,000).
+        try:
+            amount = round(float(match.group(2).replace(",", ".")) * _AMOUNT_UNIT_MULTIPLIER[unit])
+        except ValueError:
+            return None
+    else:
+        # No unit — the digits are already the full đồng amount, and "."/"," are
+        # thousands separators (matching src/services/csv_import.py's _parse_amount
+        # convention), not decimals: "500.000" means 500,000, not 500.
+        try:
+            amount = int(match.group(2).replace(".", "").replace(",", ""))
+        except ValueError:
+            return None
+    return comparison, amount
+
+
+def _matches_amount_threshold(amount: int, threshold: tuple[str, int] | None) -> bool:
+    if threshold is None:
+        return True
+    comparison, value = threshold
+    return abs(amount) > value if comparison == ">" else abs(amount) < value
+
+
+def _correct_transaction_list_range(
+    transaction_list: TransactionListData | None, user_message: str
+) -> TransactionListData | None:
+    """A model can drift on turning a relative day range ("từ ngày 1 đến ngày 15") into
+    the right `get_transactions` tool-call arguments — or skip start_date/end_date
+    entirely, returning the whole month instead, return both income and expense rows
+    when the user only asked about "chi tiêu", or ignore an amount threshold like "lớn
+    hơn 500k" entirely. `infer_day_range_from_text` is a deterministic (non-LLM) regex
+    match on that one common phrasing, so when it fires, trust it over whatever the
+    tool call actually did: narrow the widget's rows down to the range (and
+    transaction type / amount threshold, if the wording implies one) the user actually
+    asked for, and sort them chronologically (oldest first) so "từ ngày 1 đến 15" reads
+    starting at day 1 instead of the tool's own default newest-first order. No-op when
+    the phrasing isn't present, or there's no transaction_list widget this turn."""
+    if transaction_list is None:
+        return None
+    inferred_range = infer_day_range_from_text(user_message, datetime.now(VIETNAM_TIMEZONE).date())
+    if inferred_range is None:
+        return transaction_list
+    start, end = inferred_range
+    tx_type = _infer_tx_type_from_text(user_message)
+    amount_threshold = _infer_amount_threshold_from_text(user_message)
+    filtered = [
+        tx for tx in transaction_list.transactions
+        if start <= tx.tx_date <= end
+        and (tx_type is None or tx.type == tx_type)
+        and _matches_amount_threshold(tx.amount, amount_threshold)
+    ]
+    filtered.sort(key=lambda tx: tx.tx_date)
+    return TransactionListData(transactions=filtered)
+
+
+async def _ensure_transaction_list_for_day_range_query(
+    db: AsyncSession, user_id: int, transaction_list: TransactionListData | None,
+    has_other_widget: bool, user_message: str,
+) -> TransactionListData | None:
+    """A day-range spending question ("chi tiêu từ ngày 1 đến 15") should default to a
+    paginated transaction table (per product decision — a forced daily_spending chart
+    read as harder to scan than a flat table for this specific case) — but the model
+    might answer entirely in prose without calling get_transactions at all. When the
+    day-range phrasing is present and there's no transaction_list yet this turn, query
+    the real rows directly (bypassing the model's tool choice entirely, same approach
+    as the chart overrides below) so the table always appears with the exact right
+    data regardless of what the model did. No-op whenever a transaction_list already
+    exists (still narrowed to the range by `_correct_transaction_list_range` above), a
+    DIFFERENT widget already exists this turn (e.g. the user explicitly asked for a
+    chart instead — must not stack a table on top of it), or the phrasing doesn't
+    match."""
+    if transaction_list is not None or has_other_widget:
+        return transaction_list
+    inferred_range = infer_day_range_from_text(user_message, datetime.now(VIETNAM_TIMEZONE).date())
+    if inferred_range is None:
+        return None
+
+    start, end = inferred_range
+    stmt = (
+        select(Transaction, Category.name)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(Transaction.user_id == user_id, Transaction.tx_date.between(start, end))
+    )
+    tx_type = _infer_tx_type_from_text(user_message)
+    if tx_type is not None:
+        stmt = stmt.where(Transaction.type == tx_type)
+    amount_threshold = _infer_amount_threshold_from_text(user_message)
+    if amount_threshold is not None:
+        comparison, value = amount_threshold
+        column = func.abs(Transaction.amount)
+        stmt = stmt.where(column > value if comparison == ">" else column < value)
+    # Ascending (oldest first) so "từ ngày 1 đến 15" reads starting at day 1, not the
+    # newest-first order get_transactions itself defaults to.
+    stmt = stmt.order_by(Transaction.tx_date.asc(), Transaction.id.asc())
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return None
+    return TransactionListData(
+        transactions=[
+            TransactionListItem(
+                code=f"GD{tx.id}", tx_date=tx.tx_date, description=tx.description,
+                category_name=cat_name, type=tx.type, amount=tx.amount,
+            )
+            for tx, cat_name in rows
+        ]
+    )
+
+
+async def _maybe_chart_for_this_vs_last_month_query(
+    db: AsyncSession, user_id: int, chart_data: ChartData | None, dashboard_data: DashboardSummary | None,
+    user_message: str,
+) -> tuple[ChartData | None, DashboardSummary | None]:
+    """Per product spec, 'so sánh chi tiêu tháng này với tháng trước' should default to
+    a visual period_comparison chart — but the model can answer this correctly in prose
+    (even compute the right numbers via get_spending_summary) without ever calling
+    request_chart, same failure mode as the day-range case above. When
+    `is_this_vs_last_month_comparison` fires and no chart already exists this turn,
+    compute the real income/expense totals for both months directly (bypassing the
+    model's tool choice entirely) and synthesize the chart server-side."""
+    if chart_data is not None:
+        return chart_data, dashboard_data
+    if not is_this_vs_last_month_comparison(user_message):
+        return chart_data, dashboard_data
+
+    current_period = datetime.now(VIETNAM_TIMEZONE).date().strftime("%Y-%m")
+    prev_period = shift_period(current_period, -1)
+
+    def _label(period: str) -> str:
+        year, month = period.split("-")
+        return f"Tháng {int(month)}/{year}"
+
+    points = []
+    for period in (prev_period, current_period):
+        income, expense = await income_expense_totals(db, user_id, period)
+        points.append(ChartPoint(label=_label(period), income=income, expense=expense))
+
+    synthesized = ChartData(
+        chart_type="bar", title=f"So sánh thu/chi — {_label(prev_period)} vs {_label(current_period)}", data=points
+    )
+    return synthesized, None
 
 
 def _extract_suggested_replies(messages: list) -> list[str]:
@@ -219,6 +513,54 @@ _GENERIC_CLOSING_QUESTION_RE = re.compile(r"(?:^|\n)[ \t]*Bạn có[^\n?]{0,80}?
 
 def _strip_generic_closing_question(text: str) -> str:
     return _GENERIC_CLOSING_QUESTION_RE.sub("", text).rstrip()
+
+
+# A citation dropped inline as "([thebank.vn](https://...))" — the shape OpenAI's own
+# web-search tool tends to produce — or a bare "[label](url)" markdown link anywhere
+# else in the text. The system prompt already tells the model never to write source
+# names/URLs into its answer (the sidebar shows them instead), but it doesn't reliably
+# comply; this is the same "server strips what the model didn't obey" pattern as
+# `_strip_widget_restatement` above, just for inline links instead of restated data.
+_PARENTHESIZED_LINK_CITATION_RE = re.compile(r"\s*\(\[[^\]\n]*\]\(https?://[^\s)]+\)\)")
+_BARE_MARKDOWN_LINK_RE = re.compile(r"\[([^\]\n]*)\]\(https?://[^\s)]+\)")
+
+
+def _strip_inline_citation_links(text: str, has_citations: bool) -> str:
+    """When the turn actually has citations (shown in the sidebar), drop any inline
+    '([label](url))' or '[label](url)' the model wrote into the answer text itself —
+    keeps the surrounding prose (and a bare-link's own label text, since that can be a
+    meaningful noun phrase, not just a citation marker) but removes the redundant/noisy
+    link markup and URL. No-op when there are no citations this turn — an inline
+    markdown link on some other unrelated turn is left alone."""
+    if not has_citations:
+        return text
+    text = _PARENTHESIZED_LINK_CITATION_RE.sub("", text)
+    text = _BARE_MARKDOWN_LINK_RE.sub(r"\1", text)
+    return text
+
+
+# Despite explicit prompt rules not to, models sometimes restate a widget's own data as
+# a numbered/bulleted breakdown instead of a short comment — observed in two different
+# shapes: "1. **Ngày 15/08**:\n   - Đổ xăng: -75,000đ\n..." (bold headers) and plainer
+# "1. Đổ xăng - 75,000đ (15/08)\n2. Buffet cuối tuần - 350,000đ (14/08)\n..." (no bold
+# at all, just one row per line) — duplicating whatever the widget below already
+# renders and reading as a UI bug ("in đúp"). Two or more of these numbered/bulleted
+# lines in a row is the repeated structure that signals a restatement rather than one
+# legitimate bolded callout or a short bulleted comment.
+_REPEATED_LIST_LINE_RE = re.compile(r"(?:^|\n)[ \t]*(?:\d+[.\)]|[-*])[ \t]+\S.*$", re.MULTILINE)
+
+
+def _strip_widget_restatement(text: str, has_widget: bool) -> str:
+    """When a widget was actually shown this turn and the reply contains 2+ repeated
+    numbered/bulleted lines, keep only the text before the first one (the model's own
+    intro sentence) — same trim strategy as the suggestion-bullet fallback above, just
+    for a different shape of model non-compliance."""
+    if not has_widget:
+        return text
+    matches = list(_REPEATED_LIST_LINE_RE.finditer(text))
+    if len(matches) < 2:
+        return text
+    return text[: matches[0].start()].rstrip() or "Xem chi tiết đầy đủ ở widget bên dưới."
 
 
 _CITATION_TOOL_NAMES = {"research_web", "search_knowledge"}
@@ -353,6 +695,21 @@ async def chat(
         goal_simulation = _extract_goal_simulation(messages)
         transaction_list = _extract_transaction_list(messages)
         transaction_detail = _extract_transaction_detail(messages)
+        transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data = (
+            _pick_single_widget(
+                transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data
+            )
+        )
+        transaction_list = _correct_transaction_list_range(transaction_list, request.message)
+        has_other_widget = any(
+            w is not None for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_detail)
+        )
+        transaction_list = await _ensure_transaction_list_for_day_range_query(
+            db, uid, transaction_list, has_other_widget, request.message
+        )
+        chart_data, dashboard_data = await _maybe_chart_for_this_vs_last_month_query(
+            db, uid, chart_data, dashboard_data, request.message
+        )
         suggested_replies = _extract_suggested_replies(messages)
         if suggested_replies:
             # suggest_replies was actually called — that's authoritative, but the model
@@ -366,7 +723,13 @@ async def chat(
             )
             if not suggested_replies and used_rag_or_web_tool:
                 response_text = _strip_generic_closing_question(response_text)
+        has_widget = any(
+            w is not None
+            for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail)
+        )
+        response_text = _strip_widget_restatement(response_text, has_widget)
         citations = _extract_web_citations(messages)
+        response_text = _strip_inline_citation_links(response_text, bool(citations))
         ai_messages_with_usage = [m for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
         tokens = sum(m.usage_metadata.get("total_tokens", 0) for m in ai_messages_with_usage)
         prompt_tokens = sum(m.usage_metadata.get("input_tokens", 0) for m in ai_messages_with_usage) or None
@@ -380,6 +743,10 @@ async def chat(
             role=ChatRole.ai,
             content=response_text,
             proposal_id=proposal_ids[0] if proposal_ids else None,
+            widget_json=_serialize_widget(
+                chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail
+            ),
+            citations_json=json.dumps([c.model_dump(mode="json") for c in citations]) if citations else None,
         )
         db.add(ai_chat_message)
         agent_log = AgentLog(
@@ -454,7 +821,19 @@ async def get_chat_history(db: AsyncSession = Depends(get_db), user: User = Depe
             .order_by(ChatMessage.created_at, ChatMessage.id)
         )
     ).all()
-    return rows
+    return [
+        ChatMessageOut(
+            id=row.id,
+            role=row.role,
+            content=row.content,
+            proposal_id=row.proposal_id,
+            feedback=row.feedback,
+            created_at=row.created_at,
+            citations=_deserialize_citations(row.citations_json),
+            **_deserialize_widget(row.widget_json),
+        )
+        for row in rows
+    ]
 
 
 @router.delete("/chat/history", status_code=204)

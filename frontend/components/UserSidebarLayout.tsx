@@ -25,10 +25,10 @@ const navItems = [
 ] as const;
 
 const secondaryItems = [
-  { href: '/user/getting-started', label: 'Bắt đầu', icon: <StartIcon />, badge: null, color: '' },
-  { href: '/user/import-csv', label: 'Import sao kê', icon: <ImportIcon />, badge: null, color: '' },
-  { href: '/user/ocr', label: 'OCR Hóa đơn', icon: <OcrIcon />, badge: 'Nâng cao', color: 'violet' },
-  { href: '/user/system-states', label: 'System States', icon: <LayersIcon />, badge: 'Dev', color: 'slate' },
+  { href: '/user/getting-started', label: 'Bắt đầu', icon: <StartIcon /> },
+  { href: '/user/import-csv', label: 'Import sao kê', icon: <ImportIcon /> },
+  { href: '/user/ocr', label: 'OCR Hóa đơn', icon: <OcrIcon /> },
+  { href: '/user/system-states', label: 'System States', icon: <LayersIcon /> },
 ] as const;
 
 const POLL_MS = 30_000;
@@ -276,9 +276,6 @@ export default function UserSidebarLayout({ logout, children }: Props) {
                 className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-violet-700 bg-violet-50' : 'text-slate-600 hover:bg-slate-50'}`}>
                 <span className="text-slate-400">{item.icon}</span>
                 <span className={`flex-1 text-left ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
-                {item.badge && (
-                  <span className={`text-xs px-1.5 py-0.5 rounded-md font-semibold ${item.color === 'violet' ? 'text-violet-700 bg-violet-100' : 'text-slate-500 bg-slate-100'} ${collapsed ? 'lg:hidden' : ''}`}>{item.badge}</span>
-                )}
               </Link>
             );
           })}

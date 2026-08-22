@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Bot, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
@@ -68,12 +68,45 @@ const TIER_LABEL: Record<WebCitation['source_tier'], string> = {
   standard: 'Web', internal: 'Tài liệu nội bộ',
 };
 
+// Mirrors the trust hierarchy source_tier encodes — official/academic sources read as
+// more authoritative than a generic web result, so the badge should say so at a glance
+// instead of every tier looking like identical gray text.
+const TIER_BADGE_CLASS: Record<WebCitation['source_tier'], string> = {
+  official: 'bg-blue-50 text-blue-700', academic: 'bg-purple-50 text-purple-700',
+  nonprofit: 'bg-teal-50 text-teal-700', standard: 'bg-slate-100 text-slate-500',
+  internal: 'bg-amber-50 text-amber-700',
+};
+
+// A document/reference glyph — reused from the same fallback icon below it so the
+// collapsed rail reads as "citations", not the magnifying glass "search" affordance.
+const CitationIcon = ({ className }: { className?: string }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" />
+    <line x1="9" y1="14" x2="15" y2="14" /><line x1="9" y1="17" x2="13" y2="17" />
+  </svg>
+);
+
+// A failed favicon request (blocked network, no favicon at that domain) shouldn't show
+// a broken-image glyph — falls back to the same document icon used when the URL itself
+// can't be parsed, so both failure modes look identical to the user.
+function CitationFavicon({ url }: { url: string }) {
+  const favicon = faviconUrl(url);
+  const [failed, setFailed] = useState(false);
+  if (!favicon || failed) {
+    return <CitationIcon className="text-slate-400" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={favicon} alt="" className="w-5 h-5" onError={() => setFailed(true)} />
+  );
+}
+
 function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitation[]; collapsed: boolean; onToggle: () => void }) {
   if (collapsed) {
     return (
       <button onClick={onToggle} title="Mở bảng nguồn tham khảo"
         className="w-11 flex-shrink-0 border-l border-slate-100 bg-white flex flex-col items-center pt-4 gap-1.5 hover:bg-slate-50 transition-fast">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+        <CitationIcon className="text-slate-400" />
         <span className="text-[10px] font-bold text-slate-400">{citations.length}</span>
       </button>
     );
@@ -82,31 +115,33 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
   return (
     <div className="w-72 flex-shrink-0 border-l border-slate-100 bg-white flex flex-col">
       <div className="p-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
-        <span className="text-sm font-semibold text-slate-900">Nguồn tham khảo</span>
+        <span className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <CitationIcon className="text-slate-400" />
+          Nguồn tham khảo
+        </span>
         <button onClick={onToggle} title="Thu gọn" className="text-slate-400 hover:text-slate-600 transition-fast">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         {citations.map(c => {
-          const favicon = c.url ? faviconUrl(c.url) : null;
           const content = (
             <>
-              <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                {favicon ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={favicon} alt="" className="w-5 h-5" />
-                ) : (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
-                )}
+              <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                {c.url ? <CitationFavicon url={c.url} /> : <CitationIcon className="text-slate-400" />}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[12.5px] font-medium text-slate-900 truncate">{c.title}</p>
-                <p className="text-[11px] text-slate-400 truncate">{TIER_LABEL[c.source_tier]}{c.url ? ` · ${new URL(c.url).hostname.replace('www.', '')}` : ''}</p>
+                <p className="text-sm font-medium text-slate-900 truncate">{c.title}</p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex-shrink-0 ${TIER_BADGE_CLASS[c.source_tier]}`}>
+                    {TIER_LABEL[c.source_tier]}
+                  </span>
+                  {c.url && <span className="text-xs text-slate-400 truncate">{new URL(c.url).hostname.replace('www.', '')}</span>}
+                </div>
               </div>
             </>
           );
-          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm transition-fast";
+          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm transition-fast";
           return c.url ? (
             <a key={citationKey(c)} href={c.url} target="_blank" rel="noreferrer" title={c.cited_text ?? c.title}
               className={`${rowClass} hover:border-emerald-300 hover:shadow`}>
@@ -130,8 +165,8 @@ function MiniChart({ chart }: { chart: ChartData }) {
         <p className="text-xs font-semibold text-slate-900 mb-2">{chart.title}</p>
         <ResponsiveContainer width="100%" height={160}>
           <PieChart>
-            <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={3}>
-              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} stroke="none" />)}
+            <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={0}>
+              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} stroke="#fff" strokeWidth={2} />)}
             </Pie>
             <Tooltip formatter={(v) => fmtVnd(Number(v))} />
           </PieChart>
@@ -146,6 +181,12 @@ function MiniChart({ chart }: { chart: ChartData }) {
               <span className="font-mono font-semibold text-slate-700 flex-shrink-0">{fmtVnd(d.value ?? 0)}</span>
             </div>
           ))}
+        </div>
+        <div className="flex items-center justify-between text-xs p-1 mt-1 pt-2 border-t border-slate-100">
+          <span className="font-semibold text-slate-500">Tổng cộng</span>
+          <span className="font-mono font-bold text-slate-900">
+            {fmtVnd(chart.data.reduce((sum, d) => sum + (d.value ?? 0), 0))}
+          </span>
         </div>
       </div>
     );
@@ -351,25 +392,89 @@ function MiniGoalSimulation({ data }: { data: GoalSimulation }) {
   );
 }
 
+// "2026-08-15" -> "15/08/2026" — matches the DD/MM/YYYY convention used on the
+// Giao dịch page's own table (frontend/app/user/transactions/page.tsx).
+const fmtFullDate = (iso: string) => {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const TX_LIST_PAGE_SIZE = 6;
+
+// Mirrors the table + pagination on the Giao dịch page (frontend/app/user/transactions/
+// page.tsx) — a flat, scannable table reads better here than a chart for "what did I
+// spend between two dates", and keeps the two views of the same data consistent.
 function MiniTransactionList({ data, onPick }: { data: TransactionListData; onPick: (text: string) => void }) {
+  const [page, setPage] = useState(1);
+  const totalChi = data.transactions.filter(tx => tx.type === 'chi').reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
+  const totalThu = data.transactions.filter(tx => tx.type === 'thu').reduce((sum, tx) => sum + tx.amount, 0);
+  const totalPages = Math.max(1, Math.ceil(data.transactions.length / TX_LIST_PAGE_SIZE));
+  const paged = data.transactions.slice((page - 1) * TX_LIST_PAGE_SIZE, page * TX_LIST_PAGE_SIZE);
+  // Reflects what's actually in the (already filtered) result set — "Danh sách chi
+  // tiêu" when it's all expenses, "...thu nhập" when it's all income, the generic
+  // "...giao dịch" title only when both kinds are mixed together.
+  const title = totalChi > 0 && totalThu === 0 ? 'Danh sách chi tiêu'
+    : totalThu > 0 && totalChi === 0 ? 'Danh sách thu nhập'
+    : 'Danh sách giao dịch';
+
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[420px]">
-      <p className="text-xs font-semibold text-slate-900 mb-2">Danh sách giao dịch</p>
-      <div className="space-y-1">
-        {data.transactions.map(tx => (
-          <button key={tx.code} onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
-            className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-fast text-left">
-            <span className="flex-shrink-0 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold">{tx.code}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-slate-900 truncate">{tx.description}</p>
-              <p className="text-[10px] text-slate-400">{tx.tx_date} · {tx.category_name ?? 'Khác'}</p>
-            </div>
-            <span className={`text-xs font-mono font-semibold flex-shrink-0 ${tx.type === 'thu' ? 'text-emerald-600' : 'text-slate-700'}`}>
-              {tx.type === 'thu' ? '+' : ''}{fmtVnd(tx.amount)}
-            </span>
-          </button>
-        ))}
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden w-full max-w-[560px]">
+      <div className="flex items-center justify-between px-4 py-3">
+        <div>
+          <p className="text-xs font-semibold text-slate-900">{title}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">{data.transactions.length} giao dịch (tất cả các trang)</p>
+        </div>
+        <div className="flex items-center gap-3 font-mono text-[11px] font-semibold">
+          {totalThu > 0 && (
+            <span className="text-emerald-600" title="Tổng thu nhập (tất cả các trang)">Tổng thu +{fmtVnd(totalThu)}</span>
+          )}
+          {totalChi > 0 && (
+            <span className="text-slate-500" title="Tổng chi tiêu (tất cả các trang)">Tổng chi -{fmtVnd(totalChi)}</span>
+          )}
+        </div>
       </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-y border-slate-100 bg-slate-50">
+              {['Ngày', 'Nội dung', 'Loại', 'Danh mục', 'Số tiền'].map(h => (
+                <th key={h} className="text-left py-2 px-3 font-mono uppercase tracking-wide font-semibold text-slate-500 text-[10px]">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {paged.map(tx => (
+              <tr key={tx.code} onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
+                className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50 transition-fast cursor-pointer">
+                <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">{fmtFullDate(tx.tx_date)}</td>
+                <td className="py-2.5 px-3 font-medium text-slate-900 max-w-[160px] truncate">{tx.description}</td>
+                <td className="py-2.5 px-3">
+                  <span className={`px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
+                    {tx.type === 'thu' ? 'Thu nhập' : 'Chi tiêu'}
+                  </span>
+                </td>
+                <td className="py-2.5 px-3">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 whitespace-nowrap">{tx.category_name ?? 'Khác'}</span>
+                </td>
+                <td className={`py-2.5 px-3 font-mono font-semibold whitespace-nowrap ${tx.type === 'thu' ? 'text-emerald-600' : 'text-red-500'}`}>
+                  {tx.type === 'thu' ? '+' : ''}{fmtVnd(tx.amount)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-3 py-2.5 border-t border-slate-100">
+          <p className="text-[10px] text-slate-400">Trang {page} / {totalPages}</p>
+          <div className="flex gap-1.5">
+            <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}
+              className="px-2.5 py-1 text-[10px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-fast">← Trước</button>
+            <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}
+              className="px-2.5 py-1 text-[10px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-fast">Sau →</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -835,16 +940,122 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
   );
 }
 
+// Deliberately not a full Markdown parser (no library, no dependency) — just the
+// handful of constructs the model actually produces in a chat reply: bold, a heading
+// line (### ...), and numbered/bulleted list items. Anything else falls through to a
+// plain paragraph line, same as before.
+const renderInline = (line: string, keyPrefix: string) =>
+  line.split(/\*\*(.*?)\*\*/g).map((part, j) =>
+    j % 2 === 1 ? <strong key={`${keyPrefix}-${j}`} className="text-slate-900">{part}</strong> : part
+  );
+
+const isTableRow = (line: string) => {
+  const t = line.trim();
+  return t.startsWith('|') && t.endsWith('|') && t.length > 1;
+};
+
+const isTableSeparator = (line: string) =>
+  /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(line.trim());
+
+const splitTableRow = (line: string) =>
+  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+
 function renderAiText(text: string) {
-  return text.split('\n').map((line, i) => {
-    if (!line.trim()) return <div key={i} className="h-1" />;
-    const parts = line.split(/\*\*(.*?)\*\*/g);
-    return (
+  const lines = text.split('\n');
+  const out: ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (isTableRow(line) && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const header = splitTableRow(line);
+      const rows: string[][] = [];
+      let j = i + 2;
+      while (j < lines.length && isTableRow(lines[j])) {
+        rows.push(splitTableRow(lines[j]));
+        j++;
+      }
+      out.push(
+        <div key={i} className="overflow-x-auto">
+          <table className="text-sm border-collapse w-full">
+            <thead>
+              <tr>
+                {header.map((cell, ci) => (
+                  <th key={ci} className="text-left font-semibold text-slate-900 border-b border-slate-200 px-2 py-1 whitespace-nowrap">
+                    {renderInline(cell, `${i}-h-${ci}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="text-slate-500 border-b border-slate-100 px-2 py-1 align-top">
+                      {renderInline(cell, `${i}-${ri}-${ci}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      i = j;
+      continue;
+    }
+
+    if (!line.trim()) {
+      out.push(<div key={i} className="h-1" />);
+      i++;
+      continue;
+    }
+
+    const heading = line.match(/^#{1,3}\s+(.*)$/);
+    if (heading) {
+      out.push(
+        <p key={i} className="text-sm font-semibold text-slate-900 mt-2 first:mt-0">
+          {renderInline(heading[1], `${i}`)}
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    const numbered = line.match(/^(\d+)\.\s+(.*)$/);
+    if (numbered) {
+      out.push(
+        <p key={i} className="text-sm text-slate-500 leading-relaxed flex gap-1.5">
+          <span className="text-slate-400 font-medium flex-shrink-0">{numbered[1]}.</span>
+          <span>{renderInline(numbered[2], `${i}`)}</span>
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    const bullet = line.match(/^[-*]\s+(.*)$/);
+    if (bullet) {
+      out.push(
+        <p key={i} className="text-sm text-slate-500 leading-relaxed flex gap-1.5">
+          <span className="text-slate-400 flex-shrink-0">•</span>
+          <span>{renderInline(bullet[1], `${i}`)}</span>
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    out.push(
       <p key={i} className="text-sm text-slate-500 leading-relaxed">
-        {parts.map((part, j) => j % 2 === 1 ? <strong key={j} className="text-slate-900">{part}</strong> : part)}
+        {renderInline(line, `${i}`)}
       </p>
     );
-  });
+    i++;
+  }
+
+  return out;
 }
 
 const WELCOME_MESSAGE: Message = {
@@ -873,6 +1084,12 @@ export default function AiChat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  // A plain Date.now() can collide when two local messages are created in the same
+  // millisecond (e.g. the user-echo + AI-reply pair below) — React then misreconciles
+  // the two `key={msg.id}` list items instead of rendering both. An always-increasing
+  // counter guarantees distinct ids regardless of timing.
+  const messageIdCounter = useRef(Date.now());
+  const nextMessageId = () => ++messageIdCounter.current;
   const [speechSupported, setSpeechSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
@@ -934,7 +1151,18 @@ export default function AiChat() {
           setMessages(rows.map(r => ({
             id: r.id, role: r.role, text: r.content, proposalId: r.proposal_id ?? undefined,
             messageId: r.id, feedback: r.feedback ?? undefined,
+            chartData: r.chart_data ?? undefined,
+            dashboardData: r.dashboard_data ?? undefined,
+            budgetCard: r.budget_card ?? undefined,
+            goalSimulation: r.goal_simulation ?? undefined,
+            transactionList: r.transaction_list ?? undefined,
+            transactionDetail: r.transaction_detail ?? undefined,
+            citations: r.citations.length > 0 ? r.citations : undefined,
           })));
+          // Sources panel reflects the most recent cited answer only — same "replace,
+          // don't accumulate" rule sendMessage() applies for a live turn.
+          const lastCited = [...rows].reverse().find(r => r.citations.length > 0);
+          if (lastCited) setAllCitations(lastCited.citations);
         }
       })
       .catch(() => {})
@@ -972,15 +1200,15 @@ export default function AiChat() {
   };
 
   const sendMessage = async (text: string) => {
-    if (!text.trim() || loading) return;
-    const userMsg: Message = { id: Date.now(), role: 'user', text };
+    if (!text.trim() || loading || historyLoading) return;
+    const userMsg: Message = { id: nextMessageId(), role: 'user', text };
     setMessages(m => [...m, userMsg]);
     setInput('');
     setLoading(true);
     try {
       const { response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, suggested_replies, citations } = await sendChatMessage(text);
       const aiMsg: Message = {
-        id: Date.now() + 1,
+        id: nextMessageId(),
         role: 'ai',
         text: response,
         messageId: message_id ?? undefined,
@@ -1000,7 +1228,7 @@ export default function AiChat() {
       setAllCitations(citations);
     } catch {
       const errMsg: Message = {
-        id: Date.now() + 1,
+        id: nextMessageId(),
         role: 'ai',
         text: 'Xin lỗi, Vunli AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
       };
@@ -1013,42 +1241,42 @@ export default function AiChat() {
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = ''; // allow re-selecting the same file later
-    if (!file || loading) return;
+    if (!file || loading || historyLoading) return;
 
     const isStatement = /\.(csv|xlsx|xls|txt)$/i.test(file.name);
     const isImage = file.type.startsWith('image/');
     if (!isStatement && !isImage) {
       setMessages(m => [...m, {
-        id: Date.now(), role: 'ai',
+        id: nextMessageId(), role: 'ai',
         text: 'Chỉ hỗ trợ ảnh hóa đơn (JPG/PNG/WEBP) hoặc file sao kê CSV/Excel/TXT (.csv, .xlsx, .txt).',
       }]);
       return;
     }
 
-    setMessages(m => [...m, { id: Date.now(), role: 'user', text: `Đã đính kèm: ${file.name}` }]);
+    setMessages(m => [...m, { id: nextMessageId(), role: 'user', text: `Đã đính kèm: ${file.name}` }]);
     setLoading(true);
     try {
       if (isImage) {
         const result = await previewOcrScan(file);
         setMessages(m => [...m, result.is_receipt ? {
-          id: Date.now() + 1, role: 'ai',
+          id: nextMessageId(), role: 'ai',
           text: 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:',
           ocrResult: result,
         } : {
-          id: Date.now() + 1, role: 'ai',
+          id: nextMessageId(), role: 'ai',
           text: 'Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán, mình không nhận dạng được giao dịch nào — bạn thử chụp/tải lại đúng ảnh hóa đơn nhé.',
         }]);
       } else {
         const preview = await previewCsvImport(file);
         setMessages(m => [...m, {
-          id: Date.now() + 1, role: 'ai',
+          id: nextMessageId(), role: 'ai',
           text: `Mình đã đọc file, có ${preview.valid_count}/${preview.total} dòng hợp lệ. Bạn xem qua rồi xác nhận nhé:`,
           csvPreview: preview,
         }]);
       }
     } catch (err) {
       setMessages(m => [...m, {
-        id: Date.now() + 1, role: 'ai',
+        id: nextMessageId(), role: 'ai',
         text: err instanceof Error ? err.message : 'Không thể đọc file. Vui lòng thử lại.',
       }]);
     } finally {
@@ -1175,21 +1403,22 @@ export default function AiChat() {
       <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">
         <div className="flex gap-2.5">
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
-          <button onClick={() => fileInputRef.current?.click()} disabled={loading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel/TXT"
+          <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel/TXT"
             className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">
             <Paperclip className="w-4 h-4" />
           </button>
           {speechSupported && (
-            <button onClick={toggleListening} disabled={loading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nhập bằng giọng nói (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
+            <button onClick={toggleListening} disabled={loading || historyLoading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nhập bằng giọng nói (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
               className={`w-10 h-10 rounded-full border flex items-center justify-center transition-fast disabled:opacity-40 flex-shrink-0 ${listening ? 'border-red-300 bg-red-50 text-red-600 animate-pulse' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
               <Mic className="w-4 h-4" />
             </button>
           )}
           <input type="text" value={input} onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
+            disabled={historyLoading}
             placeholder="Hỏi Vunli AI về tài chính của bạn..."
-            className="flex-1 pl-[22px] pr-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast" />
-          <button onClick={() => sendMessage(input)} disabled={!input.trim() || loading}
+            className="flex-1 pl-[22px] pr-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast disabled:opacity-60" />
+          <button onClick={() => sendMessage(input)} disabled={!input.trim() || loading || historyLoading}
             className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center transition-fast hover:bg-emerald-700 disabled:opacity-40">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22,2 15,22 11,13 2,9"/></svg>
           </button>

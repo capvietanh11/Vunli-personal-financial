@@ -1,6 +1,6 @@
 import calendar
 import re
-from datetime import date
+from datetime import date, datetime
 
 from langchain_core.tools import BaseTool, tool
 from sqlalchemy import func, or_, select
@@ -47,21 +47,39 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
     """
 
     @tool(response_format="content_and_artifact")
-    async def get_transactions(period: str = "", tx_type: str = "", limit: int = 20) -> tuple[str, dict]:
-        """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ gần đây của người dùng (để liệt kê/tìm giao
-        dịch cụ thể) — KHÔNG dùng công cụ này để tính tổng/trung bình/so sánh, vì phải tự cộng
-        từ danh sách thô rất dễ sai (bỏ sót dòng, sai khoảng thời gian). Với MỌI câu hỏi dạng
-        tổng hợp (tổng chi bao nhiêu, chi nhiều nhất danh mục nào...), dùng get_spending_summary.
+    async def get_transactions(
+        period: str = "", tx_type: str = "", limit: int = 20, start_date: str = "", end_date: str = ""
+    ) -> tuple[str, dict]:
+        """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ gần đây của người dùng — dùng khi người dùng
+        muốn xem/tìm từng giao dịch cụ thể (ví dụ "liệt kê giao dịch tháng này"), VÀ đây cũng là
+        lựa chọn MẶC ĐỊNH cho câu hỏi tổng quan chi tiêu trong một khoảng ngày cụ thể khi người
+        dùng KHÔNG nói rõ muốn xem biểu đồ/trực quan (ví dụ "chi tiêu từ ngày 1 đến 15 thế nào",
+        "từ ngày 1 đến 15 tôi đã có những chi tiêu nào") — kết quả hiển thị thành bảng có phân
+        trang, dễ xem hơn ép vào biểu đồ. Chỉ dùng request_chart(chart_type="daily_spending")
+        thay vào đây khi người dùng nói rõ muốn xem biểu đồ/trực quan. KHÔNG dùng công cụ này để
+        tính tổng/trung bình/so sánh (dùng get_spending_summary).
 
         Mỗi giao dịch trả về kèm một mã (ví dụ "GD42") — hệ thống tự hiển thị danh sách này
-        thành widget có mã bấm được; khi người dùng bấm vào một mã, họ sẽ hỏi lại "xem chi tiết
-        giao dịch <mã>", lúc đó PHẢI gọi get_transaction_detail với đúng mã đó.
+        thành widget có mã bấm được VÀ đã hiển thị đầy đủ ngày/danh mục/số tiền của từng dòng —
+        TUYỆT ĐỐI KHÔNG tự liệt kê lại từng giao dịch bằng văn bản (không viết lại theo từng
+        ngày/gạch đầu dòng), chỉ nhận xét ngắn gọn (ví dụ tổng số dòng, khoảng thời gian) sau khi
+        gọi. Khi người dùng bấm vào một mã, họ sẽ hỏi lại "xem chi tiết giao dịch <mã>", lúc đó
+        PHẢI gọi get_transaction_detail với đúng mã đó.
 
         Args:
             period: Tháng cần lọc, định dạng "YYYY-MM". Để trống để lấy giao dịch gần đây nhất
-                không phân biệt tháng.
-            tx_type: "chi" để chỉ lấy chi tiêu, "thu" để chỉ lấy thu nhập, để trống để lấy cả hai.
+                không phân biệt tháng. Bỏ qua nếu đã dùng start_date/end_date.
+            tx_type: BẮT BUỘC truyền "chi" khi người dùng chỉ hỏi về CHI TIÊU/khoản chi (ví dụ
+                "tôi đã chi những gì", "chi tiêu từ ngày 1 đến 15 thế nào") — không để trống, vì
+                để trống sẽ trả về CẢ khoản thu (lương, thưởng...) lẫn khoản chi, gây nhiễu khi
+                người dùng chỉ hỏi riêng về chi tiêu. Tương tự, truyền "thu" khi chỉ hỏi về thu
+                nhập. Chỉ để trống khi người dùng hỏi chung chung về "giao dịch" (không phân biệt
+                thu/chi).
             limit: Số lượng giao dịch tối đa trả về (mặc định 20, tối đa 30).
+            start_date, end_date: Dùng khi người dùng hỏi một khoảng NGÀY cụ thể không khớp
+                trọn tháng (ví dụ "liệt kê giao dịch từ ngày 1 đến 15 tháng này") — định dạng
+                "YYYY-MM-DD", cả hai phải được điền cùng lúc, và khi đó ghi đè hoàn toàn
+                `period`. Để trống cho các câu hỏi theo trọn tháng hoặc không chỉ định.
         """
         capped_limit = max(1, min(limit, MAX_TRANSACTIONS_LIMIT))
         async with AsyncSessionLocal() as session:
@@ -70,7 +88,14 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                 .outerjoin(Category, Transaction.category_id == Category.id)
                 .where(Transaction.user_id == user_id)
             )
-            if period:
+            if start_date and end_date:
+                try:
+                    range_start = datetime.strptime(start_date, "%Y-%m-%d").date()
+                    range_end = datetime.strptime(end_date, "%Y-%m-%d").date()
+                except ValueError:
+                    return "start_date/end_date không hợp lệ, cần đúng định dạng YYYY-MM-DD.", {}
+                stmt = stmt.where(Transaction.tx_date.between(range_start, range_end))
+            elif period:
                 start, end = period_bounds(period)
                 stmt = stmt.where(Transaction.tx_date.between(start, end))
             if tx_type:
@@ -156,12 +181,18 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
     async def get_spending_summary(period: str = "", group_by: str = "") -> str:
         """Lấy tổng thu nhập, tổng chi tiêu, số dư — ĐÃ ĐƯỢC TÍNH SẴN bằng SQL trên toàn bộ
         dữ liệu thật, không phải cộng thủ công. LUÔN dùng công cụ này (không phải
-        get_transactions) cho MỌI câu hỏi tổng hợp: "tháng này tôi chi bao nhiêu", "tôi còn dư
-        bao nhiêu", "tôi chi nhiều nhất vào danh mục nào".
+        get_transactions) cho câu hỏi CHỈ CẦN một con số tổng: "tháng này tôi chi bao nhiêu",
+        "tôi còn dư bao nhiêu". KHÔNG dùng công cụ này (kể cả group_by="category") cho câu hỏi
+        muốn XEM danh sách/breakdown theo danh mục (ví dụ "tháng 7 tôi chi nhiều cho danh mục
+        nào nhất", "chi tiêu theo danh mục thế nào") — những câu đó PHẢI dùng
+        `chart_spending_by_category` thay vào đây, vì công cụ đó hiển thị thành widget có danh
+        sách từng danh mục kèm số tiền để người dùng tự đối chiếu, thay vì chỉ một câu văn bản.
 
         Args:
             period: Tháng cần xem, định dạng "YYYY-MM". Để trống để dùng tháng hiện tại.
-            group_by: "category" để chia nhỏ tổng chi tiêu theo từng danh mục. Để trống để chỉ
+            group_by: "category" để chia nhỏ tổng chi tiêu theo từng danh mục — CHỈ dùng khi cần
+                con số này cho một phép tính/so sánh nội bộ khác, không phải để hiển thị danh sách
+                cho người dùng xem (dùng chart_spending_by_category cho việc đó). Để trống để chỉ
                 lấy tổng thu/chi/số dư của cả tháng.
         """
         resolved_period = period or date.today().strftime("%Y-%m")

@@ -379,6 +379,18 @@ class ChatMessage(Base):
     # (unrated). Powers the admin Quality metric (feedback rate), a proxy for perceived
     # answer quality since there's no automated hallucination/faithfulness check.
     feedback: Mapped[str | None] = mapped_column(String(4), default=None)
+    # The one UI widget (chart/dashboard/budget card/goal simulation/transaction list or
+    # detail — src/api/routes.py's _pick_single_widget already guarantees at most one per
+    # turn) this AI message rendered, so reloading chat history shows it again instead of
+    # only the surrounding text — same reasoning as `proposal_id` above. JSON-encoded as
+    # {"kind": "chart_data", "data": {...}}; NULL when the turn produced no widget.
+    widget_json: Mapped[str | None] = mapped_column(Text, default=None)
+    # Web/knowledge-base citations this AI message cited (src/models/schemas.py
+    # WebCitation, JSON-encoded as a list) — same reload-survival reasoning as
+    # widget_json: without this, the "Nguồn tham khảo" sidebar goes empty on reload
+    # even though the answer was properly sourced. NULL/empty when the turn cited
+    # nothing.
+    citations_json: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="chat_messages")

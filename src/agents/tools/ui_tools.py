@@ -5,7 +5,7 @@ from sqlalchemy import func, or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, Transaction, TxType
-from src.services.analytics import income_expense_totals, spending_by_category
+from src.services.analytics import income_expense_totals, income_expense_totals_range, spending_by_category
 from src.services.period import period_bounds
 
 
@@ -81,9 +81,12 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
     async def chart_spending_by_category(period: str = "", months: int = 0) -> tuple[str, dict]:
         """Biểu đồ TRÒN: tỉ lệ chi tiêu theo TỪNG DANH MỤC trong một tháng (hoặc gộp nhiều
         tháng gần nhất). Dùng khi người dùng hỏi "chi tiêu theo danh mục", "chi vào đâu nhiều
-        nhất", "tỉ lệ chi tiêu" — mà KHÔNG nhắc tới một danh mục cụ thể nào. Nếu người dùng chỉ
-        muốn xem MỘT danh mục cụ thể qua thời gian, dùng `chart_category_over_time` thay vì
-        công cụ này. Sau khi gọi, chỉ nhận xét ngắn gọn, không liệt kê lại số liệu.
+        nhất", "tỉ lệ chi tiêu", "chi nhiều cho danh mục nào nhất" — mà KHÔNG nhắc tới một danh
+        mục cụ thể nào. Widget hiển thị đủ danh sách từng danh mục kèm số tiền VÀ tổng cộng để
+        người dùng tự đối chiếu — dùng công cụ này thay vì `get_spending_summary` bất cứ khi nào
+        người dùng muốn XEM breakdown theo danh mục, không chỉ một câu trả lời bằng văn bản. Nếu
+        người dùng chỉ muốn xem MỘT danh mục cụ thể qua thời gian, dùng `chart_category_over_time`
+        thay vì công cụ này. Sau khi gọi, chỉ nhận xét ngắn gọn, không liệt kê lại số liệu.
 
         Args:
             period: Tháng "mốc" (kết thúc), định dạng "YYYY-MM". Để trống để tự dùng tháng
@@ -168,6 +171,91 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
             }
 
     @tool(response_format="content_and_artifact")
+    async def chart_period_comparison(period: str = "", compare_period: str = "", category: str = "") -> tuple[str, dict]:
+        """Biểu đồ CỘT: so sánh trực tiếp thu/chi giữa HAI mốc thời gian cụ thể (ví dụ "so sánh
+        chi tiêu tháng này với tháng trước", "so sánh tháng 6 với tháng 7"). Dùng công cụ này
+        thay vì `chart_income_vs_expense` khi người dùng chỉ so sánh đúng 2 tháng/kỳ, không phải
+        xem xu hướng nhiều tháng liên tiếp. Sau khi gọi, chỉ nhận xét ngắn gọn, không liệt kê lại
+        số liệu.
+
+        Args:
+            period: Tháng THỨ NHẤT cần so sánh, định dạng "YYYY-MM". BẮT BUỘC trích xuất và điền
+                đúng tháng người dùng nêu ra — ví dụ "so sánh tháng 10 và tháng 7" → period=
+                "2026-10" (suy ra năm từ thời gian hệ thống hiện tại trong system prompt nếu
+                người dùng không nói rõ năm). "tháng này" → đúng tháng hiện tại theo thời gian hệ
+                thống. CHỈ để trống khi người dùng KHÔNG nêu tháng cụ thể nào (khi đó mặc định
+                dùng tháng hiện tại) — đừng để trống chỉ vì đã có compare_period.
+            compare_period: Tháng THỨ HAI để đối chiếu, định dạng "YYYY-MM". BẮT BUỘC điền nếu
+                người dùng nêu rõ tháng thứ hai — ví dụ "so sánh tháng 10 và tháng 7" →
+                compare_period="2026-07". CHỈ để trống khi người dùng không nói rõ tháng thứ hai
+                (ví dụ chỉ nói "tháng trước") — khi đó công cụ tự dùng tháng liền trước `period`.
+            category: Để trống để so sánh TOÀN BỘ thu/chi giữa hai tháng, hoặc điền tên một danh
+                mục chi tiêu để chỉ so sánh riêng danh mục đó (ví dụ "Ăn uống").
+        """
+        resolved_period = period or date.today().strftime("%Y-%m")
+        resolved_compare = compare_period or _shift_period(resolved_period, -1)
+        # Chronological order (older first) regardless of which one the caller passed as
+        # `period` vs `compare_period` — reads left-to-right naturally.
+        first, second = sorted([resolved_period, resolved_compare])
+
+        def _label(p: str) -> str:
+            year, month = p.split("-")
+            return f"Tháng {int(month)}/{year}"
+
+        async with AsyncSessionLocal() as session:
+            if category:
+                chi_categories = (
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType.chi,
+                            or_(Category.user_id.is_(None), Category.user_id == user_id),
+                        )
+                    )
+                ).all()
+                cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
+                if cat is None:
+                    return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}
+
+                points = []
+                for p in (first, second):
+                    start, end = period_bounds(p)
+                    spent = await session.scalar(
+                        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                            Transaction.user_id == user_id,
+                            Transaction.category_id == cat.id,
+                            Transaction.type == TxType.chi,
+                            Transaction.tx_date.between(start, end),
+                        )
+                    )
+                    points.append({"label": _label(p), "value": int(spent or 0)})
+                summary = "; ".join(f"{pt['label']}: {pt['value']:,}đ" for pt in points)
+                content = (
+                    f"Đã hiển thị biểu đồ so sánh chi tiêu '{cat.name}' giữa {_label(first)} và "
+                    f"{_label(second)}. Số liệu: {summary}."
+                )
+                return content, {
+                    "chart_type": "bar",
+                    "title": f"So sánh chi tiêu '{cat.name}' — {_label(first)} vs {_label(second)}",
+                    "data": points,
+                }
+
+            points = []
+            for p in (first, second):
+                start, end = period_bounds(p)
+                income, expense = await income_expense_totals_range(session, user_id, start, end)
+                points.append({"label": _label(p), "income": income, "expense": expense})
+            summary = "; ".join(f"{pt['label']}: thu {pt['income']:,}đ, chi {pt['expense']:,}đ" for pt in points)
+            content = (
+                f"Đã hiển thị biểu đồ so sánh thu/chi giữa {_label(first)} và {_label(second)}. "
+                f"Số liệu: {summary}."
+            )
+            return content, {
+                "chart_type": "bar",
+                "title": f"So sánh thu/chi — {_label(first)} vs {_label(second)}",
+                "data": points,
+            }
+
+    @tool(response_format="content_and_artifact")
     async def chart_goal_progress() -> tuple[str, dict]:
         """Biểu đồ CỘT: tiến độ từng MỤC TIÊU tiết kiệm (đã tiết kiệm vs còn thiếu). Dùng khi
         người dùng nói "theo mục tiêu", "tiến độ tiết kiệm", "so sánh các mục tiêu". Sau khi
@@ -191,12 +279,15 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
 
     @tool(response_format="content_and_artifact")
     async def chart_category_over_time(category: str, months: int = 0) -> tuple[str, dict]:
-        """Biểu đồ ĐƯỜNG: chi tiêu của MỘT danh mục cụ thể qua nhiều THÁNG. Dùng cho BẤT KỲ
-        câu hỏi nào nhắc tới một danh mục chi tiêu cụ thể qua thời gian — dù diễn đạt kiểu "xu
-        hướng" hay "so sánh" (ví dụ "chi tiêu ăn uống mấy tháng qua thế nào", "so sánh chi tiêu
-        danh mục giải trí 2 tháng 7 và 8") — LUÔN ưu tiên công cụ này hơn `chart_income_vs_expense`
-        bất cứ khi nào câu hỏi có tên một danh mục cụ thể. Sau khi gọi, chỉ nhận xét ngắn gọn,
-        không liệt kê lại số liệu.
+        """Biểu đồ ĐƯỜNG: XU HƯỚNG chi tiêu của MỘT danh mục cụ thể qua N THÁNG GẦN NHẤT tính từ
+        giao dịch mới nhất — không nhận tháng cụ thể, chỉ nhận SỐ LƯỢNG tháng. Dùng khi câu hỏi
+        nhắc tới một danh mục cụ thể mà KHÔNG nêu tên tháng nào (ví dụ "chi tiêu ăn uống mấy
+        tháng qua thế nào", "xu hướng chi tiêu giải trí gần đây") — LUÔN ưu tiên công cụ này hơn
+        `chart_income_vs_expense` trong trường hợp đó. NGƯỢC LẠI, nếu câu hỏi nêu rõ tên hai
+        tháng cụ thể cho một danh mục (ví dụ "so sánh chi tiêu danh mục giải trí tháng 7 và
+        tháng 8") — dùng `chart_period_comparison(category=...)` thay vì công cụ này, vì công cụ
+        này không thể chọn đúng hai tháng cụ thể mà chỉ luôn lấy N tháng gần nhất có dữ liệu. Sau
+        khi gọi, chỉ nhận xét ngắn gọn, không liệt kê lại số liệu.
 
         Args:
             category: Tên danh mục chi tiêu cần xem (ví dụ "Ăn uống", "Giải trí").
@@ -308,8 +399,8 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
         }
 
     return [
-        chart_spending_by_category, chart_income_vs_expense, chart_goal_progress,
-        chart_category_over_time, chart_spending_by_day,
+        chart_spending_by_category, chart_income_vs_expense, chart_period_comparison,
+        chart_goal_progress, chart_category_over_time, chart_spending_by_day,
     ]
 
 

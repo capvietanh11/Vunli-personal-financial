@@ -339,6 +339,45 @@ async def test_get_transactions_artifact_includes_clickable_codes(seeded_session
 
 
 @pytest.mark.asyncio
+async def test_get_transactions_custom_date_range_excludes_transactions_outside_it(seeded_session_factory):
+    from langchain_core.messages import ToolCall
+
+    async with seeded_session_factory() as session:
+        # Seeded fixture already has one transaction on 2025-08-01 ("Bún bò Huế") — add
+        # one inside the requested range and one clearly outside it.
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 8, 10), description="Trong khoảng",
+                type=TxType.chi, amount=-40000,
+            )
+        )
+        session.add(
+            Transaction(
+                user_id=1, category_id=1, tx_date=date(2025, 8, 22), description="Ngoài khoảng",
+                type=TxType.chi, amount=-30000,
+            )
+        )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    tool_call = ToolCall(
+        name="get_transactions", args={"start_date": "2025-08-01", "end_date": "2025-08-15"}, id="call_1", type="tool_call"
+    )
+    tool_message = await _tool(tools, "get_transactions").ainvoke(tool_call)
+
+    descriptions = {tx["description"] for tx in tool_message.artifact["transactions"]}
+    assert descriptions == {"Bún bò Huế", "Trong khoảng"}
+    assert "Ngoài khoảng" not in tool_message.content
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_invalid_date_range(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transactions").ainvoke({"start_date": "not-a-date", "end_date": "2025-08-15"})
+    assert "không hợp lệ" in result
+
+
+@pytest.mark.asyncio
 async def test_get_transaction_detail_by_code(seeded_session_factory):
     from langchain_core.messages import ToolCall
 
