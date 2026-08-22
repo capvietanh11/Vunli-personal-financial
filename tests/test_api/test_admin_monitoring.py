@@ -81,6 +81,14 @@ async def test_revenue_is_deterministic_and_internally_consistent(admin_client_w
     assert sum(p["revenue"] for p in body["by_plan"]) == body["total_revenue"]
     assert len(body["by_period"]) == 6
 
+    # Subscribers are tied to real users, not an invented count.
+    assert len(body["subscribers"]) == body["total_subscriptions"]
+    real_user_ids = {1, 2}  # user@finmate.vn, admin@finmate.vn — seeded by admin_client_with_db
+    for sub in body["subscribers"]:
+        assert sub["user_id"] in real_user_ids
+        assert sub["full_name"]
+        assert sub["plan"] in {"Cơ bản", "Plus", "Pro"}
+
 
 async def test_non_admin_cannot_access_monitoring_endpoints(client):
     for path in ("/api/v1/admin/user-metrics", "/api/v1/admin/feature-usage", "/api/v1/admin/revenue"):

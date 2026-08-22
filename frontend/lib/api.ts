@@ -609,12 +609,22 @@ export interface RevenuePeriodPoint {
   revenue: number;
 }
 
+export interface RevenueSubscriber {
+  user_id: number;
+  full_name: string;
+  email_masked: string | null;
+  plan: string;
+  price: number;
+  subscribed_since: string;
+}
+
 export interface RevenueMock {
   is_mock: boolean;
   total_revenue: number;
   total_subscriptions: number;
   by_plan: RevenuePlanBreakdown[];
   by_period: RevenuePeriodPoint[];
+  subscribers: RevenueSubscriber[];
 }
 
 export async function adminGetRevenue(): Promise<RevenueMock> {

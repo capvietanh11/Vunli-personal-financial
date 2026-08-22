@@ -1,9 +1,12 @@
 """Admin-facing system/user monitoring: real user-growth and feature-usage
 stats computed from actual DB rows, plus a clearly-marked mock revenue view —
 the app has no real subscription/billing system yet (see frontend/app/user/usage,
-"chưa thu phí"), so there is no real revenue data to report. The mock numbers
-are deterministic (seeded from total_users + period key), never random-per-request,
-so admins don't see figures flicker on every refresh.
+"chưa thu phí"), so there is no real revenue/subscription data to report. The
+mock revenue is attached to real User rows (not just an invented aggregate
+count): whether a given real user is a "subscriber", which plan, and when they
+"started paying" are all deterministically seeded from that user's own id/
+created_at, never random-per-request, so admins don't see the numbers — or
+which accounts they're attached to — change on every refresh.
 
 "Active" has no dedicated login-tracking column on User, so it's derived from
 real activity: a user counts as active on a day if they created a transaction
@@ -18,7 +21,7 @@ present in /admin/stats's cost_today_usd. New code, so it's done right here.
 
 import hashlib
 from collections import defaultdict
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +44,7 @@ from src.models.schemas import (
     RevenueMockOut,
     RevenuePeriodPoint,
     RevenuePlanBreakdown,
+    RevenueSubscriberOut,
     UserMetricsOut,
     UserMetricsPoint,
 )
@@ -152,13 +156,18 @@ async def get_feature_usage(db: AsyncSession) -> FeatureUsageOut:
     return FeatureUsageOut(items=items)
 
 
-# (name, monthly price VND, share of total mock subscribers) — invented figures
-# for demo purposes only; the app has no real pricing yet.
+# (name, monthly price VND, cumulative share threshold) — invented figures for
+# demo purposes only; the app has no real pricing yet. A subscribed user lands
+# on the first plan whose cumulative threshold their seeded plan-pick falls under.
 _MOCK_PLANS = [
     ("Cơ bản", 39_000, 0.65),
-    ("Plus", 89_000, 0.25),
-    ("Pro", 199_000, 0.10),
+    ("Plus", 89_000, 0.90),
+    ("Pro", 199_000, 1.00),
 ]
+
+# ~12% of users assumed paying — a plausible freemium conversion rate, not a
+# real measured number (there's no billing system to measure from yet).
+_MOCK_CONVERSION_RATE = 0.12
 
 
 def _seeded_fraction(key: str) -> float:
@@ -168,40 +177,78 @@ def _seeded_fraction(key: str) -> float:
     return int(digest[:8], 16) / 0xFFFFFFFF
 
 
+def _mask_email(email: str | None) -> str | None:
+    if not email or "@" not in email:
+        return None
+    local, domain = email.split("@", 1)
+    return f"{local[:2]}***@{domain}"
+
+
+def _mock_subscription_start(user: User) -> date:
+    """Deterministic "started paying" date: 1-45 days after the user's real
+    signup — a plausible trial-to-paid delay, not a real payment timestamp."""
+    offset_days = int(_seeded_fraction(f"vunli-sub-start-{user.id}") * 45) + 1
+    return user.created_at.date() + timedelta(days=offset_days)
+
+
 async def get_mock_revenue(db: AsyncSession) -> RevenueMockOut:
-    total_users = await db.scalar(select(func.count(User.id))) or 0
-    # ~12% of users assumed paying — a plausible freemium conversion rate, not a
-    # real measured number (there's no billing system to measure from yet).
-    total_subs = max(0, round(total_users * 0.12))
+    """Picks real users as mock subscribers (deterministically, by user.id) rather
+    than inventing a bare count — so admins can see exactly which real accounts
+    the mock revenue is attached to, not just an unverifiable aggregate number."""
+    users = (await db.scalars(select(User).order_by(User.id))).all()
 
-    by_plan: list[RevenuePlanBreakdown] = []
-    total_revenue = 0
-    assigned = 0
-    for i, (name, price, share) in enumerate(_MOCK_PLANS):
-        subs = round(total_subs * share) if i < len(_MOCK_PLANS) - 1 else total_subs - assigned
-        assigned += subs
-        revenue = subs * price
-        total_revenue += revenue
-        by_plan.append(RevenuePlanBreakdown(plan=name, subscribers=subs, price=price, revenue=revenue))
+    subscribers: list[tuple[User, str, int]] = []
+    for user in users:
+        if _seeded_fraction(f"vunli-sub-pick-{user.id}") >= _MOCK_CONVERSION_RATE:
+            continue
+        plan_pick = _seeded_fraction(f"vunli-sub-plan-{user.id}")
+        for name, price, cum_share in _MOCK_PLANS:
+            if plan_pick <= cum_share:
+                subscribers.append((user, name, price))
+                break
 
-    avg_price = round(total_revenue / total_subs) if total_subs else 0
+    total_revenue = sum(price for _, _, price in subscribers)
+
+    plan_totals = {name: [0, price] for name, price, _ in _MOCK_PLANS}
+    for _, plan_name, _price in subscribers:
+        plan_totals[plan_name][0] += 1
+    by_plan = [
+        RevenuePlanBreakdown(plan=name, subscribers=count, price=price, revenue=count * price)
+        for name, (count, price) in plan_totals.items()
+    ]
+
     today = datetime.utcnow().date()
     by_period: list[RevenuePeriodPoint] = []
     for i in range(5, -1, -1):
         month_index = today.month - 1 - i
         year = today.year + month_index // 12
         month = month_index % 12 + 1
-        period_key = f"{year}-{month:02d}"
-        growth = 0.55 + 0.09 * (5 - i)  # ramps from ~55% to 100% of current subs over 6 months
-        jitter = 0.9 + 0.2 * _seeded_fraction(f"vunli-revenue-{period_key}")
-        subs_this_month = max(0, round(total_subs * growth * jitter))
+        active = [
+            (user, price) for user, _plan_name, price in subscribers
+            if (_mock_subscription_start(user).year, _mock_subscription_start(user).month) <= (year, month)
+        ]
         by_period.append(
-            RevenuePeriodPoint(period=period_key, subscriptions=subs_this_month, revenue=subs_this_month * avg_price)
+            RevenuePeriodPoint(
+                period=f"{year}-{month:02d}",
+                subscriptions=len(active),
+                revenue=sum(price for _, price in active),
+            )
         )
 
     return RevenueMockOut(
         total_revenue=total_revenue,
-        total_subscriptions=total_subs,
+        total_subscriptions=len(subscribers),
         by_plan=by_plan,
         by_period=by_period,
+        subscribers=[
+            RevenueSubscriberOut(
+                user_id=user.id,
+                full_name=user.full_name,
+                email_masked=_mask_email(user.email),
+                plan=plan_name,
+                price=price,
+                subscribed_since=_mock_subscription_start(user).isoformat(),
+            )
+            for user, plan_name, price in subscribers
+        ],
     )

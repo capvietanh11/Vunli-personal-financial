@@ -172,6 +172,35 @@ export default function AdminMonitoring() {
             </tbody>
           </table>
         </div>
+
+        {/* Subscriber list — mock plan/price attached to real user accounts */}
+        {revenue.subscribers.length > 0 && (
+          <div className="mt-5 pt-5 border-t border-slate-100">
+            <p className="text-xs text-slate-500 mb-2">Gắn trên user thật — {revenue.subscribers.length} tài khoản được mô phỏng là đang trả phí</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-400 uppercase tracking-wide">
+                    <th className="font-medium pb-2">Người dùng</th>
+                    <th className="font-medium pb-2">Email</th>
+                    <th className="font-medium pb-2">Gói</th>
+                    <th className="font-medium pb-2 text-right">Bắt đầu trả phí</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {revenue.subscribers.map(s => (
+                    <tr key={s.user_id} className="border-t border-slate-100">
+                      <td className="py-2 text-slate-800">{s.full_name}</td>
+                      <td className="py-2 text-slate-500 font-mono text-xs">{s.email_masked ?? '—'}</td>
+                      <td className="py-2 text-slate-800">{s.plan}</td>
+                      <td className="py-2 text-right font-mono text-slate-500">{s.subscribed_since}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -723,15 +723,26 @@ class RevenuePeriodPoint(BaseModel):
     revenue: int
 
 
+class RevenueSubscriberOut(BaseModel):
+    user_id: int
+    full_name: str
+    email_masked: str | None
+    plan: str
+    price: int
+    subscribed_since: str = Field(description="YYYY-MM-DD — mô phỏng, không phải ngày thanh toán thật")
+
+
 class RevenueMockOut(BaseModel):
     is_mock: bool = Field(
         default=True,
-        description="Luôn true — app chưa có hệ thống thanh toán thật, số liệu mô phỏng theo total_users thật",
+        description="Luôn true — app chưa có hệ thống thanh toán thật; các user dưới đây là user THẬT, "
+        "nhưng việc họ có trả phí gói nào là mô phỏng (seeded theo user_id), không phải giao dịch thật",
     )
     total_revenue: int
     total_subscriptions: int
     by_plan: list[RevenuePlanBreakdown]
     by_period: list[RevenuePeriodPoint]
+    subscribers: list[RevenueSubscriberOut]
 
 
 class ToolFailureSample(BaseModel):
