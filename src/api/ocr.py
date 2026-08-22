@@ -43,6 +43,7 @@ async def preview_ocr_scan(
 
     category = next((c for c in categories if c.id == extraction.category_id), None)
     return OcrScanResult(
+        is_receipt=extraction.is_receipt,
         description=extraction.merchant,
         tx_date=extraction.tx_date,
         amount=extraction.amount,

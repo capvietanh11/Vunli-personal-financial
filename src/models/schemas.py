@@ -956,6 +956,7 @@ class RecurringTransactionOut(BaseModel):
 
 
 class OcrScanResult(BaseModel):
+    is_receipt: bool = Field(description="false nếu ảnh tải lên không phải hóa đơn — frontend chặn không cho lưu")
     description: str
     tx_date: date | None
     amount: int | None

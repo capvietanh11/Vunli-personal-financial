@@ -1030,10 +1030,13 @@ export default function AiChat() {
     try {
       if (isImage) {
         const result = await previewOcrScan(file);
-        setMessages(m => [...m, {
+        setMessages(m => [...m, result.is_receipt ? {
           id: Date.now() + 1, role: 'ai',
           text: 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:',
           ocrResult: result,
+        } : {
+          id: Date.now() + 1, role: 'ai',
+          text: 'Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán, mình không nhận dạng được giao dịch nào — bạn thử chụp/tải lại đúng ảnh hóa đơn nhé.',
         }]);
       } else {
         const preview = await previewCsvImport(file);

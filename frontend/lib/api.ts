@@ -1042,6 +1042,7 @@ export async function topupWallet(amount: number): Promise<Wallet> {
 // ---- OCR receipt scan ----
 
 export interface OcrScanResult {
+  is_receipt: boolean;
   description: string;
   tx_date: string | null;
   amount: number | null;

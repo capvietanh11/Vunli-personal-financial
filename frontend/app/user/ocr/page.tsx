@@ -70,6 +70,14 @@ export default function Ocr() {
     setStage('scanning');
     try {
       const result = await previewOcrScan(file);
+      if (!result.is_receipt) {
+        setError('Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán — vui lòng chụp/tải lên đúng ảnh hóa đơn.');
+        setStage('upload');
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        setPreviewUrl(null);
+        setFileMeta(null);
+        return;
+      }
       setScanResult(result);
       setForm({
         description: result.description || '',
