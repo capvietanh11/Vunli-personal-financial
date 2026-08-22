@@ -131,7 +131,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
         <ResponsiveContainer width="100%" height={160}>
           <PieChart>
             <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={3}>
-              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} />)}
+              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} stroke="none" />)}
             </Pie>
             <Tooltip formatter={(v) => fmtVnd(Number(v))} />
           </PieChart>
