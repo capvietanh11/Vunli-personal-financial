@@ -17,7 +17,7 @@ graph TB
         Tools --> RAG[search_knowledge]
         Tools --> WebT[research_web<br/>Gemini Search grounding]
         Tools --> Scenario[simulate_scenario<br/>what-if goal simulator]
-        Tools --> Widgets[UI widget tools<br/>request_chart / dashboard_summary / budget_card]
+        Tools --> Widgets[UI widget tools<br/>chart_* / dashboard_summary / budget_card]
         Recurring[Recurring-transaction detector<br/>date-gap + amount math, code only]
         Alerts[Alert scheduler<br/>DB/LLM health + error-rate threshold]
     end
@@ -43,7 +43,7 @@ graph LR
     Think -->|Tư vấn tài chính chung| RAGTool[search_knowledge<br/>RAG nội bộ, có trích dẫn]
     Think -->|Cần thông tin mới| WebTool[research_web<br/>có trích dẫn nguồn thật]
     Think -->|Muốn ghi/sửa dữ liệu| ProposeTool[propose_create_transaction /<br/>propose_budget_update / propose_create_goal]
-    Think -->|Cần biểu đồ/tổng quan| WidgetTool[request_chart /<br/>request_dashboard_summary / request_budget_card]
+    Think -->|Cần biểu đồ/tổng quan| WidgetTool[chart_* tools /<br/>request_dashboard_summary / request_budget_card]
     Think -->|"Nếu tôi giảm chi X thì..."| SimTool[simulate_scenario]
     DBTool --> Think
     RAGTool --> Think

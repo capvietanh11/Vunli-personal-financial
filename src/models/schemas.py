@@ -165,7 +165,7 @@ class ChatResponse(BaseModel):
     )
     chart_data: ChartData | None = Field(
         default=None,
-        description="Đặt khi agent gọi request_chart — số liệu tính thẳng từ DB, frontend vẽ biểu đồ trực tiếp",
+        description="Đặt khi agent gọi một trong các công cụ chart_* — số liệu tính thẳng từ DB, frontend vẽ biểu đồ trực tiếp",
     )
     dashboard_data: DashboardSummary | None = Field(
         default=None,

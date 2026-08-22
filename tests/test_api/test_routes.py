@@ -43,9 +43,9 @@ class _FakeUserInputRequestAgent:
 
 
 class _FakeChartAgent:
-    """Simulates a turn where the agent called request_chart — the frontend should
-    get the real numbers from the ToolMessage's artifact (computed server-side from
-    the DB), never anything the model said in its reply text."""
+    """Simulates a turn where the agent called chart_spending_by_category — the frontend
+    should get the real numbers from the ToolMessage's artifact (computed server-side
+    from the DB), never anything the model said in its reply text."""
 
     async def ainvoke(self, payload, config=None):
         return {
@@ -53,7 +53,7 @@ class _FakeChartAgent:
                 *payload["messages"],
                 ToolMessage(
                     content="Đã hiển thị biểu đồ chi tiêu theo danh mục tháng 2025-07.",
-                    name="request_chart",
+                    name="chart_spending_by_category",
                     tool_call_id="call_1",
                     artifact={
                         "chart_type": "pie",

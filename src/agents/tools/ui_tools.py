@@ -65,247 +65,252 @@ def _shift_period(period: str, delta_months: int) -> str:
 def build_chart_tools(user_id: int) -> list[BaseTool]:
     """Tools that render a real chart in the chat UI instead of a text description.
 
+    Split into one narrowly-named tool per chart shape (rather than one `request_chart`
+    tool with a `chart_type` string the model had to pick correctly from prose rules) —
+    tool-calling models are more reliable at choosing the right *tool* from a list of
+    clearly-named options than at choosing the right *parameter value* buried inside a
+    single do-everything tool, and each tool's own docstring only has to describe its
+    own use case instead of disambiguating against four others in one long paragraph.
+
     The numbers (and category colors) are computed here from the DB, then stashed as
     the ToolMessage's `artifact` — the model never sees or restates them as its own
     content, so the chart the frontend draws can't drift from the model's wording.
     """
 
     @tool(response_format="content_and_artifact")
-    async def request_chart(
-        chart_type: str, period: str = "", months: int = 0, category: str = "",
-        date_from: str = "", date_to: str = "",
-    ) -> tuple[str, dict]:
-        """Hiển thị một biểu đồ trực quan trong khung chat, dùng số liệu thật tính từ dữ liệu
-        của người dùng — KHÔNG phải do bạn ước lượng hay mô tả bằng văn bản.
-
-        Dùng công cụ này khi người dùng hỏi câu mang tính SO SÁNH hoặc THỐNG KÊ theo thời
-        gian/danh mục — không chỉ khi họ nói thẳng "xem biểu đồ" — hoặc khi trực quan hóa sẽ
-        giúp họ hiểu số liệu rõ hơn là một đoạn văn bản liệt kê con số (ví dụ "so sánh chi tiêu
-        tháng này với tháng trước", "chi tiêu từ ngày 1 đến 15 thế nào"). Sau khi gọi, chỉ cần
-        nhận xét ngắn gọn về biểu đồ đã hiển thị, không cần liệt kê lại toàn bộ số liệu.
+    async def chart_spending_by_category(period: str = "", months: int = 0) -> tuple[str, dict]:
+        """Biểu đồ TRÒN: tỉ lệ chi tiêu theo TỪNG DANH MỤC trong một tháng (hoặc gộp nhiều
+        tháng gần nhất). Dùng khi người dùng hỏi "chi tiêu theo danh mục", "chi vào đâu nhiều
+        nhất", "tỉ lệ chi tiêu" — mà KHÔNG nhắc tới một danh mục cụ thể nào. Nếu người dùng chỉ
+        muốn xem MỘT danh mục cụ thể qua thời gian, dùng `chart_category_over_time` thay vì
+        công cụ này. Sau khi gọi, chỉ nhận xét ngắn gọn, không liệt kê lại số liệu.
 
         Args:
-            chart_type: BẮT BUỘC chọn đúng loại theo câu hỏi của người dùng:
-                - "spending_by_category": tỉ lệ chi tiêu theo TỪNG DANH MỤC (biểu đồ tròn).
-                  Dùng khi người dùng nói "theo danh mục", "chi vào đâu nhiều nhất".
-                - "income_expense_trend": thu nhập vs chi tiêu theo TỪNG THÁNG (biểu đồ cột).
-                  Dùng khi người dùng muốn so sánh thu/chi qua nhiều tháng — kể cả khi họ chỉ
-                  nói "so sánh chi tiêu tháng này với tháng trước" (không nhắc thu nhập): vẫn
-                  dùng chart_type này với months=2, biểu đồ tự hiện cả hai cột.
-                - "goal_progress": tiến độ từng MỤC TIÊU tiết kiệm (biểu đồ cột: đã tiết kiệm
-                  vs còn thiếu). Dùng khi người dùng nói "theo mục tiêu", "tiến độ tiết kiệm".
-                - "category_trend": chi tiêu của MỘT danh mục cụ thể qua từng tháng (biểu đồ
-                  đường). Dùng khi người dùng muốn xem xu hướng của riêng một danh mục theo
-                  thời gian (ví dụ "chi tiêu ăn uống mấy tháng qua thế nào") — BẮT BUỘC kèm
-                  category.
-                - "spending_by_day": chi tiêu theo TỪNG NGÀY trong một khoảng ngày cụ thể (biểu
-                  đồ đường) — dùng khi người dùng nói tới một khoảng NGÀY, không phải tháng (ví
-                  dụ "chi tiêu từ ngày 1 đến 15", "tuần trước tôi chi thế nào") — BẮT BUỘC kèm
-                  date_from/date_to. Đừng dùng chart_type khác cho câu hỏi theo khoảng ngày vì
-                  chúng chỉ tính theo tháng, không tính đúng theo ngày lẻ.
-            period: Tháng "mốc" (kết thúc), định dạng "YYYY-MM" — chỉ áp dụng cho
-                "spending_by_category". Để trống để tự dùng tháng gần nhất có giao dịch.
-            months: BẮT BUỘC suy ra từ câu hỏi, đừng để mặc định nếu người dùng có nói khoảng
-                thời gian — ví dụ "3 tháng gần đây" → months=3, "cả năm"/"12 tháng" → months=12,
-                "quý này" → months=3, "so với tháng trước" → months=2. Ý nghĩa theo từng
-                chart_type:
-                - "spending_by_category": số tháng gộp lại tính đến `period` (mặc định 1 =
-                  chỉ một tháng). Ví dụ months=3 sẽ cộng dồn chi tiêu theo danh mục của 3
-                  tháng gần nhất thay vì chỉ một tháng.
-                - "income_expense_trend" / "category_trend": số tháng hiển thị trên trục
-                  thời gian (mặc định 6, tối đa 24).
-                - "goal_progress" / "spending_by_day": không dùng.
-            category: BẮT BUỘC khi chart_type="category_trend" — tên danh mục chi tiêu cần
-                xem xu hướng (ví dụ "Ăn uống"). Bỏ trống với các chart_type khác.
-            date_from: BẮT BUỘC khi chart_type="spending_by_day" — ngày bắt đầu, định dạng
-                "YYYY-MM-DD". Bỏ trống với các chart_type khác.
-            date_to: BẮT BUỘC khi chart_type="spending_by_day" — ngày kết thúc, định dạng
-                "YYYY-MM-DD" (tối đa cách date_from 62 ngày). Bỏ trống với các chart_type khác.
+            period: Tháng "mốc" (kết thúc), định dạng "YYYY-MM". Để trống để tự dùng tháng
+                gần nhất có giao dịch.
+            months: Số tháng gộp lại tính đến `period` — mặc định 1 (chỉ một tháng). Ví dụ
+                months=3 sẽ cộng dồn chi tiêu theo danh mục của 3 tháng gần nhất.
         """
         async with AsyncSessionLocal() as session:
-            if chart_type == "spending_by_category":
-                resolved_period = period
-                if not resolved_period:
-                    latest_date = await session.scalar(
-                        select(Transaction.tx_date)
-                        .where(Transaction.user_id == user_id)
-                        .order_by(Transaction.tx_date.desc())
-                        .limit(1)
-                    )
-                    if not latest_date:
-                        return "Người dùng chưa có giao dịch nào, không thể vẽ biểu đồ.", {}
-                    resolved_period = latest_date.strftime("%Y-%m")
-
-                span = max(1, months)
-                start_period = _shift_period(resolved_period, -(span - 1))
-                breakdown = await spending_by_category(
-                    session, user_id, start_period, resolved_period if span > 1 else None
+            resolved_period = period
+            if not resolved_period:
+                latest_date = await session.scalar(
+                    select(Transaction.tx_date)
+                    .where(Transaction.user_id == user_id)
+                    .order_by(Transaction.tx_date.desc())
+                    .limit(1)
                 )
-                if not breakdown:
-                    return "Không có chi tiêu nào trong khoảng thời gian này để vẽ biểu đồ.", {}
-
-                points = [{"label": name, "value": total, "color": color} for name, total, color in breakdown]
-                summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
-                period_label = resolved_period if span == 1 else f"{start_period} → {resolved_period}"
-                content = f"Đã hiển thị biểu đồ chi tiêu theo danh mục ({period_label}). Số liệu: {summary}."
-                return content, {
-                    "chart_type": "pie",
-                    "title": f"Chi tiêu theo danh mục — {period_label}",
-                    "data": points,
-                }
-
-            if chart_type == "income_expense_trend":
-                span = min(max(months or 6, 2), 24)
-                rows = (
-                    await session.execute(
-                        select(Transaction.tx_date, Transaction.amount).where(Transaction.user_id == user_id)
-                    )
-                ).all()
-                if not rows:
+                if not latest_date:
                     return "Người dùng chưa có giao dịch nào, không thể vẽ biểu đồ.", {}
+                resolved_period = latest_date.strftime("%Y-%m")
 
-                buckets: dict[str, dict[str, int]] = {}
-                for tx_date, amount in rows:
-                    key = tx_date.strftime("%Y-%m")
-                    bucket = buckets.setdefault(key, {"income": 0, "expense": 0})
-                    if amount > 0:
-                        bucket["income"] += amount
-                    else:
-                        bucket["expense"] += abs(amount)
+            span = max(1, months)
+            start_period = _shift_period(resolved_period, -(span - 1))
+            breakdown = await spending_by_category(
+                session, user_id, start_period, resolved_period if span > 1 else None
+            )
+            if not breakdown:
+                return "Không có chi tiêu nào trong khoảng thời gian này để vẽ biểu đồ.", {}
 
-                recent_months = sorted(buckets)[-span:]
-                points = [
-                    {"label": f"T{int(m.split('-')[1])}", "income": buckets[m]["income"], "expense": buckets[m]["expense"]}
-                    for m in recent_months
-                ]
-                summary = "; ".join(f"{p['label']}: thu {p['income']:,}đ, chi {p['expense']:,}đ" for p in points)
-                content = f"Đã hiển thị biểu đồ thu nhập và chi tiêu {len(points)} tháng gần nhất. Số liệu: {summary}."
-                return content, {
-                    "chart_type": "bar",
-                    "title": f"Thu nhập vs Chi tiêu — {len(points)} tháng gần nhất",
-                    "data": points,
-                }
+            points = [{"label": name, "value": total, "color": color} for name, total, color in breakdown]
+            summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
+            period_label = resolved_period if span == 1 else f"{start_period} → {resolved_period}"
+            content = f"Đã hiển thị biểu đồ chi tiêu theo danh mục ({period_label}). Số liệu: {summary}."
+            return content, {
+                "chart_type": "pie",
+                "title": f"Chi tiêu theo danh mục — {period_label}",
+                "data": points,
+            }
 
-            if chart_type == "goal_progress":
-                goals = (await session.scalars(select(Goal).where(Goal.user_id == user_id))).all()
-                if not goals:
-                    return "Người dùng chưa có mục tiêu tiết kiệm nào, không thể vẽ biểu đồ.", {}
+    @tool(response_format="content_and_artifact")
+    async def chart_income_vs_expense(months: int = 0) -> tuple[str, dict]:
+        """Biểu đồ CỘT: tổng thu nhập vs tổng chi tiêu theo TỪNG THÁNG, nhiều tháng liên tiếp.
+        Dùng cho câu hỏi so sánh/xu hướng thu chi TỔNG QUÁT theo tháng — kể cả khi người dùng
+        chỉ nói "so sánh chi tiêu tháng này với tháng trước" (không nhắc thu nhập, months=2:
+        biểu đồ tự hiện cả hai cột). CHỈ dùng khi KHÔNG nhắc tới một danh mục cụ thể nào — nếu
+        có tên danh mục, dùng `chart_category_over_time` thay vì công cụ này. Sau khi gọi, chỉ
+        nhận xét ngắn gọn, không liệt kê lại số liệu.
 
-                points = [
-                    {"label": g.name, "value": g.saved_amount, "target": g.target_amount}
-                    for g in sorted(goals, key=lambda g: g.saved_amount / g.target_amount if g.target_amount else 0)
-                ]
-                summary = "; ".join(f"{p['label']}: {p['value']:,}đ/{p['target']:,}đ" for p in points)
-                content = f"Đã hiển thị biểu đồ tiến độ mục tiêu tiết kiệm. Số liệu: {summary}."
-                return content, {
-                    "chart_type": "bar",
-                    "title": "Tiến độ mục tiêu tiết kiệm",
-                    "data": points,
-                }
+        Args:
+            months: Số tháng hiển thị trên trục thời gian — mặc định 6, tối đa 24. Suy ra từ
+                câu hỏi, ví dụ "so với tháng trước" → months=2, "quý này" → months=3.
+        """
+        async with AsyncSessionLocal() as session:
+            span = min(max(months or 6, 2), 24)
+            rows = (
+                await session.execute(
+                    select(Transaction.tx_date, Transaction.amount).where(Transaction.user_id == user_id)
+                )
+            ).all()
+            if not rows:
+                return "Người dùng chưa có giao dịch nào, không thể vẽ biểu đồ.", {}
 
-            if chart_type == "category_trend":
-                if not category:
-                    return "Cần chỉ rõ tên danh mục (category) để vẽ biểu đồ xu hướng theo danh mục.", {}
+            buckets: dict[str, dict[str, int]] = {}
+            for tx_date, amount in rows:
+                key = tx_date.strftime("%Y-%m")
+                bucket = buckets.setdefault(key, {"income": 0, "expense": 0})
+                if amount > 0:
+                    bucket["income"] += amount
+                else:
+                    bucket["expense"] += abs(amount)
 
-                chi_categories = (
-                    await session.scalars(
-                        select(Category).where(
-                            Category.type == TxType.chi,
-                            or_(Category.user_id.is_(None), Category.user_id == user_id),
-                        )
+            recent_months = sorted(buckets)[-span:]
+            points = [
+                {"label": f"T{int(m.split('-')[1])}", "income": buckets[m]["income"], "expense": buckets[m]["expense"]}
+                for m in recent_months
+            ]
+            summary = "; ".join(f"{p['label']}: thu {p['income']:,}đ, chi {p['expense']:,}đ" for p in points)
+            content = f"Đã hiển thị biểu đồ thu nhập và chi tiêu {len(points)} tháng gần nhất. Số liệu: {summary}."
+            return content, {
+                "chart_type": "bar",
+                "title": f"Thu nhập vs Chi tiêu — {len(points)} tháng gần nhất",
+                "data": points,
+            }
+
+    @tool(response_format="content_and_artifact")
+    async def chart_goal_progress() -> tuple[str, dict]:
+        """Biểu đồ CỘT: tiến độ từng MỤC TIÊU tiết kiệm (đã tiết kiệm vs còn thiếu). Dùng khi
+        người dùng nói "theo mục tiêu", "tiến độ tiết kiệm", "so sánh các mục tiêu". Sau khi
+        gọi, chỉ nhận xét ngắn gọn, không liệt kê lại số liệu."""
+        async with AsyncSessionLocal() as session:
+            goals = (await session.scalars(select(Goal).where(Goal.user_id == user_id))).all()
+            if not goals:
+                return "Người dùng chưa có mục tiêu tiết kiệm nào, không thể vẽ biểu đồ.", {}
+
+            points = [
+                {"label": g.name, "value": g.saved_amount, "target": g.target_amount}
+                for g in sorted(goals, key=lambda g: g.saved_amount / g.target_amount if g.target_amount else 0)
+            ]
+            summary = "; ".join(f"{p['label']}: {p['value']:,}đ/{p['target']:,}đ" for p in points)
+            content = f"Đã hiển thị biểu đồ tiến độ mục tiêu tiết kiệm. Số liệu: {summary}."
+            return content, {
+                "chart_type": "bar",
+                "title": "Tiến độ mục tiêu tiết kiệm",
+                "data": points,
+            }
+
+    @tool(response_format="content_and_artifact")
+    async def chart_category_over_time(category: str, months: int = 0) -> tuple[str, dict]:
+        """Biểu đồ ĐƯỜNG: chi tiêu của MỘT danh mục cụ thể qua nhiều THÁNG. Dùng cho BẤT KỲ
+        câu hỏi nào nhắc tới một danh mục chi tiêu cụ thể qua thời gian — dù diễn đạt kiểu "xu
+        hướng" hay "so sánh" (ví dụ "chi tiêu ăn uống mấy tháng qua thế nào", "so sánh chi tiêu
+        danh mục giải trí 2 tháng 7 và 8") — LUÔN ưu tiên công cụ này hơn `chart_income_vs_expense`
+        bất cứ khi nào câu hỏi có tên một danh mục cụ thể. Sau khi gọi, chỉ nhận xét ngắn gọn,
+        không liệt kê lại số liệu.
+
+        Args:
+            category: Tên danh mục chi tiêu cần xem (ví dụ "Ăn uống", "Giải trí").
+            months: Số tháng hiển thị trên trục thời gian — mặc định 6, tối đa 24. Suy ra từ
+                câu hỏi, ví dụ "2 tháng 7 và 8" → months=2.
+        """
+        async with AsyncSessionLocal() as session:
+            chi_categories = (
+                await session.scalars(
+                    select(Category).where(
+                        Category.type == TxType.chi,
+                        or_(Category.user_id.is_(None), Category.user_id == user_id),
                     )
-                ).all()
-                # Matched in Python, not SQL — SQLite's LOWER() is ASCII-only and mangles
-                # Vietnamese diacritics, same reasoning as elsewhere in this codebase.
-                cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
-                if cat is None:
-                    return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}
+                )
+            ).all()
+            # Matched in Python, not SQL — SQLite's LOWER() is ASCII-only and mangles
+            # Vietnamese diacritics, same reasoning as elsewhere in this codebase.
+            cat = next((c for c in chi_categories if c.name.lower() == category.lower()), None)
+            if cat is None:
+                return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}
 
-                span = min(max(months or 6, 2), 24)
-                rows = (
-                    await session.execute(
-                        select(Transaction.tx_date, Transaction.amount).where(
-                            Transaction.user_id == user_id,
-                            Transaction.category_id == cat.id,
-                            Transaction.type == TxType.chi,
-                        )
+            span = min(max(months or 6, 2), 24)
+            rows = (
+                await session.execute(
+                    select(Transaction.tx_date, Transaction.amount).where(
+                        Transaction.user_id == user_id,
+                        Transaction.category_id == cat.id,
+                        Transaction.type == TxType.chi,
                     )
-                ).all()
-                if not rows:
-                    return f"Chưa có chi tiêu nào cho danh mục '{cat.name}'.", {}
+                )
+            ).all()
+            if not rows:
+                return f"Chưa có chi tiêu nào cho danh mục '{cat.name}'.", {}
 
-                buckets: dict[str, int] = {}
-                for tx_date, amount in rows:
-                    key = tx_date.strftime("%Y-%m")
-                    buckets[key] = buckets.get(key, 0) + abs(amount)
+            buckets: dict[str, int] = {}
+            for tx_date, amount in rows:
+                key = tx_date.strftime("%Y-%m")
+                buckets[key] = buckets.get(key, 0) + abs(amount)
 
-                recent_months = sorted(buckets)[-span:]
-                points = [{"label": f"T{int(m.split('-')[1])}", "value": buckets[m]} for m in recent_months]
-                summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
-                content = f"Đã hiển thị biểu đồ xu hướng chi tiêu '{cat.name}' {len(points)} tháng gần nhất. Số liệu: {summary}."
-                return content, {
-                    "chart_type": "line",
-                    "title": f"Xu hướng chi tiêu — {cat.name}",
-                    "data": points,
-                }
+            recent_months = sorted(buckets)[-span:]
+            points = [{"label": f"T{int(m.split('-')[1])}", "value": buckets[m]} for m in recent_months]
+            summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points)
+            content = f"Đã hiển thị biểu đồ xu hướng chi tiêu '{cat.name}' {len(points)} tháng gần nhất. Số liệu: {summary}."
+            return content, {
+                "chart_type": "line",
+                "title": f"Xu hướng chi tiêu — {cat.name}",
+                "data": points,
+            }
 
-            if chart_type == "spending_by_day":
-                if not date_from or not date_to:
-                    return "Cần chỉ rõ date_from và date_to (định dạng YYYY-MM-DD) để vẽ biểu đồ chi tiêu theo ngày.", {}
-                try:
-                    start = date.fromisoformat(date_from)
-                    end = date.fromisoformat(date_to)
-                except ValueError:
-                    return "date_from/date_to phải đúng định dạng YYYY-MM-DD.", {}
-                if start > end:
-                    start, end = end, start
-                if (end - start).days > 62:
-                    return (
-                        "Khoảng ngày quá dài để vẽ biểu đồ theo từng ngày (tối đa 62 ngày) — "
-                        "dùng chart_type='income_expense_trend' hoặc 'spending_by_category' cho khoảng dài hơn.",
-                        {},
-                    )
+    @tool(response_format="content_and_artifact")
+    async def chart_spending_by_day(date_from: str, date_to: str) -> tuple[str, dict]:
+        """Biểu đồ ĐƯỜNG: chi tiêu theo TỪNG NGÀY trong một khoảng ngày cụ thể (tối đa 62
+        ngày). Dùng khi người dùng hỏi về một khoảng NGÀY, không phải tháng (ví dụ "chi tiêu từ
+        ngày 1 đến 15", "tuần trước tôi chi thế nào", "3 ngày qua") — các công cụ biểu đồ khác
+        chỉ tính theo tháng, không tính đúng theo ngày lẻ. Tự tính date_from/date_to từ THỜI
+        GIAN HỆ THỐNG HIỆN TẠI trong system prompt, đừng hỏi lại người dùng ngày hôm nay. Sau
+        khi gọi, chỉ nhận xét ngắn gọn, không liệt kê lại số liệu.
 
-                rows = (
-                    await session.execute(
-                        select(Transaction.tx_date, Transaction.amount).where(
-                            Transaction.user_id == user_id,
-                            Transaction.tx_date.between(start, end),
-                            Transaction.type == TxType.chi,
-                        )
-                    )
-                ).all()
-                if not rows:
-                    return f"Không có chi tiêu nào từ {start.isoformat()} đến {end.isoformat()}.", {}
-
-                daily_totals: dict[str, int] = {}
-                for tx_date, amount in rows:
-                    key = tx_date.isoformat()
-                    daily_totals[key] = daily_totals.get(key, 0) + abs(amount)
-
-                points = []
-                cursor = start
-                while cursor <= end:
-                    key = cursor.isoformat()
-                    points.append({"label": f"{cursor.day}/{cursor.month}", "value": daily_totals.get(key, 0)})
-                    cursor += timedelta(days=1)
-
-                summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points if p["value"])
-                period_label = f"{start.strftime('%d/%m')} → {end.strftime('%d/%m')}"
-                content = f"Đã hiển thị biểu đồ chi tiêu theo ngày ({period_label}). Số liệu: {summary}."
-                return content, {
-                    "chart_type": "line",
-                    "title": f"Chi tiêu theo ngày — {period_label}",
-                    "data": points,
-                }
-
+        Args:
+            date_from: Ngày bắt đầu, định dạng "YYYY-MM-DD".
+            date_to: Ngày kết thúc, định dạng "YYYY-MM-DD" (tối đa cách date_from 62 ngày).
+        """
+        try:
+            start = date.fromisoformat(date_from)
+            end = date.fromisoformat(date_to)
+        except ValueError:
+            return "date_from/date_to phải đúng định dạng YYYY-MM-DD.", {}
+        if start > end:
+            start, end = end, start
+        if (end - start).days > 62:
             return (
-                f"Loại biểu đồ '{chart_type}' không được hỗ trợ. Dùng 'spending_by_category', "
-                "'income_expense_trend', 'goal_progress', 'category_trend', hoặc 'spending_by_day'.",
+                "Khoảng ngày quá dài để vẽ biểu đồ theo từng ngày (tối đa 62 ngày) — "
+                "dùng chart_income_vs_expense hoặc chart_spending_by_category cho khoảng dài hơn.",
                 {},
             )
 
-    return [request_chart]
+        async with AsyncSessionLocal() as session:
+            rows = (
+                await session.execute(
+                    select(Transaction.tx_date, Transaction.amount).where(
+                        Transaction.user_id == user_id,
+                        Transaction.tx_date.between(start, end),
+                        Transaction.type == TxType.chi,
+                    )
+                )
+            ).all()
+        if not rows:
+            return f"Không có chi tiêu nào từ {start.isoformat()} đến {end.isoformat()}.", {}
+
+        daily_totals: dict[str, int] = {}
+        for tx_date, amount in rows:
+            key = tx_date.isoformat()
+            daily_totals[key] = daily_totals.get(key, 0) + abs(amount)
+
+        points = []
+        cursor = start
+        while cursor <= end:
+            key = cursor.isoformat()
+            points.append({"label": f"{cursor.day}/{cursor.month}", "value": daily_totals.get(key, 0)})
+            cursor += timedelta(days=1)
+
+        summary = "; ".join(f"{p['label']}: {p['value']:,}đ" for p in points if p["value"])
+        period_label = f"{start.strftime('%d/%m')} → {end.strftime('%d/%m')}"
+        content = f"Đã hiển thị biểu đồ chi tiêu theo ngày ({period_label}). Số liệu: {summary}."
+        return content, {
+            "chart_type": "line",
+            "title": f"Chi tiêu theo ngày — {period_label}",
+            "data": points,
+        }
+
+    return [
+        chart_spending_by_category, chart_income_vs_expense, chart_goal_progress,
+        chart_category_over_time, chart_spending_by_day,
+    ]
 
 
 def build_dashboard_tools(user_id: int) -> list[BaseTool]:
