@@ -1,6 +1,8 @@
-# FinMate — AI Agent Trợ lý Tài chính Cá nhân
+# Vunli — AI Agent Trợ lý Tài chính Cá nhân
 
-> Người dùng có hàng trăm giao dịch mỗi tháng qua ví điện tử/ngân hàng nhưng không nắm được tiền đi đâu, không lập được ngân sách — đặc biệt là sinh viên và người mới đi làm chưa có kỹ năng kiểm soát dòng tiền. Hầu hết app chỉ liệt kê sao kê thô, không giải thích, không cảnh báo, không giúp lập kế hoạch. FinMate là một AI agent trò chuyện được, đọc dữ liệu tài chính thật của người dùng (không đoán số), chủ động cảnh báo khi sắp vượt ngân sách, và mọi thay đổi dữ liệu đều cần người dùng xác nhận (Human-in-the-loop).
+> Người dùng có hàng trăm giao dịch mỗi tháng qua ví điện tử/ngân hàng nhưng không nắm được tiền đi đâu, không lập được ngân sách — đặc biệt là sinh viên và người mới đi làm chưa có kỹ năng kiểm soát dòng tiền. Hầu hết app chỉ liệt kê sao kê thô, không giải thích, không cảnh báo, không giúp lập kế hoạch. Vunli là một AI agent trò chuyện được (kể cả bằng giọng nói), đọc dữ liệu tài chính thật của người dùng (không đoán số), chủ động cảnh báo khi sắp vượt ngân sách, và mọi thay đổi dữ liệu đều cần người dùng xác nhận (Human-in-the-loop).
+>
+> *Ghi chú: tên sản phẩm hiển thị là "Vunli"; một số định danh kỹ thuật nội bộ (tên database, package name, seed data...) vẫn giữ nguyên `finmate` vì đổi tên chỉ ở tầng thương hiệu/người dùng, không rename lại toàn bộ hạ tầng.*
 
 ## Vấn đề (Problem)
 
@@ -13,7 +15,8 @@
 
 FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản lý chi tiêu cá nhân:
 
-- **Chat với AI agent** — hỏi bằng ngôn ngữ tự nhiên ("tháng này tôi chi nhiều nhất vào đâu?", "tôi nên để dành bao nhiêu cho quỹ dự phòng?"), agent tự chọn tool phù hợp (tra cứu DB, RAG tài liệu nội bộ, web search có trích dẫn) — **không bao giờ tự cộng/trừ số liệu trong đầu**, mọi con số đều tính bằng SQL/code.
+- **Chat với AI agent** — hỏi bằng ngôn ngữ tự nhiên ("tháng này tôi chi nhiều nhất vào đâu?", "tôi nên để dành bao nhiêu cho quỹ dự phòng?"), agent tự chọn tool phù hợp (tra cứu DB, RAG tài liệu nội bộ, web search có trích dẫn) — **không bao giờ tự cộng/trừ số liệu trong đầu**, mọi con số đều tính bằng SQL/code. Hỗ trợ cả **giọng nói** — nói câu hỏi bằng mic, AI đọc câu trả lời lại (browser-native speech, không tốn API).
+- **Trực quan hóa động** — 5 tool vẽ biểu đồ riêng biệt theo mục đích (chi tiêu theo danh mục, thu/chi theo tháng, tiến độ mục tiêu, một danh mục theo thời gian, chi tiêu theo ngày) thay vì một tool chung — agent chọn đúng loại biểu đồ theo đúng câu hỏi, kể cả khi câu hỏi so sánh nhiều tháng/nhiều danh mục cùng lúc.
 - **Human-in-the-loop (HITL)** — agent không bao giờ tự ghi/sửa dữ liệu. Mọi đề xuất (thêm giao dịch, sửa ngân sách, tạo mục tiêu) đều phải người dùng bấm "Phê duyệt" trong khung chat.
 - **What-if goal simulator** — "nếu tôi giảm chi ăn uống 300k/tháng thì bao lâu đạt mục tiêu tiết kiệm?" — tính từ trung bình chi tiêu thật, hiển thị biểu đồ dự phóng theo từng mục tiêu.
 - **Import sao kê ngân hàng (CSV/Excel)** — tự nhận diện header, alias tên cột tiếng Việt, gợi ý danh mục bằng AI cho dòng chưa khớp.
@@ -42,12 +45,12 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 | Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
 | Auth | bcrypt password hash + JWT trong httpOnly cookie |
 | Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
-| Testing | pytest + pytest-asyncio (370 tests, in-memory SQLite, không gọi API thật) |
+| Testing | pytest + pytest-asyncio (396 tests, in-memory SQLite, không gọi API thật) |
 
 ## Live Demo
 
-- Frontend: https://frontend-production-25367.up.railway.app
-- Backend API: https://backend-production-8e93.up.railway.app (`/health`, `/docs`)
+- App: https://www.vunli.io.vn (custom domain, HTTPS)
+- Backend API (docs/health check trực tiếp): https://backend-production-8e93.up.railway.app (`/health`, `/docs`) — app thật gọi API qua proxy cùng origin (`/api/*`), không gọi domain này trực tiếp từ browser, để cookie đăng nhập luôn là first-party (tránh lỗi trình duyệt mobile chặn cookie bên thứ 3).
 - Tài khoản demo: xem bảng ở mục [Quick Start](#quick-start) bên dưới.
 
 ## Quick Start
@@ -149,6 +152,7 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 | "Tôi vừa chi 50k ăn trưa" | `propose_create_transaction` | Tạo đề xuất chờ phê duyệt (HITL) — không tự ghi thẳng vào DB |
 | "Tôi muốn để dành 2 triệu đi du lịch" | `request_user_input` → `propose_create_goal` | Hỏi ngày hoàn thành trước, chờ người dùng chọn, rồi mới tạo đề xuất mục tiêu |
 | "Ngân sách ăn uống của tôi còn bao nhiêu?" | `request_budget_card` | Thẻ ngân sách một danh mục, có % đã dùng và số ngày còn lại |
+| "So sánh chi tiêu giải trí tháng 7 và tháng 8" | `chart_category_over_time` | Biểu đồ đường một danh mục theo thời gian — không nhầm sang biểu đồ thu/chi tổng quát dù câu hỏi có chữ "so sánh...tháng" |
 
 Ngoài chat, có thể thử trực tiếp: import file sao kê CSV/Excel ở `/user/import-csv` (sẽ tự phát hiện giao dịch định kỳ nếu có ≥2 lần lặp lại đều đặn), hoặc chụp ảnh hóa đơn ở `/user/ocr`.
 
