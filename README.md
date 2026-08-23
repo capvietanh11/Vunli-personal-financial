@@ -224,11 +224,14 @@ Xem chi tiết tại [`docs/architecture_diagram.md`](docs/architecture_diagram.
 
 ## Team
 
+Team 212 — Tứ Quý (C401)
+
 | Member | Role | Student ID |
 |--------|------|-----------|
-| [Tên] | [Vai trò] | [MSSV] |
-| [Tên] | [Vai trò] | [MSSV] |
-| [Tên] | [Vai trò] | [MSSV] |
+| Cáp Việt Anh | Trưởng nhóm — Backend, Frontend, Data Engineering, ML | 2A202601270 |
+| Phạm Tiến Anh | Backend, Frontend, Business Analysis, UI/UX | 2A202601549 |
+| Đỗ Đức Tiến | Machine Learning, Data Analysis, NLP, UI/UX | 2A202601130 |
+| *(thành viên thứ 4 — điền khi có)* | | |
 
 ## License
 
