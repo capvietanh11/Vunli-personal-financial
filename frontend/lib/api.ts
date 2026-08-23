@@ -1,4 +1,8 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+// Same-origin (relative) — next.config.ts rewrites /api/* to the real backend
+// server-side, so the browser only ever talks to this app's own origin. Keeps the
+// auth cookie first-party instead of third-party, which some mobile browsers
+// silently block regardless of SameSite=None/Secure being set correctly.
+const API_BASE_URL = '';
 
 async function parseErrorDetail(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');

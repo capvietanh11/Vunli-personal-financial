@@ -13,22 +13,25 @@ const fmtInt = (n: number) => n.toLocaleString('vi-VN');
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const formatWeekday = (iso: string) => WEEKDAY_VI[new Date(`${iso}T00:00:00`).getDay()];
 
+const DAY_FILTER_OPTIONS = [7, 14, 30, 90];
+
 export default function AdminMonitoring() {
+  const [daysFilter, setDaysFilter] = useState(30);
   const [userMetrics, setUserMetrics] = useState<UserMetrics | null>(null);
   const [featureUsage, setFeatureUsage] = useState<FeatureUsage | null>(null);
   const [revenue, setRevenue] = useState<RevenueMock | null>(null);
   const [loading, setLoading] = useState(true);
+  const [metricsLoading, setMetricsLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Feature usage and revenue aren't scoped by day range, so only fetch them once —
+  // the day filter only needs to re-fetch user-metrics.
   useEffect(() => {
     (async () => {
       setLoading(true);
       setError('');
       try {
-        const [um, fu, rev] = await Promise.all([
-          adminGetUserMetrics(30), adminGetFeatureUsage(), adminGetRevenue(),
-        ]);
-        setUserMetrics(um);
+        const [fu, rev] = await Promise.all([adminGetFeatureUsage(), adminGetRevenue()]);
         setFeatureUsage(fu);
         setRevenue(rev);
       } catch (e) {
@@ -39,12 +42,26 @@ export default function AdminMonitoring() {
     })();
   }, []);
 
+  useEffect(() => {
+    (async () => {
+      setMetricsLoading(true);
+      try {
+        setUserMetrics(await adminGetUserMetrics(daysFilter));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Không thể tải dữ liệu giám sát.');
+      } finally {
+        setMetricsLoading(false);
+      }
+    })();
+  }, [daysFilter]);
+
   if (loading || !userMetrics || !featureUsage || !revenue) {
     return <div className="p-6 text-center text-slate-400 text-sm">{error || 'Đang tải dữ liệu giám sát...'}</div>;
   }
 
-  const last14 = userMetrics.daily.slice(-14);
-  const maxDailyValue = Math.max(...last14.flatMap(d => [d.new_users, d.active_users]), 1);
+  const maxDailyValue = Math.max(...userMetrics.daily.flatMap(d => [d.new_users, d.active_users]), 1);
+  // Thin out weekday labels once there are too many bars to stay legible.
+  const labelEvery = userMetrics.daily.length > 30 ? 5 : userMetrics.daily.length > 14 ? 2 : 1;
   const maxFeatureCount = Math.max(...featureUsage.items.map(i => i.count), 1);
   const maxPeriodRevenue = Math.max(...revenue.by_period.map(p => p.revenue), 1);
 
@@ -79,21 +96,27 @@ export default function AdminMonitoring() {
 
       {/* New vs active users, daily */}
       <div className="bg-white rounded-2xl border border-slate-100 p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-slate-900 font-semibold text-base">Người dùng mới &amp; hoạt động theo ngày (14 ngày)</h3>
-          <div className="flex gap-4 text-xs text-slate-500">
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-violet-500" />Mới</span>
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Hoạt động</span>
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <h3 className="text-slate-900 font-semibold text-base">Người dùng mới &amp; hoạt động theo ngày</h3>
+          <div className="flex items-center gap-4">
+            <div className="flex gap-4 text-xs text-slate-500">
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-violet-500" />Mới</span>
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Hoạt động</span>
+            </div>
+            <select value={daysFilter} onChange={e => setDaysFilter(Number(e.target.value))}
+              className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
+              {DAY_FILTER_OPTIONS.map(d => <option key={d} value={d}>{d} ngày</option>)}
+            </select>
           </div>
         </div>
-        <div className="flex items-end gap-2.5 h-[160px]">
-          {last14.map(d => (
-            <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+        <div className={`flex items-end gap-1.5 h-[160px] transition-opacity ${metricsLoading ? 'opacity-40' : ''}`}>
+          {userMetrics.daily.map((d, i) => (
+            <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end min-w-0">
               <div className="w-full flex items-end justify-center gap-0.5 flex-1">
                 <div className="flex-1 bg-violet-500 rounded-t-sm" style={{ height: `${Math.max(2, Math.round((d.new_users / maxDailyValue) * 100))}%` }} title={`${d.day}: ${d.new_users} người dùng mới`} />
                 <div className="flex-1 bg-emerald-500 rounded-t-sm" style={{ height: `${Math.max(2, Math.round((d.active_users / maxDailyValue) * 100))}%` }} title={`${d.day}: ${d.active_users} người hoạt động`} />
               </div>
-              <span className="text-[10px] font-mono text-slate-400">{formatWeekday(d.day)}</span>
+              <span className="text-[10px] font-mono text-slate-400">{i % labelEvery === 0 ? formatWeekday(d.day) : ''}</span>
             </div>
           ))}
         </div>

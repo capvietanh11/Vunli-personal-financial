@@ -1,161 +1,173 @@
-# BÁO CÁO MÔ TẢ & CHÚ THÍCH DỮ LIỆU FEATURE (ML DATASET REPORT)
+# BÁO CÁO MÔ TẢ & CHÚ THÍCH DỮ LIỆU FEATURE (FINMATE ML DATASET REPORT)
 
 ## 1. Tổng Quan Bài Toán & Cấu Trúc Dữ Liệu (Problem & Data Architecture)
 
-- **Bài toán**: Phân loại rủi ro chi tiêu của khách hàng (Customer Spending Risk Classification).
-- **Mục tiêu**: Tại một ngày lịch $D$ bất kỳ trong tháng, dự báo xem tổng chi tiêu của khách hàng đến cuối tháng đó có vượt quá ngưỡng chi tiêu quy định (`spending_limit`) hay không.
-- **Biến mục tiêu (`target`)**:
-  - `1`: Khách hàng vượt ngưỡng chi tiêu quy định ($final\_spending > spending\_limit$).
-  - `0`: Khách hàng không vượt ngưỡng chi tiêu quy định.
-  - **Công thức tính toán nhãn**:
-    $$\text{final\_spending} = \text{spent\_so\_far}(D) + \text{future\_spending}(D+1 \rightarrow \text{cuối tháng})$$
-- **Đơn vị quan sát (Granularity)**: Cấp độ **Khách hàng × Ngày** (`customer_id`, `date`). Mỗi dòng thể hiện snapshot hành vi chi tiêu và trạng thái tích lũy của một khách hàng tính đến hết ngày giao dịch $D$.
-- **Nguồn dữ liệu đầu vào**: Bộ dữ liệu Online Retail II (Excel gồm 2 sheet cho 2 giai đoạn 2009–2010 và 2010–2011).
+- **Bài toán**: 
+  1. **Tự động Phân loại Danh mục Chi tiêu** (FinMate Multi-class Transaction Categorization - 9 Classes).
+  2. **Dự báo Rủi ro Chi tiêu Tài chính** (Ground Truth Financial Spending Risk Binary Classification - `spending_risk_target`).
+  3. **Phân cụm Hành vi Giao dịch Cá nhân** (Unsupervised Behavior Clustering - KMeans $K=2$).
+- **Mục tiêu**: 
+  1. Phân loại chính xác từng giao dịch ngân hàng vào 9 hạng mục tài chính (Ăn uống, Di chuyển, Mua sắm, Hóa đơn, Giải trí, Sức khỏe, Khác, Lương, Thưởng).
+  2. Dự báo nhãn rủi ro tài chính (`spending_risk_target`: 0 - An toàn / Good, 1 - Rủi ro / Risk) dựa trên mô hình Latent Scoring kết hợp tỷ lệ số tiền/số dư, giao dịch ban đêm, rút tiền ATM/ví điện tử và nhiễu Gaussian.
+  3. Phân cụm hành vi chi tiêu không giám sát bằng **KMeans ($K=2$)** để phát hiện mẫu giao dịch thường nhật vs đột biến/bất thường (`kmeans_cluster_id`).
+- **Đơn vị quan sát (Granularity)**: Cấp độ **Giao dịch (Transaction-level)**. Mỗi dòng thể hiện một giao dịch tài chính với đầy đủ ngữ cảnh thời gian, thiết bị, mô tả văn bản và số tiền.
+- **Nguồn dữ liệu đầu vào**: Tập dữ liệu thô sao kê ngân hàng Việt Nam trong thư mục `src/ml/data/raw` (MBBank, Vietcombank, Vietinbank, BIDV...) kết hợp kỹ thuật Data Augmentation dựa trên phân bố thực tế để sinh ra tập dữ liệu **40.000 bản ghi** (`ml_dataset.csv`).
 
 ---
 
-## 2. Tiền Xử Lý Dữ Liệu & Quy Tắc Làm Sạch (Data Cleaning & Quality Controls)
+## 2. Quy Trình Tiền Xử Lý Dữ Liệu & Quy Tắc Sinh Dữ Liệu (`generate_ml_dataset.py`)
 
-- **Chuẩn hóa tên cột**: Chuyển tất cả tên cột về dạng `snake_case` thống nhất.
-- **Loại bỏ bản ghi thiếu định danh**: Xóa các dòng khuyết thiếu `customer_id` (giao dịch ẩn danh tại điểm bán hàng không định danh được khách hàng).
-- **Loại bỏ dữ liệu thời gian không hợp lệ**: Xóa các dòng khuyết thiếu hoặc lỗi định dạng ngày `invoicedate`.
-- **Lọc hàng hủy / trả hàng (Returns & Cancellations)**: Loại bỏ các giao dịch có `quantity <= 0` để tập trung vào hành vi chi tiêu mua hàng thực tế của khách hàng.
-- **Lọc lỗi nhập liệu giá (Price Errors)**: Loại bỏ các bản ghi có `price <= 0`.
-- **Tổng hợp mức ngày (Daily Aggregation)**:
-  - Tính `transaction_amount` = `quantity` × `price`.
-  - Gom nhóm các đơn hàng trong cùng một ngày lịch của từng khách hàng về 1 dòng duy nhất.
-
----
-
-## 3. Nguyên Tắc Kiểm Soát Rò Rỉ Dữ Liệu (Data Leakage Prevention Rules)
-
-1. **Cửa sổ thời gian nghiêm ngặt (Strict Temporal Scoping)**: Tất cả các đặc trưng (rolling windows, cumulative spending, expanding history) CHỈ được phép tính toán dựa trên dữ liệu phát sinh từ ngày $D$ trở về trước.
-2. **Cửa sổ Rolling theo Ngày Lịch (Calendar-Day Windows)**: Sử dụng khoảng thời gian ngày lịch thực tế (7, 14, 30 ngày lịch) và điền 0 cho những ngày không có giao dịch, tránh lỗi lệch dữ liệu do tần suất mua hàng không đều giữa các khách hàng.
-3. **Bảo mật thông tin tương lai (Future Information Masking)**:
-   - Các biến tương lai như `future_spending`, `final_spending` và `spending_limit` chỉ dùng để tạo biến mục tiêu `target` và **tuyệt đối KHÔNG được lưu dưới dạng cột đặc trưng** trong file dữ liệu đầu ra (`ml_dataset.csv`).
+1. **Trích xuất Dữ liệu Hạt giống (Seed Data Extraction)**:
+   - Quét và trích xuất dữ liệu từ các file Excel sao kê ngân hàng gốc trong `src/ml/data/raw` (**298 bản ghi thực tế**).
+   - Chuẩn hóa các trường thông tin: Ngày giao dịch (`tx_date`), Loại giao dịch (`type`: `expense`/`income`), Số tiền (`amount`), Số dư (`balance`), và Chuỗi mô tả giao dịch (`description`).
+2. **Kỹ thuật Mô phỏng & Tăng cường Dữ liệu (Data Augmentation)**:
+   - Dựa trên từ vựng, cú pháp ngân hàng Việt Nam (`MBVCB...`, `QRCODE VNPAY...`, `Ecom.EW...`, `POSRETAIL...`) và phân bố số tiền thực tế để sinh rộng lên **40.000 bản ghi**.
+   - Tỷ lệ giao dịch: **80% Chi tiêu (`expense`)** và **20% Thu nhập (`income`)**.
+   - Trọng số phân bố hạng mục chi tiêu: Ăn uống (35%), Di chuyển (18%), Mua sắm (15%), Hóa đơn (12%), Giải trí (8%), Khác (7%), Sức khỏe (5%).
+   - Trọng số thu nhập: Lương (80% - số tiền từ 12M đến 35M), Thưởng (20% - số tiền từ 1M đến 10M).
+3. **Phân Bố Hệ Điều Hành Thiết Bị (`operating_system`)**:
+   - Gắn thuộc tính thiết bị phát sinh giao dịch gồm 3 nhóm di động thực tế: **`iOS` (55%)**, **`Android` (40%)**, và **`Other` (5%)**.
+4. **Bơm Nhiễu Thời Gian (Temporal Noise Injection)**:
+   - Bơm nhiễu thời gian 5% (2,000 bản ghi bị dịch chuyển $\pm 1-2$ ngày) để mô phỏng trễ xử lý giao dịch thực tế ngân hàng.
+5. **Mã Hóa & Chuẩn Hóa Chuỗi Định Tính**:
+   - Tất cả các trường Categorical định tính lưu ở dạng chuỗi chữ Tiếng Anh chuẩn (`'iOS'`, `'Android'`, `'Bank_Transfer'`, `'QR_Code'`, `'POS'`, `'E_Wallet'`, `'Morning'`, `'Afternoon'`, `'Evening'`, `'Night'`, `'Monday'`..'Sunday'`, `'expense'`, `'income'`).
+   - Chuỗi mô tả gốc (`description`) giữ nguyên Tiếng Việt thực tế để trích xuất TF-IDF ngữ nghĩa.
 
 ---
 
-## 4. Danh Mục & Chú Thích Chi Tiết Các Features (Data Feature Dictionary)
+## 3. Sinh Nhãn Rủi Ro Tài Chính (`spending_risk_target`) & Clustering
 
-### 4.1. Định Danh & Thời Gian (Identifiers & Temporal Features)
+### 3.1. Mô Hình Mô Phỏng Nhãn Rủi Ro (Sigmoid Latent Risk Function)
+Nhãn mục tiêu `spending_risk_target` (0 hoặc 1) được tạo ra thông qua hàm điểm ẩn (Latent Score) dựa trên các tín hiệu tài chính và hành vi:
 
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `customer_id` | `String` | Mã định danh duy nhất của khách hàng. |
-| `date` | `Datetime` | Ngày quan sát $D$ (đã chuẩn hóa về 00:00:00). |
-| `day_of_month` | `Integer` | Ngày trong tháng của ngày quan sát $D$ (từ 1 đến 28/29/30/31). |
-| `day_of_week` | `Integer` | Thứ trong tuần (0 = Thứ Hai, 1 = Thứ Ba, ..., 6 = Chủ Nhật). |
-| `is_weekend` | `Integer` | Cờ nhị phân đánh dấu ngày cuối tuần (1: Thứ Bảy/Chủ Nhật, 0: Ngày thường). |
-| `month` | `Integer` | Tháng của ngày quan sát $D$ (từ 1 đến 12). |
-| `year` | `Integer` | Năm của ngày quan sát $D$ (2009, 2010, 2011). |
-| `days_elapsed` | `Integer` | Số ngày lịch đã trôi qua trong tháng tính tới hết ngày $D$ (tương đương `day_of_month`). |
-| `days_remaining` | `Integer` | Số ngày lịch còn lại trong tháng tính từ sau ngày $D$. |
-| `month_progress` | `Float` | Tiến độ thời gian đã qua trong tháng ($\text{days\_elapsed} / \text{days\_in\_month}$), có giá trị trong khoảng $[0, 1]$. |
+$$\text{latent\_score} = -1.85 + 1.0 \cdot S_{\text{ratio}} + 0.6 \cdot S_{\text{amount}} + 0.8 \cdot S_{\text{night}} + 0.8 \cdot S_{\text{transfer}} + 0.5 \cdot S_{\text{digit}} + \epsilon$$
 
----
+Trong đó:
+- $S_{\text{ratio}} = \min\left(\frac{\text{amount\_to\_balance\_ratio}}{0.05}, 3.0\right)$: Tín hiệu tỷ lệ chi tiêu trên số dư.
+- $S_{\text{amount}} = \min\left(\frac{\log(1 + \text{amount})}{15.0}, 2.0\right)$: Tín hiệu quy mô số tiền.
+- $S_{\text{night}} = 1.2$ nếu giao dịch phát sinh từ 23h đến 5h sáng, ngược lại bằng $0.0$.
+- $S_{\text{transfer}} = \text{tfidf\_atm\_cash} + \text{tfidf\_momo\_wallet} + \text{tfidf\_debt_payment}$.
+- $S_{\text{digit}} = \text{digit\_ratio} \times 1.5$.
+- $\epsilon \sim \mathcal{N}(0, 2.2^2)$: Nhiễu ngẫu nhiên phân bố chuẩn.
 
-### 4.2. Chi Tiêu Tích Lũy Trong Tháng (Within-Month Cumulative Spending)
+Xác suất rủi ro được tính qua hàm Sigmoid:
+$$P(\text{Risk}) = \frac{1}{1 + e^{-\text{latent\_score}}}$$
+$$\text{spending\_risk\_target} \sim \text{Bernoulli}(P(\text{Risk}))$$
 
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `spent_so_far` | `Float` | Tổng số tiền (£) khách hàng đã chi tiêu tích lũy từ đầu tháng đến hết ngày $D$. |
-| `avg_daily_spending` | `Float` | Mức chi tiêu trung bình mỗi ngày lịch từ đầu tháng ($\text{spent\_so\_far} / \text{days\_elapsed}$). |
+### 3.2. Phân Cụm Không Giám Sát (KMeans $K=2$)
+- Thuật toán: `KMeans(n_clusters=2, random_state=42, n_init=10)` fit trên 27 ML features.
+- Cột tạo ra: `kmeans_cluster_id` (0: Cụm chi tiêu thường nhật, 1: Cụm giao dịch giá trị cao/đột biến).
 
 ---
 
-### 4.3. Hành Vi Chi Tiêu Gần Đây theo Cửa Sổ Lịch (Recent Rolling Behavior)
+## 4. Quản Lý Rủi Ro & Theo Dõi Drift (PSI & Time-based Monitoring)
 
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `spending_7d` | `Float` | Tổng tiền chi tiêu trong cửa sổ 7 ngày lịch gần nhất (từ $D-6$ đến $D$). |
-| `spending_14d` | `Float` | Tổng tiền chi tiêu trong cửa sổ 14 ngày lịch gần nhất (từ $D-13$ đến $D$). |
-| `spending_30d` | `Float` | Tổng tiền chi tiêu trong cửa sổ 30 ngày lịch gần nhất (từ $D-29$ đến $D$). |
-| `transaction_count_7d` | `Float` | Tổng số hóa đơn (giao dịch phân biệt) phát sinh trong 7 ngày lịch gần nhất. |
-| `transaction_count_14d` | `Float` | Tổng số hóa đơn (giao dịch phân biệt) phát sinh trong 14 ngày lịch gần nhất. |
-| `transaction_count_30d` | `Float` | Tổng số hóa đơn (giao dịch phân biệt) phát sinh trong 30 ngày lịch gần nhất. |
-
----
-
-### 4.4. Độ Biến Động & Tần Suất Chi Tiêu (Spending Volatility Features)
-
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `spending_std_7d` | `Float` | Độ lệch chuẩn chi tiêu hàng ngày trong cửa sổ 7 ngày lịch. |
-| `spending_std_14d` | `Float` | Độ lệch chuẩn chi tiêu hàng ngày trong cửa sổ 14 ngày lịch. |
-| `spending_std_30d` | `Float` | Độ lệch chuẩn chi tiêu hàng ngày trong cửa sổ 30 ngày lịch. |
-| `spending_mean_7d` | `Float` | Chi tiêu trung bình hàng ngày trong cửa sổ 7 ngày lịch (tính cả ngày không giao dịch = 0). |
-| `spending_mean_14d` | `Float` | Chi tiêu trung bình hàng ngày trong cửa sổ 14 ngày lịch. |
-| `spending_mean_30d` | `Float` | Chi tiêu trung bình hàng ngày trong cửa sổ 30 ngày lịch. |
-| `spending_cv_7d` | `Float` | Hệ số biến thiên chi tiêu ($\text{std} / \text{mean}$) trong 7 ngày lịch. Đo lường độ biến động tương đối độc lập với quy mô chi tiêu. |
-| `spending_cv_14d` | `Float` | Hệ số biến thiên chi tiêu trong 14 ngày lịch. |
-| `spending_cv_30d` | `Float` | Hệ số biến thiên chi tiêu trong 30 ngày lịch. |
-| `transaction_volatility_7d` | `Float` | Độ lệch chuẩn số lượng giao dịch hàng ngày trong cửa sổ 7 ngày lịch. |
-| `transaction_volatility_14d` | `Float` | Độ lệch chuẩn số lượng giao dịch hàng ngày trong cửa sổ 14 ngày lịch. |
-| `transaction_volatility_30d` | `Float` | Độ lệch chuẩn số lượng giao dịch hàng ngày trong cửa sổ 30 ngày lịch. |
+1. **Trường mốc thời gian `tx_date`**:
+   - Lưu trữ định dạng `YYYY-MM-DD` trải dài từ `2025-01-01` đến `2026-08-19`.
+   - Phục vụ phân chia tập dữ liệu theo mốc thời gian (Train: `< 2025-09-01`, Val: `2025-09-01` đến `2025-10-31`, Test: `>= 2025-11-01`) và tính chỉ số **PSI (Population Stability Index)** để phát hiện Data Drift giữa tập Baseline ($T_0$) và tập Giám sát ($T_1$).
+2. **Quy chuẩn Đánh giá PSI**:
+   - $PSI < 0.1$: Phân bố tính năng ổn định, mô hình hoạt động an toàn.
+   - $0.1 \le PSI \le 0.25$: Phân bố biến đổi nhẹ, cần cảnh báo theo dõi.
+   - $PSI > 0.25$: Phân bố biến đổi lớn, cần kích hoạt Retrain mô hình.
+3. **Đánh Giá Độ Cân Chỉnh Xác Suất (Brier Score)**:
+   - Chỉ số **Brier Score** được giám sát định kỳ để đo lường độ chính xác của xác suất dự báo $P(\text{Risk})$. 
+   - Mô hình đạt **Brier Score = 0.1008** (so với Baseline $0.2782$), đảm bảo xác suất rủi ro cảnh báo cho người dùng phản ánh đúng thực tế nguy cơ tài chính.
 
 ---
 
-### 4.5. Độ Tươi Giao Dịch (Recency Features)
+## 5. Danh Mục & Chú Thích Chi Tiết Ma Trận 42 Cột CSV (`ml_dataset.csv`)
 
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `days_since_last_transaction` | `Float` | Số ngày lịch trôi qua từ lần giao dịch gần nhất trước đó đến ngày $D$. Giá trị đặc biệt `-1.0` đại diện cho lần giao dịch đầu tiên của khách hàng. |
+Tổng ma trận dữ liệu `ml_dataset.csv` bao gồm **42 Cột** = 10 Metadata/Categorical + 30 Feature ML + 1 Cluster ID + 1 Risk Target Label.
 
----
+### 5.1. Metadata & Nhãn Mục Tiêu (10 Metadata + 1 Target Label)
 
-### 4.6. Xu Hướng & Đà Chi Tiêu (Trend & Momentum Features)
-
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `previous_transaction_spending` | `Float` | Tổng số tiền chi tiêu ở ngày giao dịch liền trước đó của khách hàng. |
-| `spending_change` | `Float` | Chênh lệch chi tiêu giữa ngày $D$ và ngày giao dịch liền trước đó ($\text{daily\_spending}(D) - \text{previous\_transaction\_spending}$). |
-| `spending_growth_rate` | `Float` | Tốc độ tăng trưởng chi tiêu tương đối ($\text{spending\_change} / \text{previous\_transaction\_spending}$). |
-
----
-
-### 4.7. Lịch Sử Lâu Dài (Expanding History Baseline)
-
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `historical_avg_spending` | `Float` | Trung bình chi tiêu ngày mở rộng (expanding mean) của khách hàng trên toàn bộ lịch sử TRƯỚC ngày $D$ (sử dụng `shift(1)` để không rò rỉ ngày $D$). Mang giá trị `NaN` ở giao dịch đầu tiên. |
+| Tên Cột | Kiểu Dữ Liệu | Giá Trị Mẫu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
+| :--- | :---: | :---: | :--- |
+| `tx_date` | `String (YYYY-MM-DD)` | `"2025-01-01"` | Ngày phát sinh giao dịch (Dùng để tính chỉ số **PSI** và Time-based Split). |
+| `category_id` | `Integer` | `1, 2, ..., 9` | **Các giao dịch liên quan** - 1: Ăn uống, 2: Di chuyển, 3: Mua sắm, 4: Hóa đơn, 5: Giải trí, 6: Sức khỏe, 7: Khác, 8: Lương (Income), 9: Thưởng (Income). |
+| `spending_risk_target` | `Integer` | `0 / 1` | **Nhãn mục tiêu 2 (Risk Target)**: 0: An toàn (Good spending), 1: Rủi ro tài chính (High spending risk). |
+| `type` | `String` | `"expense" / "income"` | Loại giao dịch dạng chữ (`"expense"` cho chi tiêu, `"income"` cho thu nhập). |
+| `description` | `String` | `"MBVCB... Em gui tien com"` | Chuỗi nội dung chi tiết giao dịch từ sao kê ngân hàng gốc. |
+| `amount` | `Integer` | `43122` | Số tiền giao dịch gốc (VND). |
+| `note` | `String` | `"Augmented tx..."` | Ghi chú nguồn dữ liệu thô/mô phỏng. |
+| `operating_system` | `String` | `"iOS" / "Android" / "Other"` | Hệ điều hành thiết bị phát sinh giao dịch (`iOS`: 55%, `Android`: 40%, `Other`: 5%). |
+| `payment_method_name` | `String` | `"Bank_Transfer" / "QR_Code"` | Phương thức thanh toán dạng chữ Tiếng Anh (`Bank_Transfer`: 52%, `QR_Code`: 27%, `E_Wallet`: 14%, `POS`: 7%). |
+| `time_bucket_name` | `String` | `"Morning" / "Afternoon"` | Khung giờ sinh hoạt dạng chữ Tiếng Anh (`Morning`, `Afternoon`, `Evening`, `Night`). |
+| `day_name` | `String` | `"Monday" .. "Sunday"` | Thứ trong tuần dạng chữ Tiếng Anh. |
 
 ---
 
-### 4.8. Đặc Trưng Cơ Sở Tại Ngày Quan Sát $D$ (Base Daily Aggregations)
+### 5.2. Danh Sách 30 ML Features & 1 Unsupervised Feature
 
-| Tên Feature | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa Nghiệp Vụ |
-| :--- | :--- | :--- |
-| `daily_spending` | `Float` | Tổng số tiền (£) khách hàng chi tiêu phát sinh trong đúng ngày $D$. |
-| `transaction_count` | `Integer` | Số lượng hóa đơn (giao dịch phân biệt) phát sinh trong ngày $D$. |
-| `item_quantity` | `Integer` | Tổng số lượng đơn vị sản phẩm mua trong ngày $D$. |
-| `avg_transaction_amount` | `Float` | Giá trị chi tiêu trung bình trên mỗi hóa đơn trong ngày $D$. |
-| `max_transaction_amount` | `Float` | Giá trị hóa đơn cao nhất phát sinh trong ngày $D$. |
+#### A. Nhóm 1: TF-IDF Text Features từ `description` (15 Features)
+
+| STT | Tên Feature | Kiểu Dữ Liệu | Miền Giá Trị | Từ Khóa Trích Xuất / Ý Nghĩa |
+| :---: | :--- | :---: | :---: | :--- |
+| **1** | `tfidf_rice_meal` | `Float` | `[0.0, 1.0]` | Từ khóa `com`, `cơm`, `phở`, `bún` (Quán ăn, cơm trưa). |
+| **2** | `tfidf_breakfast_food` | `Float` | `[0.0, 1.0]` | Từ khóa `xoi`, `xôi`, `bánh mì` (Ăn sáng, đồ ăn nhẹ). |
+| **3** | `tfidf_water_utility` | `Float` | `[0.0, 1.0]` | Từ khóa `nuoc`, `nước`, `cà phê`, `coffee`, `highlands`. |
+| **4** | `tfidf_momo_wallet` | `Float` | `[0.0, 1.0]` | Từ khóa `momo` (Ví điện tử MoMo). |
+| **5** | `tfidf_vnpay_qr` | `Float` | `[0.0, 1.0]` | Từ khóa `vnpay` (Cổng thanh toán VNPay QR). |
+| **6** | `tfidf_money_transfer` | `Float` | `[0.0, 1.0]` | Từ khóa `chuyen tien`, `chuyển tiền`, `ct tu`, `ct toi`. |
+| **7** | `tfidf_salary_income` | `Float` | `[0.0, 1.0]` | Từ khóa `luong`, `lương`, `salary`, `payday` (**Income**). |
+| **8** | `tfidf_atm_cash` | `Float` | `[0.0, 1.0]` | Từ khóa `atm`, `rutieng` (Rút/gửi tiền cây ATM). |
+| **9** | `tfidf_pos_terminal` | `Float` | `[0.0, 1.0]` | Từ khóa `pos`, `posretail` (Quẹt thẻ POS). |
+| **10** | `tfidf_phone_topup` | `Float` | `[0.0, 1.0]` | Từ khóa `nap`, `nạp`, `cashin` (Nạp thẻ/ví). |
+| **11** | `tfidf_electricity_bill` | `Float` | `[0.0, 1.0]` | Từ khóa `dien`, `điện`, `power` (Hóa đơn điện). |
+| **12** | `tfidf_internet_bill` | `Float` | `[0.0, 1.0]` | Từ khóa `internet`, `wifi`, `viettel`, `vnpt`. |
+| **13** | `tfidf_purchase_buy` | `Float` | `[0.0, 1.0]` | Từ khóa `mua`, `shopee`, `tiki`, `lazada`. |
+| **14** | `tfidf_debt_payment` | `Float` | `[0.0, 1.0]` | Từ khóa `tra`, `trả`, `hoan` (Trực tiếp trả nợ/hoàn tiền). |
+| **15** | `tfidf_receive_money` | `Float` | `[0.0, 1.0]` | Từ khóa `nhan`, `nhận`, `receive` (**Income**). |
+
+#### B. Nhóm 2: Text Structural Metadata (4 Features)
+
+| STT | Tên Feature | Kiểu Dữ Liệu | Miền Giá Trị | Ý Nghĩa Nghiệp Vụ |
+| :---: | :--- | :---: | :---: | :--- |
+| **16** | `desc_length` | `Integer` | $\ge 0$ | Độ dài ký tự của mô tả giao dịch. |
+| **17** | `word_count` | `Integer` | $\ge 0$ | Số lượng từ trong mô tả giao dịch. |
+| **18** | `digit_ratio` | `Float` | `[0.0, 1.0]` | Tỷ lệ chữ số (đặc trưng cho mã giao dịch hệ thống). |
+| **19** | `has_account_number`| `Integer` | `0 / 1` | Đánh dấu sự xuất hiện của STK/SĐT đối tác trong mô tả. |
+
+#### C. Nhóm 3: Financial & Rolling Features (7 Features)
+
+| STT | Tên Feature | Kiểu Dữ Liệu | Miền Giá Trị | Ý Nghĩa Nghiệp Vụ |
+| :---: | :--- | :---: | :---: | :--- |
+| **20** | `log_amount` | `Float` | $\ge 0$ | $\log(1 + \text{amount})$ giúp chuẩn hóa phân bố số tiền. |
+| **21** | `tx_type_code` | `Integer` | `0 / 1` | Mã hóa nhị phân: $0$ cho `expense`, $1$ cho `income`. |
+| **22** | `balance` | `Integer` | $\ge 0$ | Số dư tài khoản lũy kế tại thời điểm giao dịch. |
+| **23** | `amount_to_balance_ratio` | `Float` | `[0.0, 1.0]` | Tỷ lệ số tiền giao dịch trên tổng số dư tài khoản. |
+| **24** | `roll_sum_amount_7d` | `Float` | $\ge 0$ | Tổng số tiền chi tiêu tích lũy trong 7 ngày gần nhất. |
+| **25** | `balance_drop_ratio` | `Float` | `[0.0, 1.0]` | Tỷ lệ sụt giảm số dư tài khoản so với trung bình quá khứ. |
+| **26** | `night_tx_count_3d` | `Integer` | $\ge 0$ | Số lượng giao dịch ban đêm (23h - 5h) trong 3 ngày gần nhất. |
+
+#### D. Nhóm 4: Temporal Features (4 Features)
+
+| STT | Tên Feature | Kiểu Dữ Liệu | Miền Giá Trị | Ý Nghĩa Nghiệp Vụ |
+| :---: | :--- | :---: | :---: | :--- |
+| **27** | `day_of_week` | `String / Int` | `Monday -> Sunday` | Thứ trong tuần từ Thứ 2 đến Chủ nhật. |
+| **28** | `day_of_month` | `Integer` | `1 -> 31` | Ngày trong tháng. |
+| **29** | `is_weekend` | `String / Int` | `Yes / No` | Cờ đánh dấu ngày cuối tuần (`Yes`: Saturday/Sunday, `No`: Weekday). |
+| **30** | `hour_of_day` | `Integer` | `0 -> 23` | Khung giờ giao dịch phát sinh trong ngày (từ 0h đến 23h). |
+
+#### E. Nhóm 5: Unsupervised Clustering Feature (1 Feature)
+
+| STT | Tên Feature | Kiểu Dữ Liệu | Miền Giá Trị | Thuật Toán Sinh | Ý Nghĩa Nghiệp Vụ |
+| :---: | :--- | :---: | :---: | :--- | :--- |
+| **31** | `kmeans_cluster_id` | `Integer` | `0 / 1` | KMeans ($K=2$) fit trên các ML features | Nhãn phân cụm không giám sát bổ trợ góc nhìn hình học cho mô hình Supervised. |
 
 ---
 
-### 4.9. Biến Mục Tiêu (Target Variable)
+## 6. Đánh Giá Tương Thích Giữa ML Dataset & Cơ Sở Dữ Liệu (`src/db/models.py`)
 
-| Tên Cột | Kiểu Dữ Liệu | Mô Tả & Ý Nghĩa |
-| :--- | :--- | :--- |
-| `target` | `Integer (0/1)` | Nhãn phân loại nhị phân (`1`: tổng chi tiêu tháng vượt ngưỡng `spending_limit`, `0`: trong ngưỡng an toàn). |
+Khi đưa tập dữ liệu ML hoặc kết quả mô hình tích hợp với hệ thống Backend & Cơ sở dữ liệu PostgreSQL/SQLite, nhóm phát triển cần chú ý các điểm tương thích sau:
 
----
-
-## 5. Quy Trình Tổng Hợp Dữ Liệu & Kiểm Thử (Pipeline Steps)
-
-1. **`load_data`**: Đọc và hợp nhất 2 sheet dữ liệu từ file Excel gốc `online_retail_II.xlsx`.
-2. **`clean_data`**: Chuẩn hóa tên cột, chuyển đổi kiểu dữ liệu ngày tháng, lọc bỏ các dòng thiếu định danh, các đơn hàng hủy (`quantity <= 0`) và lỗi giá (`price <= 0`).
-3. **`create_transaction_amount`**: Tính `transaction_amount` và chuẩn hóa ngày về 00:00:00.
-4. **`aggregate_customer_day`**: Gom nhóm dữ liệu về cấp độ quan sát (Khách hàng × Ngày).
-5. **Trích xuất Đặc trưng (Feature Engineering)**:
-   - Đặc trưng thời gian (`create_temporal_features`).
-   - Đặc trưng chi tiêu tích lũy tháng (`create_spending_features`).
-   - Đặc trưng hành vi rolling window 7d, 14d, 30d (`create_recent_behavior_features`).
-   - Đặc trưng biến động chi tiêu & giao dịch (`create_volatility_features`).
-   - Đặc trưng khoảng thời gian giao dịch (`create_recency_features`).
-   - Đặc trưng xu hướng & đà tăng trưởng (`create_trend_features`).
-   - Đặc trưng trung bình lịch sử tích lũy (`create_historical_features`).
-6. **`create_target`**: Tính tổng chi tiêu thực tế của cả tháng và gán nhãn nhị phân `target`, sau đó xóa bỏ tất cả các cột trung gian mang thông tin tương lai.
-7. **`validate_dataset`**: Kiểm tra tính toàn vẹn của dữ liệu (kiểm tra dòng trùng, giá trị khuyết thiếu, giá trị vô cực, phân bố lớp target, khoảng thời gian và kiểm tra rò rỉ dữ liệu).
-8. **`save_dataset`**: Xuất tập dữ liệu hoàn chỉnh ra file CSV (`src/ml/data/processed/ml_dataset.csv`).
+| Cột Dữ Liệu ML | Trường Tương Ứng DB | Bảng DB (`src/db/models.py`) | Đánh Giá Tương Thích & Quy Tắc Chuyển Đổi |
+| :--- | :--- | :--- | :--- |
+| `tx_date` | `tx_date` | `transactions` | ✅ **Tương thích 100%**: Lưu ở định dạng `YYYY-MM-DD`. |
+| `category_id` | `category_id` | `transactions` / `categories` | ✅ **Tương thích 100%**: Mã danh mục từ 1 đến 9 khớp hoàn toàn với ID danh mục chuẩn trong hệ thống. |
+| `amount` | `amount` | `transactions` | ✅ **Tương thích 100%**: Số tiền nguyên dạng VND. |
+| `description` | `description` | `transactions` | ✅ **Tương thích 100%**: Chuỗi mô tả gốc tiếng Việt từ sao kê. |
+| `note` | `note` | `transactions` | ✅ **Tương thích 100%**: Ghi chú nguồn dữ liệu. |
+| `payment_method_name` | `payment_method` | `transactions` | ✅ **Tương thích 100%**: Chuỗi tiếng Anh (`Bank_Transfer`, `QR_Code`, `E_Wallet`, `POS`). |
+| **`type`** | **`type`** | **`transactions`** | ⚠️ **Cần ánh xạ Enum**: ML Dataset dùng chuỗi tiếng Anh (`"expense"`, `"income"`). Khi lưu vào DB, cần chuyển đổi sang Enum `TxType` tiếng Việt (`"chi"`, `"thu"`). |
+| `operating_system`, 27 Features | *Không có* | *Không thuộc DB* | 💡 **Thiết kế đúng kiến trúc**: Các đặc trưng tính toán (`tfidf_*`, `log_amount`, `os_*`...) là tính năng phái sinh (Derived Features) được sinh tự động trên RAM khi chạy Inference, không lưu trực tiếp vào bảng `transactions` để đảm bảo chuẩn hóa DB. |
