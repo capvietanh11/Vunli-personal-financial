@@ -930,7 +930,13 @@ export default function AiChat() {
   };
 
   useEffect(() => {
-    setTtsSupported(typeof window !== 'undefined' && 'speechSynthesis' in window);
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    setTtsSupported(true);
+    // Voices load asynchronously on many mobile browsers — getVoices() returns []
+    // until "voiceschanged" fires. Warming it up here means by the time the user
+    // actually taps to listen, a matching voice is more likely already available.
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', () => window.speechSynthesis.getVoices());
   }, []);
 
   const speakText = (text: string) => {
@@ -945,6 +951,10 @@ export default function AiChat() {
     window.speechSynthesis.cancel(); // don't overlap with a still-speaking previous reply
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = 'vi-VN';
+    // Explicit voice pick — some mobile browsers stay silent if the requested lang
+    // has no matching voice yet resolved, even though .lang alone "looks" set.
+    const viVoice = window.speechSynthesis.getVoices().find(v => v.lang?.toLowerCase().startsWith('vi'));
+    if (viVoice) utterance.voice = viVoice;
     window.speechSynthesis.speak(utterance);
   };
 
@@ -1134,16 +1144,27 @@ export default function AiChat() {
                   Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
                 </p>
               )}
-              {msg.role === 'ai' && msg.messageId !== undefined && (
+              {msg.role === 'ai' && (ttsSupported || msg.messageId !== undefined) && (
                 <div className="flex items-center gap-1 mt-1 px-1">
-                  <button onClick={() => handleFeedback(msg, 'up')} aria-label="Câu trả lời hữu ích"
-                    className={`p-1 rounded-md transition-fast ${msg.feedback === 'up' ? 'text-emerald-600 bg-emerald-50' : 'text-slate-300 hover:text-emerald-600 hover:bg-emerald-50'}`}>
-                    <ThumbsUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button onClick={() => handleFeedback(msg, 'down')} aria-label="Câu trả lời chưa hữu ích"
-                    className={`p-1 rounded-md transition-fast ${msg.feedback === 'down' ? 'text-red-500 bg-red-50' : 'text-slate-300 hover:text-red-500 hover:bg-red-50'}`}>
-                    <ThumbsDown className="w-3.5 h-3.5" />
-                  </button>
+                  {ttsSupported && (
+                    <button onClick={() => speakText(msg.text)} aria-label="Nghe câu trả lời này"
+                      title="Nghe câu trả lời này — bấm trực tiếp để trình duyệt cho phép phát âm thanh"
+                      className="p-1 rounded-md transition-fast text-slate-300 hover:text-emerald-600 hover:bg-emerald-50">
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {msg.messageId !== undefined && (
+                    <>
+                      <button onClick={() => handleFeedback(msg, 'up')} aria-label="Câu trả lời hữu ích"
+                        className={`p-1 rounded-md transition-fast ${msg.feedback === 'up' ? 'text-emerald-600 bg-emerald-50' : 'text-slate-300 hover:text-emerald-600 hover:bg-emerald-50'}`}>
+                        <ThumbsUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button onClick={() => handleFeedback(msg, 'down')} aria-label="Câu trả lời chưa hữu ích"
+                        className={`p-1 rounded-md transition-fast ${msg.feedback === 'down' ? 'text-red-500 bg-red-50' : 'text-slate-300 hover:text-red-500 hover:bg-red-50'}`}>
+                        <ThumbsDown className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
               {msg.proposalId !== undefined && msg.proposalStatus === undefined && (
