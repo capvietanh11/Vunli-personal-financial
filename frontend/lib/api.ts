@@ -237,7 +237,16 @@ export interface TransactionDetail {
   created_at: string;
 }
 
+export interface TopExpenseCompare {
+  current_label: string;
+  current: TransactionListItem;
+  previous_label: string | null;
+  previous: TransactionListItem | null;
+  pct_change: number | null;
+}
+
 export interface ChatResponse {
+  session_id: number;
   response: string;
   analysis: string;
   message_id: number | null;
@@ -249,12 +258,16 @@ export interface ChatResponse {
   goal_simulation: GoalSimulation | null;
   transaction_list: TransactionListData | null;
   transaction_detail: TransactionDetail | null;
+  top_expense_compare: TopExpenseCompare | null;
   suggested_replies: string[];
   citations: WebCitation[];
 }
 
-export async function sendChatMessage(message: string): Promise<ChatResponse> {
-  return request('/api/v1/chat', { method: 'POST', body: JSON.stringify({ message }) });
+export async function sendChatMessage(message: string, sessionId?: number | null): Promise<ChatResponse> {
+  return request('/api/v1/chat', {
+    method: 'POST',
+    body: JSON.stringify({ message, session_id: sessionId ?? null }),
+  });
 }
 
 export type ChatMessageRole = 'user' | 'ai';
@@ -274,17 +287,34 @@ export interface ChatMessageOut {
   goal_simulation: GoalSimulation | null;
   transaction_list: TransactionListData | null;
   transaction_detail: TransactionDetail | null;
+  top_expense_compare: TopExpenseCompare | null;
   // Persisted so the "Nguồn tham khảo" sidebar re-shows this message's sources on
   // history reload instead of going empty.
   citations: WebCitation[];
 }
 
-export async function listChatHistory(): Promise<ChatMessageOut[]> {
-  return request('/api/v1/chat/history');
+export interface ChatSessionOut {
+  id: number;
+  // None until the session's first message arrives (see backend ChatSession.title).
+  title: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
-export async function clearChatHistory(): Promise<void> {
-  return request('/api/v1/chat/history', { method: 'DELETE' });
+export async function listChatSessions(): Promise<ChatSessionOut[]> {
+  return request('/api/v1/chat/sessions');
+}
+
+export async function createChatSession(): Promise<ChatSessionOut> {
+  return request('/api/v1/chat/sessions', { method: 'POST' });
+}
+
+export async function getChatSessionMessages(sessionId: number): Promise<ChatMessageOut[]> {
+  return request(`/api/v1/chat/sessions/${sessionId}/messages`);
+}
+
+export async function deleteChatSession(sessionId: number): Promise<void> {
+  return request(`/api/v1/chat/sessions/${sessionId}`, { method: 'DELETE' });
 }
 
 export async function setMessageFeedback(messageId: number, feedback: 'up' | 'down' | null): Promise<ChatMessageOut> {

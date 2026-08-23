@@ -46,14 +46,12 @@ function ArrowUpIcon() { return <svg {...ic} strokeWidth={2.4}><path d="M12 19V5
 function ChatIcon() { return <svg {...ic}><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>; }
 function RepeatIcon() { return <svg {...ic}><path d="M17 2l4 4-4 4" /><path d="M3 11V9a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a4 4 0 01-4 4H3" /></svg>; }
 function CalendarIcon() { return <svg {...ic}><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>; }
-function SparkleIcon() {
+function AlertBellIcon() {
   return (
     <svg {...ic}>
-      <path d="M9.94 15.5a2 2 0 0 0-1.44-1.44L2.36 12.48a.5.5 0 0 1 0-.96l6.14-1.58a2 2 0 0 0 1.44-1.44l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z" />
-      <path d="M20 3v3" />
-      <path d="M21.5 4.5h-3" />
-      <path d="M4.5 17v2" />
-      <path d="M5.5 18h-2" />
+      <path d="M6 8a6 6 0 0 1 12 0c0 4.5 1.5 6 2 6.5H4c.5-.5 2-2 2-6.5z" />
+      <path d="M10.3 19a1.8 1.8 0 0 0 3.4 0" />
+      <circle cx="18" cy="6" r="3" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -370,7 +368,7 @@ export default function Dashboard() {
       các biểu đồ khác mới thấy. */}
       {insights.length > 0 && (
         <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
-          <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 mb-3.5"><SparkleIcon /> Điều cần chú ý</span>
+          <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 mb-3.5"><AlertBellIcon /> Điều cần chú ý</span>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {insights.map((insight: Insight) => (
               <div key={insight.id} className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5">

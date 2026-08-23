@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Bot } from "lucide-react";
 import { Logo } from "./Logo";
 
 export function Hero() {
@@ -11,7 +11,7 @@ export function Hero() {
       <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-14 px-6 py-24 lg:grid-cols-[1.05fr_0.95fr] lg:py-28">
         <div>
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3.5 py-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-emerald-200" />
+            <Bot className="h-3.5 w-3.5 text-emerald-200" />
             <span className="text-[13px] font-medium text-emerald-100">
               Trợ lý tài chính cá nhân bằng AI
             </span>

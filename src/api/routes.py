@@ -2,12 +2,12 @@ import json
 import logging
 import re
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.graph import VIETNAM_TIMEZONE, get_agent
@@ -20,6 +20,7 @@ from src.db.models import (
     Category,
     ChatMessage,
     ChatRole,
+    ChatSession,
     RagQueryLog,
     Transaction,
     TxType,
@@ -34,8 +35,10 @@ from src.models.schemas import (
     ChatMessageOut,
     ChatRequest,
     ChatResponse,
+    ChatSessionOut,
     DashboardSummary,
     GoalSimulation,
+    TopExpenseCompare,
     TransactionDetail,
     TransactionListData,
     TransactionListItem,
@@ -46,7 +49,17 @@ from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
 from src.services.cost import compute_cost_usd
 from src.services.llm import llm_api_key_configured, resolved_llm_model_name
-from src.services.period import infer_day_range_from_text, is_this_vs_last_month_comparison, shift_period
+from src.services.period import (
+    has_comparison_wording,
+    infer_day_range_from_text,
+    infer_top_expense_period,
+    is_advice_seeking_query,
+    is_this_vs_last_month_comparison,
+    is_top_single_expense_query,
+    period_bounds,
+    shift_period,
+)
+from src.services.pii import mask_pii
 from src.services.request_context import request_id_var
 from src.services.system_settings import is_chat_enabled
 from src.services.tool_tracking import ToolCallTracker
@@ -56,7 +69,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # How many prior turns (user + AI messages combined) to feed back to the agent as
-# context — bounds token usage as a single-thread conversation grows indefinitely.
+# context — bounds token usage as one thread's conversation grows indefinitely.
 MAX_HISTORY_MESSAGES = 20
 
 
@@ -194,6 +207,7 @@ _WIDGET_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
     "goal_simulation": GoalSimulation,
     "transaction_list": TransactionListData,
     "transaction_detail": TransactionDetail,
+    "top_expense_compare": TopExpenseCompare,
 }
 
 
@@ -204,12 +218,14 @@ def _serialize_widget(
     goal_simulation: GoalSimulation | None,
     transaction_list: TransactionListData | None,
     transaction_detail: TransactionDetail | None,
+    top_expense_compare: TopExpenseCompare | None,
 ) -> str | None:
     """Encode whichever ONE widget this turn produced (see _pick_single_widget) as
     ChatMessage.widget_json, so reloading chat history can show it again instead of
     only the message text surviving — otherwise every chart/dashboard/list a user saw
     disappears the moment they refresh the page or navigate back to Vunli AI."""
     widgets = {
+        "top_expense_compare": top_expense_compare,
         "chart_data": chart_data,
         "dashboard_data": dashboard_data,
         "budget_card": budget_card,
@@ -402,6 +418,108 @@ async def _ensure_transaction_list_for_day_range_query(
     )
 
 
+async def _resolve_top_expense_compare_query(
+    db: AsyncSession, user_id: int, user_message: str,
+) -> tuple[TopExpenseCompare | None, str] | None:
+    """Fully authoritative deterministic answer for "khoản/giao dịch/chi tiêu nào lớn
+    nhất" (a single top transaction — not a category breakdown, not a two-month total).
+    Returns None when `is_top_single_expense_query` doesn't match this message;
+    otherwise (top_expense_compare_or_None, response_text) that the caller MUST use in
+    place of whatever the model produced this turn — both the widget AND the response
+    text, discarding the model's own tool choice and prose entirely.
+
+    This question shape kept getting misrouted even after tightening tool docstrings
+    twice: the model reliably reaches for `chart_income_vs_expense` whenever the
+    message also contains "so với"/"tháng này"/"tháng trước" (a real, correctly
+    computed chart from an actual tool call — not a synthesized backstop one). Since
+    this question always has exactly one correct answer, computing it directly from the
+    DB and overriding unconditionally is more reliable than continuing to tune a prompt
+    the model doesn't reliably follow.
+
+    When the message also has comparison wording (`has_comparison_wording` — "so
+    với"/"so sánh", looser than requiring both months named), the prior month's top
+    transaction is computed too and returned alongside for visual comparison — this
+    covers phrasing like "so với tháng trước thì tháng này chi tiêu nào lớn nhất" that
+    explicitly asks for the comparison, not just the current month's answer in
+    isolation."""
+    if not is_top_single_expense_query(user_message):
+        return None
+
+    today = datetime.now(VIETNAM_TIMEZONE).date()
+    period = infer_top_expense_period(user_message, today)
+    tx_type = _infer_tx_type_from_text(user_message) or TxType.chi
+    verb = "thu" if tx_type == TxType.thu else "chi"
+
+    async def _top_for_period(p: str) -> tuple[Transaction, str | None] | None:
+        start, end = period_bounds(p)
+        stmt = (
+            select(Transaction, Category.name)
+            .outerjoin(Category, Transaction.category_id == Category.id)
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.tx_date.between(start, end),
+                Transaction.type == tx_type,
+            )
+            .order_by(func.abs(Transaction.amount).desc(), Transaction.id.asc())
+            .limit(1)
+        )
+        return (await db.execute(stmt)).first()
+
+    year, month = period.split("-")
+    current_label = f"Tháng {int(month)}/{year}"
+    current_row = await _top_for_period(period)
+    if current_row is None:
+        return None, f"Không tìm thấy khoản {verb} nào trong {current_label.lower()}."
+
+    tx, cat_name = current_row
+    current_item = TransactionListItem(
+        code=f"GD{tx.id}", tx_date=tx.tx_date, description=tx.description,
+        category_name=cat_name, type=tx.type, amount=tx.amount,
+    )
+
+    previous_item: TransactionListItem | None = None
+    previous_label: str | None = None
+    pct_change: float | None = None
+    if has_comparison_wording(user_message):
+        prev_period = shift_period(period, -1)
+        prev_row = await _top_for_period(prev_period)
+        if prev_row is not None:
+            ptx, pcat = prev_row
+            previous_item = TransactionListItem(
+                code=f"GD{ptx.id}", tx_date=ptx.tx_date, description=ptx.description,
+                category_name=pcat, type=ptx.type, amount=ptx.amount,
+            )
+            pyear, pmonth = prev_period.split("-")
+            previous_label = f"Tháng {int(pmonth)}/{pyear}"
+            if ptx.amount != 0:
+                pct_change = round((abs(tx.amount) - abs(ptx.amount)) / abs(ptx.amount) * 100)
+
+    compare = TopExpenseCompare(
+        current_label=current_label, current=current_item,
+        previous_label=previous_label, previous=previous_item, pct_change=pct_change,
+    )
+
+    # Descriptions are free text the user typed — mask PII before it re-enters chat
+    # history as this message's stored content (same reasoning as get_transactions).
+    current_desc = mask_pii(tx.description)
+    if previous_item is not None and previous_label is not None:
+        if pct_change is not None and pct_change != 0:
+            pct_text = f", {'cao hơn' if pct_change > 0 else 'thấp hơn'} {abs(pct_change)}% so với"
+        else:
+            pct_text = ", so với"
+        content = (
+            f'Trong {current_label.lower()}, khoản {verb} lớn nhất của bạn là "{current_desc}" '
+            f"({cat_name or 'Khác'}) — {abs(tx.amount):,}đ{pct_text} khoản lớn nhất {previous_label.lower()} "
+            f'("{mask_pii(previous_item.description)}" — {abs(previous_item.amount):,}đ).'
+        )
+    else:
+        content = (
+            f'Trong {current_label.lower()}, khoản {verb} lớn nhất của bạn là "{current_desc}" '
+            f"({cat_name or 'Khác'}) — {abs(tx.amount):,}đ."
+        )
+    return compare, content
+
+
 async def _maybe_chart_for_this_vs_last_month_query(
     db: AsyncSession, user_id: int, chart_data: ChartData | None, dashboard_data: DashboardSummary | None,
     user_message: str,
@@ -412,10 +530,19 @@ async def _maybe_chart_for_this_vs_last_month_query(
     request_chart, same failure mode as the day-range case above. When
     `is_this_vs_last_month_comparison` fires and no chart already exists this turn,
     compute the real income/expense totals for both months directly (bypassing the
-    model's tool choice entirely) and synthesize the chart server-side."""
+    model's tool choice entirely) and synthesize the chart server-side.
+
+    Skipped for `is_advice_seeking_query` messages ("... tôi nên làm gì để tối ưu
+    hơn?") — those also often name "tháng này"/"tháng trước" purely as context for the
+    question, but want actionable text advice, not a chart. Observed bug: forcing the
+    chart here made `_strip_widget_restatement` (since it now saw has_widget=True) trim
+    off the model's own bulleted advice, thinking it was redundant widget data — the
+    reply ended at "Để tối ưu chi tiêu, bạn có thể:" with nothing after it."""
     if chart_data is not None:
         return chart_data, dashboard_data
     if not is_this_vs_last_month_comparison(user_message):
+        return chart_data, dashboard_data
+    if is_advice_seeking_query(user_message):
         return chart_data, dashboard_data
 
     current_period = datetime.now(VIETNAM_TIMEZONE).date().strftime("%Y-%m")
@@ -653,6 +780,29 @@ async def chat(
         )
 
     uid = user.id
+
+    # Resolve which thread this turn belongs to before the try/except below, which
+    # turns any exception into a 500 — an unknown/foreign session_id must surface as
+    # 404, not get swallowed into that generic error path.
+    if request.session_id is not None:
+        session_obj = await db.get(ChatSession, request.session_id)
+        if session_obj is None or session_obj.user_id != uid:
+            raise HTTPException(status_code=404, detail="Không tìm thấy phiên trò chuyện")
+    else:
+        # No session_id → continue the most recently active thread (today's default,
+        # single-conversation feel), creating one only if the user has never chatted.
+        # Starting a genuinely new thread ("Trò chuyện mới") goes through
+        # POST /chat/sessions first and passes that id explicitly instead.
+        session_obj = (
+            await db.scalars(
+                select(ChatSession).where(ChatSession.user_id == uid).order_by(ChatSession.updated_at.desc()).limit(1)
+            )
+        ).first()
+        if session_obj is None:
+            session_obj = ChatSession(user_id=uid)
+            db.add(session_obj)
+            await db.flush()
+
     started = time.perf_counter()
     tracker = ToolCallTracker()
     request_id = request_id_var.get()
@@ -662,7 +812,7 @@ async def chat(
         history_rows = (
             await db.scalars(
                 select(ChatMessage)
-                .where(ChatMessage.user_id == uid)
+                .where(ChatMessage.session_id == session_obj.id)
                 .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
                 .limit(MAX_HISTORY_MESSAGES)
             )
@@ -689,47 +839,79 @@ async def chat(
         tool_trace = [f"{m.name}: {_extract_text(m.content)}" for m in messages if isinstance(m, ToolMessage)]
         proposal_ids = _extract_proposal_ids(tool_trace)
         user_input_request = _extract_user_input_request(messages)
-        chart_data = _extract_chart_data(messages)
-        dashboard_data = _extract_dashboard_data(messages)
-        budget_card = _extract_budget_card(messages)
-        goal_simulation = _extract_goal_simulation(messages)
-        transaction_list = _extract_transaction_list(messages)
-        transaction_detail = _extract_transaction_detail(messages)
-        transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data = (
-            _pick_single_widget(
-                transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data
-            )
-        )
-        transaction_list = _correct_transaction_list_range(transaction_list, request.message)
-        has_other_widget = any(
-            w is not None for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_detail)
-        )
-        transaction_list = await _ensure_transaction_list_for_day_range_query(
-            db, uid, transaction_list, has_other_widget, request.message
-        )
-        chart_data, dashboard_data = await _maybe_chart_for_this_vs_last_month_query(
-            db, uid, chart_data, dashboard_data, request.message
-        )
-        suggested_replies = _extract_suggested_replies(messages)
-        if suggested_replies:
-            # suggest_replies was actually called — that's authoritative, but the model
-            # sometimes *also* writes the same suggestions out as prose; strip the
-            # duplicate so it isn't shown twice (once as text, once as real chips).
-            response_text, _ = _extract_fallback_suggestions(response_text)
+
+        # "chi tiêu nào lớn nhất" always has exactly one correct answer, and the model
+        # kept reaching for chart_income_vs_expense for it regardless of docstring
+        # tweaks — so this question shape is resolved authoritatively here, discarding
+        # whatever tool(s) the model actually called (see _resolve_top_expense_compare_query).
+        top_expense_override = await _resolve_top_expense_compare_query(db, uid, request.message)
+        if top_expense_override is not None:
+            top_expense_compare, response_text = top_expense_override
+            chart_data = dashboard_data = budget_card = goal_simulation = None
+            transaction_list = transaction_detail = None
+            suggested_replies: list[str] = []
+            citations: list[WebCitation] = []
         else:
-            response_text, suggested_replies = _extract_fallback_suggestions(response_text)
-            used_rag_or_web_tool = any(
-                isinstance(m, ToolMessage) and m.name in _CITATION_TOOL_NAMES for m in messages
+            top_expense_compare = None
+            chart_data = _extract_chart_data(messages)
+            dashboard_data = _extract_dashboard_data(messages)
+            budget_card = _extract_budget_card(messages)
+            goal_simulation = _extract_goal_simulation(messages)
+            transaction_list = _extract_transaction_list(messages)
+            transaction_detail = _extract_transaction_detail(messages)
+            transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data = (
+                _pick_single_widget(
+                    transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data
+                )
             )
-            if not suggested_replies and used_rag_or_web_tool:
-                response_text = _strip_generic_closing_question(response_text)
-        has_widget = any(
-            w is not None
-            for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail)
-        )
-        response_text = _strip_widget_restatement(response_text, has_widget)
-        citations = _extract_web_citations(messages)
-        response_text = _strip_inline_citation_links(response_text, bool(citations))
+            transaction_list = _correct_transaction_list_range(transaction_list, request.message)
+            has_other_widget = any(
+                w is not None for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_detail)
+            )
+            transaction_list = await _ensure_transaction_list_for_day_range_query(
+                db, uid, transaction_list, has_other_widget, request.message
+            )
+            chart_data, dashboard_data = await _maybe_chart_for_this_vs_last_month_query(
+                db, uid, chart_data, dashboard_data, request.message
+            )
+            suggested_replies = _extract_suggested_replies(messages)
+            if suggested_replies:
+                # suggest_replies was actually called — that's authoritative, but the model
+                # sometimes *also* writes the same suggestions out as prose; strip the
+                # duplicate so it isn't shown twice (once as text, once as real chips).
+                response_text, _ = _extract_fallback_suggestions(response_text)
+            elif is_advice_seeking_query(request.message):
+                # The fallback heuristic below guesses "the model wrote suggestion
+                # chips as prose bullets" from short (<60 char) trailing bullet lines —
+                # but an advice-seeking answer's actual content ("Đặt ngân sách riêng
+                # cho Mua sắm", "Theo dõi tiến độ ngân sách hàng tuần") is often exactly
+                # that shape too. Misfiring here silently swallows the real advice into
+                # suggested_replies chips (which the user would then "ask" back to the
+                # agent, nonsensically) instead of leaving it as readable body text.
+                suggested_replies = []
+            else:
+                response_text, suggested_replies = _extract_fallback_suggestions(response_text)
+                used_rag_or_web_tool = any(
+                    isinstance(m, ToolMessage) and m.name in _CITATION_TOOL_NAMES for m in messages
+                )
+                if not suggested_replies and used_rag_or_web_tool:
+                    response_text = _strip_generic_closing_question(response_text)
+            has_widget = any(
+                w is not None
+                for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail)
+            )
+            # An advice-seeking question ("... tôi nên làm gì để tối ưu hơn?") can still
+            # end up with a widget this turn (the model calling a chart tool on its own
+            # initiative, independent of the this-vs-last-month backstop above) — but a
+            # bulleted list of actionable advice there is NOT redundant restated widget
+            # data, so it must not be stripped the way a repeated numeric breakdown
+            # would be. Observed bug: the reply came back as just "Để tối ưu chi tiêu,
+            # bạn có thể tham khảo một số cách dưới đây:" with the actual list chopped off.
+            response_text = _strip_widget_restatement(
+                response_text, has_widget and not is_advice_seeking_query(request.message)
+            )
+            citations = _extract_web_citations(messages)
+            response_text = _strip_inline_citation_links(response_text, bool(citations))
         ai_messages_with_usage = [m for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
         tokens = sum(m.usage_metadata.get("total_tokens", 0) for m in ai_messages_with_usage)
         prompt_tokens = sum(m.usage_metadata.get("input_tokens", 0) for m in ai_messages_with_usage) or None
@@ -737,14 +919,20 @@ async def chat(
         model_name = resolved_llm_model_name()
         cost_usd = compute_cost_usd(model_name, prompt_tokens, completion_tokens)
 
-        db.add(ChatMessage(user_id=uid, role=ChatRole.user, content=request.message))
+        if session_obj.title is None:
+            session_obj.title = request.message.strip()[:120]
+        session_obj.updated_at = datetime.now(UTC).replace(tzinfo=None)
+
+        db.add(ChatMessage(user_id=uid, session_id=session_obj.id, role=ChatRole.user, content=request.message))
         ai_chat_message = ChatMessage(
             user_id=uid,
+            session_id=session_obj.id,
             role=ChatRole.ai,
             content=response_text,
             proposal_id=proposal_ids[0] if proposal_ids else None,
             widget_json=_serialize_widget(
-                chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail
+                chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail,
+                top_expense_compare,
             ),
             citations_json=json.dumps([c.model_dump(mode="json") for c in citations]) if citations else None,
         )
@@ -774,6 +962,7 @@ async def chat(
         await db.commit()
 
         return ChatResponse(
+            session_id=session_obj.id,
             response=response_text,
             analysis="; ".join(tool_trace),
             message_id=message_id,
@@ -785,6 +974,7 @@ async def chat(
             goal_simulation=goal_simulation,
             transaction_list=transaction_list,
             transaction_detail=transaction_detail,
+            top_expense_compare=top_expense_compare,
             suggested_replies=suggested_replies,
             citations=citations,
         )
@@ -811,13 +1001,19 @@ async def chat(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.get("/chat/history", response_model=list[ChatMessageOut])
-async def get_chat_history(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    """Single continuous conversation thread per user, oldest first."""
+async def _most_recent_session(db: AsyncSession, user_id: int) -> ChatSession | None:
+    return (
+        await db.scalars(
+            select(ChatSession).where(ChatSession.user_id == user_id).order_by(ChatSession.updated_at.desc()).limit(1)
+        )
+    ).first()
+
+
+async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatMessageOut]:
     rows = (
         await db.scalars(
             select(ChatMessage)
-            .where(ChatMessage.user_id == user.id)
+            .where(ChatMessage.session_id == session_id)
             .order_by(ChatMessage.created_at, ChatMessage.id)
         )
     ).all()
@@ -836,9 +1032,72 @@ async def get_chat_history(db: AsyncSession = Depends(get_db), user: User = Depe
     ]
 
 
+@router.get("/chat/history", response_model=list[ChatMessageOut])
+async def get_chat_history(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Messages of the most recently active thread — what the chat page resumes into
+    on load, matching /chat's own "no session_id → most recent thread" default.
+    Empty (not 404) when the user has never chatted."""
+    session_obj = await _most_recent_session(db, user.id)
+    if session_obj is None:
+        return []
+    return await _session_messages_out(db, session_obj.id)
+
+
 @router.delete("/chat/history", status_code=204)
 async def clear_chat_history(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    await db.execute(delete(ChatMessage).where(ChatMessage.user_id == user.id))
+    """Deletes only the most recently active thread (what "Xóa" on the open
+    conversation means now that a user can have several) — older threads are
+    untouched; delete those individually via DELETE /chat/sessions/{id}."""
+    session_obj = await _most_recent_session(db, user.id)
+    if session_obj is not None:
+        await db.delete(session_obj)
+        await db.commit()
+
+
+@router.get("/chat/sessions", response_model=list[ChatSessionOut])
+async def list_chat_sessions(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Threads with at least one message, most recently active first — powers the
+    "Lịch sử hoạt động" panel. A thread created via POST /chat/sessions but never
+    sent a message (title still None) is intentionally excluded."""
+    rows = (
+        await db.scalars(
+            select(ChatSession)
+            .where(ChatSession.user_id == user.id, ChatSession.title.is_not(None))
+            .order_by(ChatSession.updated_at.desc())
+        )
+    ).all()
+    return rows
+
+
+@router.post("/chat/sessions", response_model=ChatSessionOut, status_code=201)
+async def create_chat_session(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Starts a new, empty thread ("Trò chuyện mới"). Pass the returned id on the next
+    /chat call so it doesn't fall back to resuming the most recently active thread."""
+    session_obj = ChatSession(user_id=user.id)
+    db.add(session_obj)
+    await db.commit()
+    await db.refresh(session_obj)
+    return session_obj
+
+
+@router.get("/chat/sessions/{session_id}/messages", response_model=list[ChatMessageOut])
+async def get_chat_session_messages(
+    session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    session_obj = await db.get(ChatSession, session_id)
+    if session_obj is None or session_obj.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy phiên trò chuyện")
+    return await _session_messages_out(db, session_id)
+
+
+@router.delete("/chat/sessions/{session_id}", status_code=204)
+async def delete_chat_session(
+    session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    session_obj = await db.get(ChatSession, session_id)
+    if session_obj is None or session_obj.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy phiên trò chuyện")
+    await db.delete(session_obj)
     await db.commit()
 
 

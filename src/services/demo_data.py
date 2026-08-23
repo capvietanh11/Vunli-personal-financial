@@ -15,6 +15,7 @@ from src.db.models import (
     Budget,
     Category,
     ChatMessage,
+    ChatSession,
     Goal,
     Role,
     Transaction,
@@ -309,7 +310,7 @@ async def reset_demo_data(session: AsyncSession) -> dict:
     """Deletes demo business data while preserving the append-only audit trail.
     Users and categories are kept (needed for login and re-seeding)."""
     counts = {}
-    for model in (Transaction, Budget, Goal, ChatMessage, AgentLog):
+    for model in (Transaction, Budget, Goal, ChatMessage, ChatSession, AgentLog):
         result = await session.execute(delete(model))
         counts[model.__tablename__] = result.rowcount
     await session.commit()

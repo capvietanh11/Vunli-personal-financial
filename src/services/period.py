@@ -8,6 +8,12 @@ from datetime import date
 # date parser.
 _DAY_RANGE_RE = re.compile(r"từ\s+ngày\s+(\d{1,2})\s*(?:đến|tới|-|–)\s*(?:ngày\s+)?(\d{1,2})", re.IGNORECASE)
 
+# "từ ngày 15 đến hết tháng", "từ ngày 15 đến cuối tháng" — same day-range intent as
+# _DAY_RANGE_RE but with the end named relatively ("hết"/"cuối tháng") instead of an
+# explicit day number; end day resolves to the last day of the (possibly explicit-
+# month-overridden) month once that's known.
+_DAY_TO_END_OF_MONTH_RE = re.compile(r"từ\s+ngày\s+(\d{1,2})\s*(?:đến|tới|-|–)\s*(?:hết|cuối)\s*tháng", re.IGNORECASE)
+
 # An explicit month the day range belongs to, if the user named one — "tháng 7",
 # "tháng 7/2026", "tháng 07 năm 2026". Without this, the day range defaults to
 # `today`'s month, which is wrong whenever the user actually meant a different month
@@ -33,21 +39,26 @@ def shift_period(period: str, delta_months: int) -> str:
 
 def infer_day_range_from_text(text: str, today: date) -> tuple[date, date] | None:
     """Best-effort extraction of a day range from a Vietnamese phrase like 'từ ngày 1
-    đến ngày 15' — the month is `today`'s by default, but an explicit month mentioned
-    anywhere in the same message ("trong tháng 7", "tháng 7/2026", "tháng trước")
-    overrides that default instead of being silently ignored.
+    đến ngày 15' or 'từ ngày 15 đến hết tháng' — the month is `today`'s by default, but
+    an explicit month mentioned anywhere in the same message ("trong tháng 7", "tháng
+    7/2026", "tháng trước") overrides that default instead of being silently ignored.
 
     Used as a deterministic backstop: a model can drift on translating a relative day
     range into the right tool-call arguments (or skip start_date/end_date entirely),
     but this regex always agrees with itself — so a transaction-list widget can be
     corrected to the range the user actually asked for regardless of what the model's
-    tool call actually did. Returns None when the text doesn't contain the day-range
-    phrasing, or the two numbers don't form a valid day-of-month pair for the resolved
+    tool call actually did. Returns None when the text doesn't contain either day-range
+    phrasing, or the day(s) don't form a valid day-of-month pair for the resolved
     month."""
     match = _DAY_RANGE_RE.search(text)
-    if not match:
-        return None
-    day_start, day_end = sorted((int(match.group(1)), int(match.group(2))))
+    day_end: int | None
+    if match:
+        day_start, day_end = sorted((int(match.group(1)), int(match.group(2))))
+    else:
+        end_of_month_match = _DAY_TO_END_OF_MONTH_RE.search(text)
+        if not end_of_month_match:
+            return None
+        day_start, day_end = int(end_of_month_match.group(1)), None
 
     year, month = today.year, today.month
     if _LAST_MONTH_RE.search(text):
@@ -63,6 +74,8 @@ def infer_day_range_from_text(text: str, today: date) -> tuple[date, date] | Non
                 year = int(month_match.group(2))
 
     last_day = calendar.monthrange(year, month)[1]
+    if day_end is None:
+        day_end = last_day
     if not (1 <= day_start <= last_day and 1 <= day_end <= last_day):
         return None
     return date(year, month, day_start), date(year, month, day_end)
@@ -83,3 +96,73 @@ def is_this_vs_last_month_comparison(text: str) -> bool:
     prose while still not reliably calling the chart tool for it."""
     lowered = text.lower()
     return any(w in lowered for w in _COMPARE_WORDS) and "tháng này" in lowered and "tháng trước" in lowered
+
+
+def has_comparison_wording(text: str) -> bool:
+    """Whether the text uses 'so sánh'/'so với' at all — looser than
+    `is_this_vs_last_month_comparison` (doesn't require both months named), used to
+    decide whether a single-transaction question ("khoản nào lớn nhất") also wants a
+    previous-period reference shown alongside the answer."""
+    lowered = text.lower()
+    return any(w in lowered for w in _COMPARE_WORDS)
+
+
+# "khoản/giao dịch/chi tiêu nào lớn nhất" — a single top TRANSACTION, not a category
+# breakdown (which mentions "danh mục" instead).
+_TOP_SINGLE_RE = re.compile(r"lớn nhất|nhiều nhất|cao nhất", re.IGNORECASE)
+_TRANSACTION_WORDS = ("khoản", "giao dịch", "chi tiêu")
+
+
+def is_top_single_expense_query(text: str) -> bool:
+    """Whether the text is asking for the single biggest transaction/expense — e.g.
+    "chi tiêu nào lớn nhất", "khoản chi nào nhiều nhất tháng này" — as opposed to a
+    per-category breakdown ("danh mục nào chi nhiều nhất", excluded) or a multi-item
+    top-N list. Deliberately loose substring checks, same reasoning as
+    `is_this_vs_last_month_comparison` above."""
+    lowered = text.lower()
+    return (
+        bool(_TOP_SINGLE_RE.search(lowered))
+        and any(w in lowered for w in _TRANSACTION_WORDS)
+        and "danh mục" not in lowered
+    )
+
+
+# "nên làm gì", "làm sao để tối ưu", "cách nào để cải thiện" — the user wants
+# ACTIONABLE ADVICE, not a chart, even when the same message also names "tháng
+# này"/"tháng trước" as context for the advice (e.g. "chi tiêu tháng này tăng 35% so
+# với tháng trước, tôi nên làm gì để tối ưu hơn?").
+_ADVICE_RE = re.compile(
+    r"nên làm gì|nên làm sao|làm sao để|làm thế nào để|cách nào để|cần làm gì|làm gì để",
+    re.IGNORECASE,
+)
+
+
+def is_advice_seeking_query(text: str) -> bool:
+    """Whether the text is asking what the user should DO (advice/next steps) rather
+    than asking to see a chart — same reasoning as `is_top_single_expense_query`: a
+    message can contain "so với"/"tháng này"/"tháng trước" purely as context for an
+    advice question, and must not get hijacked into `is_this_vs_last_month_comparison`
+    territory just because those words are present."""
+    return bool(_ADVICE_RE.search(text.lower()))
+
+
+def infer_top_expense_period(text: str, today: date) -> str:
+    """Resolve which month a `is_top_single_expense_query` question refers to.
+    'tháng này' takes priority even when 'tháng trước' also appears in the same
+    sentence as a comparison reference (e.g. "so với tháng trước thì tháng này chi
+    tiêu nào lớn nhất" is asking about *tháng này*, not tháng trước) — only when
+    'tháng này' is absent does an explicit 'tháng trước' or 'tháng N[/năm]' apply.
+    Defaults to today's month when nothing more specific is mentioned."""
+    current = f"{today.year:04d}-{today.month:02d}"
+    lowered = text.lower()
+    if "tháng này" in lowered:
+        return current
+    if _LAST_MONTH_RE.search(lowered):
+        return shift_period(current, -1)
+    month_match = _EXPLICIT_MONTH_RE.search(lowered)
+    if month_match:
+        month = int(month_match.group(1))
+        if 1 <= month <= 12:
+            year = int(month_match.group(2)) if month_match.group(2) else today.year
+            return f"{year:04d}-{month:02d}"
+    return current
