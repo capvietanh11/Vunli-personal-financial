@@ -259,3 +259,50 @@ async def test_chart_spending_by_day_no_data(chart_session_factory):
 
     assert artifact == {}
     assert "2025-01-01" in content
+
+
+@pytest.mark.asyncio
+async def test_chart_period_comparison_totals(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_period_comparison").coroutine(
+        period="2025-08", compare_period="2025-07"
+    )
+
+    assert artifact["chart_type"] == "bar"
+    assert [p["label"] for p in artifact["data"]] == ["Tháng 7/2025", "Tháng 8/2025"]
+    assert artifact["data"][0]["expense"] == 400_000 + 150_000
+    assert artifact["data"][1]["expense"] == 500_000 + 200_000
+    assert artifact["data"][0]["income"] == 10_000_000
+    assert artifact["data"][1]["income"] == 10_000_000
+
+
+@pytest.mark.asyncio
+async def test_chart_period_comparison_defaults_to_previous_month(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_period_comparison").coroutine(period="2025-08")
+
+    # compare_period omitted -> should fall back to the calendar month right before period
+    assert [p["label"] for p in artifact["data"]] == ["Tháng 7/2025", "Tháng 8/2025"]
+
+
+@pytest.mark.asyncio
+async def test_chart_period_comparison_single_category(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_period_comparison").coroutine(
+        period="2025-08", compare_period="2025-07", category="Ăn uống"
+    )
+
+    assert artifact["chart_type"] == "bar"
+    assert [p["value"] for p in artifact["data"]] == [400_000, 500_000]
+    assert "Ăn uống" in artifact["title"]
+
+
+@pytest.mark.asyncio
+async def test_chart_period_comparison_unknown_category(chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_period_comparison").coroutine(
+        period="2025-08", category="Không tồn tại"
+    )
+
+    assert artifact == {}
+    assert "Không tìm thấy danh mục" in content

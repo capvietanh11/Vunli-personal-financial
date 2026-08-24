@@ -2,84 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import {
-  type AuthUser, type Category, type TxType, type UserMemory,
-  apiChangePassword, apiGetMe, apiUpdateProfile, createCategory, deleteCategory, deleteMemory, listCategories, listMemories,
+  type AuthUser, type UserMemory,
+  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, listMemories,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useConfirm } from '@/components/ConfirmDialog';
-
-function CreateCategoryModal({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Category) => void }) {
-  const [form, setForm] = useState({ name: '', icon: '📦', color: '#94a3b8', type: 'chi' as TxType });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleSubmit = async () => {
-    if (!form.name.trim()) { setError('Vui lòng nhập tên danh mục.'); return; }
-    setSaving(true);
-    setError('');
-    try {
-      const created = await createCategory(form);
-      onCreated(created);
-      onClose();
-    } catch {
-      setError('Không thể tạo danh mục. Có thể tên này đã tồn tại cho loại đã chọn.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl w-full max-w-sm border border-slate-100 shadow-xl p-6">
-        <h3 className="font-semibold text-lg text-slate-900 mb-4">Thêm danh mục cá nhân</h3>
-        <div className="space-y-3">
-          <div className="grid grid-cols-[1fr_auto] gap-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">Tên danh mục</label>
-              <input type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                placeholder="Ví dụ: Trả nợ/mượn bạn bè"
-                className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">Icon</label>
-              <input type="text" value={form.icon} onChange={e => setForm(f => ({ ...f, icon: e.target.value }))}
-                className="w-16 px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">Màu</label>
-            <input type="color" value={form.color} onChange={e => setForm(f => ({ ...f, color: e.target.value }))}
-              className="h-10 w-full rounded-lg border border-slate-200 cursor-pointer" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">Loại</label>
-            <div className="flex gap-2">
-              {(['chi', 'thu'] as const).map(t => (
-                <button key={t} onClick={() => setForm(f => ({ ...f, type: t }))}
-                  className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-fast ${
-                    form.type === t ? (t === 'chi' ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200')
-                      : 'bg-slate-50 text-slate-500 border border-slate-200 hover:bg-slate-100'
-                  }`}>
-                  {t === 'chi' ? 'Chi tiêu' : 'Thu nhập'}
-                </button>
-              ))}
-            </div>
-          </div>
-          {error && <p className="text-red-500 text-xs">{error}</p>}
-        </div>
-        <div className="flex gap-2 mt-5">
-          <button onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
-            Hủy
-          </button>
-          <button onClick={handleSubmit} disabled={saving}
-            className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-            {saving ? 'Đang tạo...' : 'Tạo danh mục'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function Settings() {
   const { refreshMe } = useAuth();
@@ -104,15 +31,9 @@ export default function Settings() {
 
   const [notifPrefs, setNotifPrefs] = useState({ budgetAlerts: true, weeklyReports: true, aiSuggestions: true });
 
-  const [myCategories, setMyCategories] = useState<Category[]>([]);
-  const [showCreateCategory, setShowCreateCategory] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
 
   const [myMemories, setMyMemories] = useState<UserMemory[]>([]);
-
-  const loadMyCategories = () => {
-    listCategories().then(all => setMyCategories(all.filter(c => c.user_id !== null))).catch(() => {});
-  };
 
   const loadMyMemories = () => {
     listMemories().then(setMyMemories).catch(() => {});
@@ -130,19 +51,8 @@ export default function Settings() {
       })
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
-    loadMyCategories();
     loadMyMemories();
   }, []);
-
-  const handleDeleteCategory = async (cat: Category) => {
-    if (!(await confirm(`Xóa danh mục "${cat.name}"? Giao dịch đang dùng danh mục này sẽ chuyển về "chưa phân loại".`))) return;
-    try {
-      await deleteCategory(cat.id);
-      setMyCategories(cats => cats.filter(c => c.id !== cat.id));
-    } catch {
-      // best-effort — list stays as-is, user can retry
-    }
-  };
 
   const handleDeleteMemory = async (memory: UserMemory) => {
     if (!(await confirm(`Xóa điều Vunli AI đã ghi nhớ: "${memory.content}"?`))) return;
@@ -375,42 +285,6 @@ export default function Settings() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
-        <div className="flex items-center justify-between mb-1">
-          <h3 className="font-semibold text-slate-900">Danh mục cá nhân</h3>
-          <button onClick={() => setShowCreateCategory(true)}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast">
-            + Thêm danh mục
-          </button>
-        </div>
-        <p className="text-xs text-slate-400 mb-4">
-          Danh mục riêng của bạn, dùng thêm bên cạnh danh mục chung của hệ thống — chỉ bạn thấy được. Vunli AI cũng có thể tự đề xuất tạo danh mục mới khi cần, chờ bạn phê duyệt trong khung chat.
-        </p>
-        {myCategories.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-4">Bạn chưa có danh mục cá nhân nào.</p>
-        ) : (
-          <div className="space-y-2">
-            {myCategories.map(cat => (
-              <div key={cat.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
-                <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg flex-shrink-0" style={{ backgroundColor: `${cat.color}20` }}>
-                  {cat.icon}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-900 truncate">{cat.name}</p>
-                </div>
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${cat.type === 'chi' ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'}`}>
-                  {cat.type === 'chi' ? 'Chi tiêu' : 'Thu nhập'}
-                </span>
-                <button onClick={() => handleDeleteCategory(cat)} aria-label={`Xóa danh mục ${cat.name}`}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
         <h3 className="font-semibold text-slate-900 mb-1">Bộ nhớ AI</h3>
         <p className="text-xs text-slate-400 mb-4">
           Những điều Vunli AI đã ghi nhớ về bạn qua các lần trò chuyện (sở thích, hoàn cảnh, mục tiêu dài hạn) — không bao giờ là số liệu tài chính, số đó luôn tính lại từ dữ liệu thật. Bạn có thể xóa bất kỳ mục nào.
@@ -434,12 +308,6 @@ export default function Settings() {
         )}
       </div>
 
-      {showCreateCategory && (
-        <CreateCategoryModal
-          onClose={() => setShowCreateCategory(false)}
-          onCreated={cat => setMyCategories(cats => [...cats, cat])}
-        />
-      )}
       {ConfirmDialog}
     </div>
   );

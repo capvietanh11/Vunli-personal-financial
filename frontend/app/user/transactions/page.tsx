@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { CreditCard, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   type Category, type Transaction, type TxType,
-  createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
+  createCategory, createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
 } from '@/lib/api';
 
 const fmt = (n: number) => (n < 0 ? '-' : '+') + Math.abs(n).toLocaleString('vi-VN') + 'đ';
@@ -27,14 +28,170 @@ const STATUS_LABEL: Record<string, string> = { hoan_thanh: 'hoàn thành', cho_x
 const TRANSACTIONS_PER_PAGE = 7;
 const TRANSACTIONS_POLL_MS = 30_000;
 
+const NEW_CATEGORY_DEFAULT_ICON = '🏷️';
+const NEW_CATEGORY_COLOR_PRESETS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+
+// Dropdown for picking a category that also lets the user create a new personal
+// category inline (without leaving the transaction form) — a plain <select> can't
+// render a distinct "+ Tạo danh mục mới" row, so this is a custom-built listbox.
+function CategorySelect({
+  categories, type, value, onChange, onCategoryCreated, error, portalTarget,
+}: {
+  categories: Category[]; type: TxType; value: string; onChange: (id: string) => void;
+  onCategoryCreated: (c: Category) => void; error?: string; portalTarget: HTMLDivElement | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'list' | 'create'>('list');
+  const [newCat, setNewCat] = useState({ name: '', icon: NEW_CATEGORY_DEFAULT_ICON, color: NEW_CATEGORY_COLOR_PRESETS[0] });
+  const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The create-panel is portaled out of this subtree (see below), so a click inside it
+  // must also count as "inside" for the outside-click check — otherwise every click in
+  // the portaled panel would immediately close the whole thing.
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const filtered = categories.filter(c => c.type === type);
+  const selected = categories.find(c => String(c.id) === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (rootRef.current?.contains(target)) return;
+      if (panelRef.current?.contains(target)) return;
+      setOpen(false);
+      setMode('list');
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [open]);
+
+  const closeAndReset = () => {
+    setOpen(false);
+    setMode('list');
+    setNewCat({ name: '', icon: NEW_CATEGORY_DEFAULT_ICON, color: NEW_CATEGORY_COLOR_PRESETS[0] });
+    setCreateError('');
+  };
+
+  const handleCreate = async () => {
+    if (!newCat.name.trim()) { setCreateError('Vui lòng nhập tên danh mục.'); return; }
+    setSaving(true);
+    setCreateError('');
+    try {
+      const created = await createCategory({ name: newCat.name.trim(), icon: newCat.icon, color: newCat.color, type });
+      onCategoryCreated(created);
+      onChange(String(created.id));
+      closeAndReset();
+    } catch {
+      setCreateError('Không thể tạo danh mục. Có thể tên này đã tồn tại cho loại đã chọn.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button type="button" onClick={() => setOpen(o => !o)}
+        className={`w-full px-3 py-2.5 rounded-lg border bg-white text-sm flex items-center justify-between transition-fast ${
+          open ? 'border-emerald-500 ring-2 ring-emerald-500/40' : error ? 'border-red-400' : 'border-slate-200'
+        }`}>
+        <span className={selected ? 'text-slate-900' : 'text-slate-400'}>
+          {selected ? `${selected.icon} ${selected.name}` : 'Chọn danh mục'}
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
+          className={`transition-transform flex-shrink-0 ${open ? 'rotate-180' : ''}`}>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      {open && mode === 'list' && (
+        <div className="absolute z-20 top-[calc(100%+4px)] left-0 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5">
+          <button type="button" onClick={() => setMode('create')}
+            className="w-full text-left px-2.5 py-2 rounded-lg text-[13.5px] font-semibold text-emerald-600 hover:bg-emerald-50 transition-fast flex items-center gap-2">
+            <span className="w-[18px] h-[18px] rounded-full bg-emerald-600 flex items-center justify-center flex-shrink-0">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+            </span>
+            Tạo danh mục mới
+          </button>
+          <div className="h-px bg-slate-100 my-1 mx-0.5" />
+          <div className="max-h-56 overflow-y-auto">
+            {filtered.length === 0 && (
+              <p className="px-2.5 py-2 text-xs text-slate-400">Chưa có danh mục nào.</p>
+            )}
+            {filtered.map(c => (
+              <button key={c.id} type="button" onClick={() => { onChange(String(c.id)); setOpen(false); }}
+                className="w-full text-left px-2.5 py-2 rounded-lg text-[13.5px] text-slate-700 hover:bg-slate-50 transition-fast flex items-center gap-2">
+                <span>{c.icon}</span>{c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Portaled into the modal card (see TxModal's cardRef) instead of nested under
+          this component's own small `relative` wrapper — so "position: absolute;
+          bottom: 0" below resolves against the CARD's bottom edge, keeping the panel's
+          bottom always flush with the modal's bottom regardless of where this field
+          sits in the form, per the approved design. */}
+      {open && mode === 'create' && portalTarget && createPortal(
+        <div ref={panelRef}
+          className="absolute z-20 bottom-0 left-[calc(100%+10px)] w-[272px] bg-emerald-50 border border-emerald-200 rounded-xl shadow-lg p-3 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-emerald-800">Tạo danh mục mới</span>
+            <button type="button" onClick={() => setMode('list')}
+              className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+              Quay lại danh sách
+            </button>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-700 mb-1">Tên danh mục</label>
+            <input type="text" value={newCat.name} onChange={e => setNewCat(f => ({ ...f, name: e.target.value }))}
+              placeholder="VD: Học phí, Từ thiện..." autoFocus
+              className="w-full px-2.5 py-2 rounded-lg border border-emerald-500 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-700 mb-1.5">Chọn màu</label>
+            <div className="flex gap-2">
+              {NEW_CATEGORY_COLOR_PRESETS.map(color => (
+                <button key={color} type="button" onClick={() => setNewCat(f => ({ ...f, color }))}
+                  style={{ background: color }}
+                  className={`w-6 h-6 rounded-full transition-fast ${newCat.color === color ? 'ring-2 ring-offset-2 ring-emerald-500' : ''}`} />
+              ))}
+            </div>
+          </div>
+
+          {createError && <p className="text-red-500 text-xs">{createError}</p>}
+
+          <div className="flex gap-2">
+            <button type="button" onClick={closeAndReset}
+              className="flex-1 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
+              Hủy
+            </button>
+            <button type="button" onClick={handleCreate} disabled={saving}
+              className="flex-1 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+              {saving ? 'Đang tạo...' : 'Tạo danh mục'}
+            </button>
+          </div>
+        </div>,
+        portalTarget,
+      )}
+    </div>
+  );
+}
+
 interface TxModalProps {
   categories: Category[];
   transaction?: Transaction;
   onClose: () => void;
   onSaved: () => void;
+  onCategoryCreated: (c: Category) => void;
 }
 
-function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
+function TxModal({ categories, transaction, onClose, onSaved, onCategoryCreated }: TxModalProps) {
   const isEdit = !!transaction;
   const [type, setType] = useState<TxType>(transaction?.type ?? 'chi');
   const [form, setForm] = useState({
@@ -48,8 +205,12 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Callback ref (not useRef) so setting it re-renders this component — CategorySelect
+  // needs the actual DOM node as a prop to portal its create-category panel into,
+  // and a plain ref's `.current` wouldn't be there yet on the render that first
+  // passes it down.
+  const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null);
 
-  const filteredCategories = categories.filter(c => c.type === type);
   const methods = ['Tiền mặt', 'Thẻ ATM', 'Thẻ tín dụng', 'Chuyển khoản', 'Ví điện tử'];
 
   const validate = () => {
@@ -93,7 +254,7 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl w-full max-w-lg border border-slate-100 shadow-xl">
+      <div ref={setCardEl} className="relative bg-white rounded-2xl w-full max-w-lg border border-slate-100 shadow-xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <h3 className="font-semibold text-lg text-slate-900">{isEdit ? 'Sửa giao dịch' : 'Thêm giao dịch'}</h3>
           <button onClick={onClose} className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center hover:bg-slate-200 transition-fast text-slate-500 text-lg">×</button>
@@ -141,11 +302,13 @@ function TxModal({ categories, transaction, onClose, onSaved }: TxModalProps) {
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Danh mục <span className="text-red-500">*</span></label>
-                <select value={form.categoryId} onChange={e => setForm(f => ({ ...f, categoryId: e.target.value }))}
-                  className={`w-full px-3 py-2.5 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${errors.categoryId ? 'border-red-400' : 'border-slate-200'}`}>
-                  <option value="">Chọn danh mục</option>
-                  {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-                </select>
+                <CategorySelect
+                  categories={categories} type={type} value={form.categoryId}
+                  onChange={categoryId => setForm(f => ({ ...f, categoryId }))}
+                  onCategoryCreated={onCategoryCreated}
+                  error={errors.categoryId}
+                  portalTarget={cardEl}
+                />
                 {errors.categoryId && <p className="text-red-500 text-xs mt-1">{errors.categoryId}</p>}
               </div>
             </div>
@@ -427,8 +590,14 @@ export default function Transactions() {
         )}
       </div>
 
-      {showAdd && <TxModal categories={categories} onClose={() => setShowAdd(false)} onSaved={loadData} />}
-      {editingTx && <TxModal categories={categories} transaction={editingTx} onClose={() => setEditingTx(null)} onSaved={loadData} />}
+      {showAdd && (
+        <TxModal categories={categories} onClose={() => setShowAdd(false)} onSaved={loadData}
+          onCategoryCreated={c => setCategories(prev => [...prev, c])} />
+      )}
+      {editingTx && (
+        <TxModal categories={categories} transaction={editingTx} onClose={() => setEditingTx(null)} onSaved={loadData}
+          onCategoryCreated={c => setCategories(prev => [...prev, c])} />
+      )}
       {deleteId !== null && <DeleteModal onClose={() => setDeleteId(null)} onConfirm={handleDelete} />}
     </div>
   );

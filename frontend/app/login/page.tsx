@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { loginWithGoogle } from "@/lib/api";
@@ -45,6 +46,16 @@ function Logo() {
       <img src="/logo.png" alt="Vunli" className="h-12 w-12 rounded-xl object-cover" />
       <span className="text-2xl font-bold">Vunli</span>
     </div>
+  );
+}
+
+// Small, muted arrow placed inline before the logo (same row, not a separate floating
+// element) — clicking anywhere in this cluster goes back to the landing page.
+function BackToHomeArrow({ className }: { className?: string }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className ?? ""}`} aria-hidden="true">
+      <path d="M19 12H5M11 18l-6-6 6-6" />
+    </svg>
   );
 }
 
@@ -102,7 +113,10 @@ export default function LoginPage() {
         </div>
 
         <div className="relative z-10 flex h-full min-h-screen flex-col justify-between px-14 py-10 text-white">
-          <Logo />
+          <Link href="/" className="flex w-fit items-center gap-3.5 transition-opacity hover:opacity-80">
+            <BackToHomeArrow className="text-white/60" />
+            <Logo />
+          </Link>
 
           <div className="max-w-[510px]">
             <div className="mb-7 h-1 w-20 rounded-full bg-white/40" />
@@ -137,9 +151,10 @@ export default function LoginPage() {
         </div>
 
         <div className="relative z-10 w-full max-w-[560px] py-4">
-          <div className="mb-5 flex justify-center text-emerald-700 lg:hidden">
+          <Link href="/" className="mb-5 flex items-center justify-center gap-3.5 text-emerald-700 transition-opacity hover:opacity-80 lg:hidden">
+            <BackToHomeArrow className="text-emerald-700/50" />
             <Logo />
-          </div>
+          </Link>
 
           <div className="rounded-[22px] border border-slate-100 bg-white px-6 py-6 shadow-sm sm:px-9 sm:py-8">
             <header className="mb-5">

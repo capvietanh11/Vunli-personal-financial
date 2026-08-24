@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Bot, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  type BudgetCard, type Category, type ChartData, type CsvImportConfirmRow, type CsvImportPreview,
+  type BudgetCard, type Category, type ChartData, type ChatMessageOut, type ChatSessionOut,
+  type CsvImportConfirmRow, type CsvImportPreview,
   type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal,
-  type TransactionDetail, type TransactionListData, type UserInputRequest,
-  type WebCitation, apiGetMe, approveProposal, clearChatHistory, confirmCsvImport, confirmOcrScan, getProposal,
-  listCategories, listChatHistory, previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage,
-  setMessageFeedback,
+  type TopExpenseCompare, type TransactionDetail, type TransactionListData, type TransactionListItem,
+  type UserInputRequest,
+  type WebCitation, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
+  deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions,
+  previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage, setMessageFeedback,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -45,6 +47,7 @@ interface Message {
   goalSimulation?: GoalSimulation;
   transactionList?: TransactionListData;
   transactionDetail?: TransactionDetail;
+  topExpenseCompare?: TopExpenseCompare;
   suggestedReplies?: string[];
   citations?: WebCitation[];
   ocrResult?: OcrScanResult;
@@ -68,12 +71,45 @@ const TIER_LABEL: Record<WebCitation['source_tier'], string> = {
   standard: 'Web', internal: 'Tài liệu nội bộ',
 };
 
+// Mirrors the trust hierarchy source_tier encodes — official/academic sources read as
+// more authoritative than a generic web result, so the badge should say so at a glance
+// instead of every tier looking like identical gray text.
+const TIER_BADGE_CLASS: Record<WebCitation['source_tier'], string> = {
+  official: 'bg-blue-50 text-blue-700', academic: 'bg-purple-50 text-purple-700',
+  nonprofit: 'bg-teal-50 text-teal-700', standard: 'bg-slate-100 text-slate-500',
+  internal: 'bg-amber-50 text-amber-700',
+};
+
+// A document/reference glyph — reused from the same fallback icon below it so the
+// collapsed rail reads as "citations", not the magnifying glass "search" affordance.
+const CitationIcon = ({ className }: { className?: string }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" />
+    <line x1="9" y1="14" x2="15" y2="14" /><line x1="9" y1="17" x2="13" y2="17" />
+  </svg>
+);
+
+// A failed favicon request (blocked network, no favicon at that domain) shouldn't show
+// a broken-image glyph — falls back to the same document icon used when the URL itself
+// can't be parsed, so both failure modes look identical to the user.
+function CitationFavicon({ url }: { url: string }) {
+  const favicon = faviconUrl(url);
+  const [failed, setFailed] = useState(false);
+  if (!favicon || failed) {
+    return <CitationIcon className="text-slate-400" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={favicon} alt="" className="w-5 h-5" onError={() => setFailed(true)} />
+  );
+}
+
 function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitation[]; collapsed: boolean; onToggle: () => void }) {
   if (collapsed) {
     return (
       <button onClick={onToggle} title="Mở bảng nguồn tham khảo"
         className="w-11 flex-shrink-0 border-l border-slate-100 bg-white flex flex-col items-center pt-4 gap-1.5 hover:bg-slate-50 transition-fast">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+        <CitationIcon className="text-slate-400" />
         <span className="text-[10px] font-bold text-slate-400">{citations.length}</span>
       </button>
     );
@@ -82,31 +118,33 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
   return (
     <div className="w-72 flex-shrink-0 border-l border-slate-100 bg-white flex flex-col">
       <div className="p-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
-        <span className="text-sm font-semibold text-slate-900">Nguồn tham khảo</span>
+        <span className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <CitationIcon className="text-slate-400" />
+          Nguồn tham khảo
+        </span>
         <button onClick={onToggle} title="Thu gọn" className="text-slate-400 hover:text-slate-600 transition-fast">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         {citations.map(c => {
-          const favicon = c.url ? faviconUrl(c.url) : null;
           const content = (
             <>
-              <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                {favicon ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={favicon} alt="" className="w-5 h-5" />
-                ) : (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
-                )}
+              <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                {c.url ? <CitationFavicon url={c.url} /> : <CitationIcon className="text-slate-400" />}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[12.5px] font-medium text-slate-900 truncate">{c.title}</p>
-                <p className="text-[11px] text-slate-400 truncate">{TIER_LABEL[c.source_tier]}{c.url ? ` · ${new URL(c.url).hostname.replace('www.', '')}` : ''}</p>
+                <p className="text-sm font-medium text-slate-900 truncate">{c.title}</p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex-shrink-0 ${TIER_BADGE_CLASS[c.source_tier]}`}>
+                    {TIER_LABEL[c.source_tier]}
+                  </span>
+                  {c.url && <span className="text-xs text-slate-400 truncate">{new URL(c.url).hostname.replace('www.', '')}</span>}
+                </div>
               </div>
             </>
           );
-          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm transition-fast";
+          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm transition-fast";
           return c.url ? (
             <a key={citationKey(c)} href={c.url} target="_blank" rel="noreferrer" title={c.cited_text ?? c.title}
               className={`${rowClass} hover:border-emerald-300 hover:shadow`}>
@@ -130,8 +168,8 @@ function MiniChart({ chart }: { chart: ChartData }) {
         <p className="text-xs font-semibold text-slate-900 mb-2">{chart.title}</p>
         <ResponsiveContainer width="100%" height={160}>
           <PieChart>
-            <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={3}>
-              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} stroke="none" />)}
+            <Pie data={chart.data} cx="50%" cy="50%" outerRadius={65} dataKey="value" nameKey="label" paddingAngle={0}>
+              {chart.data.map((d, i) => <Cell key={i} fill={d.color ?? '#94a3b8'} stroke="#fff" strokeWidth={2} />)}
             </Pie>
             <Tooltip formatter={(v) => fmtVnd(Number(v))} />
           </PieChart>
@@ -146,6 +184,12 @@ function MiniChart({ chart }: { chart: ChartData }) {
               <span className="font-mono font-semibold text-slate-700 flex-shrink-0">{fmtVnd(d.value ?? 0)}</span>
             </div>
           ))}
+        </div>
+        <div className="flex items-center justify-between text-xs p-1 mt-1 pt-2 border-t border-slate-100">
+          <span className="font-semibold text-slate-500">Tổng cộng</span>
+          <span className="font-mono font-bold text-slate-900">
+            {fmtVnd(chart.data.reduce((sum, d) => sum + (d.value ?? 0), 0))}
+          </span>
         </div>
       </div>
     );
@@ -351,25 +395,89 @@ function MiniGoalSimulation({ data }: { data: GoalSimulation }) {
   );
 }
 
+// "2026-08-15" -> "15/08/2026" — matches the DD/MM/YYYY convention used on the
+// Giao dịch page's own table (frontend/app/user/transactions/page.tsx).
+const fmtFullDate = (iso: string) => {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const TX_LIST_PAGE_SIZE = 6;
+
+// Mirrors the table + pagination on the Giao dịch page (frontend/app/user/transactions/
+// page.tsx) — a flat, scannable table reads better here than a chart for "what did I
+// spend between two dates", and keeps the two views of the same data consistent.
 function MiniTransactionList({ data, onPick }: { data: TransactionListData; onPick: (text: string) => void }) {
+  const [page, setPage] = useState(1);
+  const totalChi = data.transactions.filter(tx => tx.type === 'chi').reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
+  const totalThu = data.transactions.filter(tx => tx.type === 'thu').reduce((sum, tx) => sum + tx.amount, 0);
+  const totalPages = Math.max(1, Math.ceil(data.transactions.length / TX_LIST_PAGE_SIZE));
+  const paged = data.transactions.slice((page - 1) * TX_LIST_PAGE_SIZE, page * TX_LIST_PAGE_SIZE);
+  // Reflects what's actually in the (already filtered) result set — "Danh sách chi
+  // tiêu" when it's all expenses, "...thu nhập" when it's all income, the generic
+  // "...giao dịch" title only when both kinds are mixed together.
+  const title = totalChi > 0 && totalThu === 0 ? 'Danh sách chi tiêu'
+    : totalThu > 0 && totalChi === 0 ? 'Danh sách thu nhập'
+    : 'Danh sách giao dịch';
+
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[420px]">
-      <p className="text-xs font-semibold text-slate-900 mb-2">Danh sách giao dịch</p>
-      <div className="space-y-1">
-        {data.transactions.map(tx => (
-          <button key={tx.code} onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
-            className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-fast text-left">
-            <span className="flex-shrink-0 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold">{tx.code}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-slate-900 truncate">{tx.description}</p>
-              <p className="text-[10px] text-slate-400">{tx.tx_date} · {tx.category_name ?? 'Khác'}</p>
-            </div>
-            <span className={`text-xs font-mono font-semibold flex-shrink-0 ${tx.type === 'thu' ? 'text-emerald-600' : 'text-slate-700'}`}>
-              {tx.type === 'thu' ? '+' : ''}{fmtVnd(tx.amount)}
-            </span>
-          </button>
-        ))}
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden w-full max-w-[560px]">
+      <div className="flex items-center justify-between px-4 py-3">
+        <div>
+          <p className="text-xs font-semibold text-slate-900">{title}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">{data.transactions.length} giao dịch (tất cả các trang)</p>
+        </div>
+        <div className="flex items-center gap-3 font-mono text-[11px] font-semibold">
+          {totalThu > 0 && (
+            <span className="text-emerald-600" title="Tổng thu nhập (tất cả các trang)">Tổng thu +{fmtVnd(totalThu)}</span>
+          )}
+          {totalChi > 0 && (
+            <span className="text-slate-500" title="Tổng chi tiêu (tất cả các trang)">Tổng chi -{fmtVnd(totalChi)}</span>
+          )}
+        </div>
       </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-y border-slate-100 bg-slate-50">
+              {['Ngày', 'Nội dung', 'Loại', 'Danh mục', 'Số tiền'].map(h => (
+                <th key={h} className="text-left py-2 px-3 font-mono uppercase tracking-wide font-semibold text-slate-500 text-[10px]">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {paged.map(tx => (
+              <tr key={tx.code} onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
+                className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50 transition-fast cursor-pointer">
+                <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">{fmtFullDate(tx.tx_date)}</td>
+                <td className="py-2.5 px-3 font-medium text-slate-900 max-w-[160px] truncate">{tx.description}</td>
+                <td className="py-2.5 px-3">
+                  <span className={`px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
+                    {tx.type === 'thu' ? 'Thu nhập' : 'Chi tiêu'}
+                  </span>
+                </td>
+                <td className="py-2.5 px-3">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 whitespace-nowrap">{tx.category_name ?? 'Khác'}</span>
+                </td>
+                <td className={`py-2.5 px-3 font-mono font-semibold whitespace-nowrap ${tx.type === 'thu' ? 'text-emerald-600' : 'text-red-500'}`}>
+                  {tx.type === 'thu' ? '+' : ''}{fmtVnd(tx.amount)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-3 py-2.5 border-t border-slate-100">
+          <p className="text-[10px] text-slate-400">Trang {page} / {totalPages}</p>
+          <div className="flex gap-1.5">
+            <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}
+              className="px-2.5 py-1 text-[10px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-fast">← Trước</button>
+            <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}
+              className="px-2.5 py-1 text-[10px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-fast">Sau →</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -411,6 +519,52 @@ function MiniTransactionDetail({ data }: { data: TransactionDetail }) {
         </div>
       </div>
       {data.note && <p className="text-xs text-slate-500 mt-2 italic">Ghi chú: {data.note}</p>}
+    </div>
+  );
+}
+
+// "Khoản chi/thu nào lớn nhất" — two cards side by side (current month highlighted)
+// with a % change badge straddling the gap when a previous-month reference is present.
+function MiniTopExpenseCompare({ data, onPick }: { data: TopExpenseCompare; onPick: (text: string) => void }) {
+  const hasPrevious = data.previous !== null && data.previous_label !== null;
+  const pct = data.pct_change;
+
+  const card = (label: string, tx: TransactionListItem, highlight: boolean) => (
+    <button
+      key={tx.code}
+      onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
+      className={`flex-1 min-w-0 text-left rounded-2xl p-4 transition-fast ${
+        highlight
+          ? 'bg-white border-[1.5px] border-emerald-200 shadow-[0_4px_10px_-2px_rgba(16,185,129,0.15)]'
+          : 'bg-white border border-slate-100 shadow-sm hover:bg-slate-50'
+      }`}
+    >
+      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
+        highlight ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'
+      }`}>{label}</span>
+      <p className={`mt-2.5 text-[13px] text-slate-900 truncate ${highlight ? 'font-bold' : 'font-semibold'}`}>{tx.description}</p>
+      <span className={`mt-1.5 inline-block px-2 py-0.5 rounded-full text-[10px] whitespace-nowrap ${
+        highlight ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'
+      }`}>{tx.category_name ?? 'Khác'}</span>
+      <p className={`mt-3 font-mono font-bold text-red-500 ${highlight ? 'text-xl' : 'text-lg'}`}>{fmtVnd(Math.abs(tx.amount))}</p>
+      <p className="mt-1 text-[10px] text-slate-400">{fmtFullDate(tx.tx_date)}</p>
+    </button>
+  );
+
+  return (
+    <div className="mt-2 w-full max-w-[560px]">
+      <div className="relative flex items-stretch gap-7">
+        {hasPrevious && card(data.previous_label as string, data.previous as TransactionListItem, false)}
+        {card(data.current_label, data.current, true)}
+        {hasPrevious && pct !== null && pct !== undefined && (
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 rounded-full border-2 border-white bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-600 shadow-sm whitespace-nowrap">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              {pct >= 0 ? <path d="M12 19V5M5 12l7-7 7 7" /> : <path d="M12 5v14M5 12l7 7 7-7" />}
+            </svg>
+            {pct >= 0 ? '+' : ''}{pct}%
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -835,16 +989,122 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
   );
 }
 
+// Deliberately not a full Markdown parser (no library, no dependency) — just the
+// handful of constructs the model actually produces in a chat reply: bold, a heading
+// line (### ...), and numbered/bulleted list items. Anything else falls through to a
+// plain paragraph line, same as before.
+const renderInline = (line: string, keyPrefix: string) =>
+  line.split(/\*\*(.*?)\*\*/g).map((part, j) =>
+    j % 2 === 1 ? <strong key={`${keyPrefix}-${j}`} className="text-slate-900">{part}</strong> : part
+  );
+
+const isTableRow = (line: string) => {
+  const t = line.trim();
+  return t.startsWith('|') && t.endsWith('|') && t.length > 1;
+};
+
+const isTableSeparator = (line: string) =>
+  /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(line.trim());
+
+const splitTableRow = (line: string) =>
+  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+
 function renderAiText(text: string) {
-  return text.split('\n').map((line, i) => {
-    if (!line.trim()) return <div key={i} className="h-1" />;
-    const parts = line.split(/\*\*(.*?)\*\*/g);
-    return (
+  const lines = text.split('\n');
+  const out: ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (isTableRow(line) && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const header = splitTableRow(line);
+      const rows: string[][] = [];
+      let j = i + 2;
+      while (j < lines.length && isTableRow(lines[j])) {
+        rows.push(splitTableRow(lines[j]));
+        j++;
+      }
+      out.push(
+        <div key={i} className="overflow-x-auto">
+          <table className="text-sm border-collapse w-full">
+            <thead>
+              <tr>
+                {header.map((cell, ci) => (
+                  <th key={ci} className="text-left font-semibold text-slate-900 border-b border-slate-200 px-2 py-1 whitespace-nowrap">
+                    {renderInline(cell, `${i}-h-${ci}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="text-slate-500 border-b border-slate-100 px-2 py-1 align-top">
+                      {renderInline(cell, `${i}-${ri}-${ci}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      i = j;
+      continue;
+    }
+
+    if (!line.trim()) {
+      out.push(<div key={i} className="h-1" />);
+      i++;
+      continue;
+    }
+
+    const heading = line.match(/^#{1,3}\s+(.*)$/);
+    if (heading) {
+      out.push(
+        <p key={i} className="text-sm font-semibold text-slate-900 mt-2 first:mt-0">
+          {renderInline(heading[1], `${i}`)}
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    const numbered = line.match(/^(\d+)\.\s+(.*)$/);
+    if (numbered) {
+      out.push(
+        <p key={i} className="text-sm text-slate-500 leading-relaxed flex gap-1.5">
+          <span className="text-slate-400 font-medium flex-shrink-0">{numbered[1]}.</span>
+          <span>{renderInline(numbered[2], `${i}`)}</span>
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    const bullet = line.match(/^[-*]\s+(.*)$/);
+    if (bullet) {
+      out.push(
+        <p key={i} className="text-sm text-slate-500 leading-relaxed flex gap-1.5">
+          <span className="text-slate-400 flex-shrink-0">•</span>
+          <span>{renderInline(bullet[1], `${i}`)}</span>
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    out.push(
       <p key={i} className="text-sm text-slate-500 leading-relaxed">
-        {parts.map((part, j) => j % 2 === 1 ? <strong key={j} className="text-slate-900">{part}</strong> : part)}
+        {renderInline(line, `${i}`)}
       </p>
     );
-  });
+    i++;
+  }
+
+  return out;
 }
 
 const WELCOME_MESSAGE: Message = {
@@ -854,6 +1114,52 @@ const WELCOME_MESSAGE: Message = {
 };
 
 const CHAT_DRAFT_STORAGE_KEY = 'finmate:chatDraft';
+
+function messageFromRow(r: ChatMessageOut): Message {
+  return {
+    id: r.id, role: r.role, text: r.content, proposalId: r.proposal_id ?? undefined,
+    messageId: r.id, feedback: r.feedback ?? undefined,
+    chartData: r.chart_data ?? undefined,
+    dashboardData: r.dashboard_data ?? undefined,
+    budgetCard: r.budget_card ?? undefined,
+    goalSimulation: r.goal_simulation ?? undefined,
+    transactionList: r.transaction_list ?? undefined,
+    transactionDetail: r.transaction_detail ?? undefined,
+    topExpenseCompare: r.top_expense_compare ?? undefined,
+    citations: r.citations.length > 0 ? r.citations : undefined,
+  };
+}
+
+// "Hôm nay" / "7 ngày qua" / "Cũ hơn" grouping for the history panel, newest first
+// within each group (sessions arrive already sorted by updated_at desc).
+function groupSessionsByRecency(sessions: ChatSessionOut[]) {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const sevenDaysAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
+  const today: ChatSessionOut[] = [];
+  const week: ChatSessionOut[] = [];
+  const older: ChatSessionOut[] = [];
+  for (const s of sessions) {
+    const t = new Date(s.updated_at).getTime();
+    if (t >= startOfToday) today.push(s);
+    else if (t >= sevenDaysAgo) week.push(s);
+    else older.push(s);
+  }
+  return [
+    { label: 'Hôm nay', items: today },
+    { label: '7 ngày qua', items: week },
+    { label: 'Cũ hơn', items: older },
+  ].filter(g => g.items.length > 0);
+}
+
+function sessionTimeLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const isToday = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return isToday
+    ? d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+}
 
 export default function AiChat() {
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
@@ -873,11 +1179,30 @@ export default function AiChat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  // A plain Date.now() can collide when two local messages are created in the same
+  // millisecond (e.g. the user-echo + AI-reply pair below) — React then misreconciles
+  // the two `key={msg.id}` list items instead of rendering both. An always-increasing
+  // counter guarantees distinct ids regardless of timing.
+  const messageIdCounter = useRef(Date.now());
+  const nextMessageId = () => ++messageIdCounter.current;
   const [speechSupported, setSpeechSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceMode, setVoiceMode] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
+
+  // "Lịch sử hoạt động" — past conversation threads, and which one is currently open.
+  // null = a not-yet-started thread (blank/new chat); the next sendMessage() then
+  // either creates one (nothing existed yet) or resumes the most recent one.
+  const [historyPanelOpen, setHistoryPanelOpen] = useState(false);
+  const [sessions, setSessions] = useState<ChatSessionOut[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
+  // Bumped by every switch away from the thread currently being viewed (new chat,
+  // selecting another thread, clearing/deleting the current one) — sendMessage()
+  // checks it before applying a reply, so a slow response from a thread the user has
+  // since navigated away from doesn't land in the wrong (now-visible) thread's list.
+  const activeThreadToken = useRef(0);
 
   useEffect(() => {
     sessionStorage.setItem(CHAT_DRAFT_STORAGE_KEY, input);
@@ -967,13 +1292,21 @@ export default function AiChat() {
   };
 
   useEffect(() => {
-    listChatHistory()
-      .then(rows => {
+    // Resume the most recently active thread, same "reopen where you left off" feel
+    // as before sessions existed — listChatSessions() is already sorted newest first.
+    listChatSessions()
+      .then(async sessionRows => {
+        setSessions(sessionRows);
+        const mostRecent = sessionRows[0];
+        if (!mostRecent) return;
+        setCurrentSessionId(mostRecent.id);
+        const rows = await getChatSessionMessages(mostRecent.id);
         if (rows.length > 0) {
-          setMessages(rows.map(r => ({
-            id: r.id, role: r.role, text: r.content, proposalId: r.proposal_id ?? undefined,
-            messageId: r.id, feedback: r.feedback ?? undefined,
-          })));
+          setMessages(rows.map(messageFromRow));
+          // Sources panel reflects the most recent cited answer only — same "replace,
+          // don't accumulate" rule sendMessage() applies for a live turn.
+          const lastCited = [...rows].reverse().find(r => r.citations.length > 0);
+          if (lastCited) setAllCitations(lastCited.citations);
         }
       })
       .catch(() => {})
@@ -989,13 +1322,85 @@ export default function AiChat() {
   };
 
   const handleClearHistory = async () => {
-    if (!(await confirm('Xóa toàn bộ lịch sử trò chuyện với Vunli AI?'))) return;
-    try {
-      await clearChatHistory();
-    } catch {
-      // best-effort — still reset the visible thread even if the request fails
+    if (!(await confirm('Xóa cuộc trò chuyện này?'))) return;
+    if (currentSessionId !== null) {
+      try {
+        await deleteChatSession(currentSessionId);
+      } catch {
+        // best-effort — still reset the visible thread even if the request fails
+      }
+      setSessions(s => s.filter(x => x.id !== currentSessionId));
     }
+    activeThreadToken.current++;
+    setLoading(false);
     setMessages([WELCOME_MESSAGE]);
+    setAllCitations([]);
+    setCurrentSessionId(null);
+  };
+
+  const refreshSessions = () => {
+    setSessionsLoading(true);
+    listChatSessions().then(setSessions).catch(() => {}).finally(() => setSessionsLoading(false));
+  };
+
+  const toggleHistoryPanel = () => {
+    setHistoryPanelOpen(open => {
+      if (!open) refreshSessions();
+      return !open;
+    });
+  };
+
+  const handleNewChat = async () => {
+    setHistoryPanelOpen(false);
+    activeThreadToken.current++;
+    setLoading(false);
+    setMessages([WELCOME_MESSAGE]);
+    setAllCitations([]);
+    try {
+      // Explicitly minted so the next sendMessage() starts a fresh thread instead of
+      // resuming the most recently active one (session_id: null's default).
+      const session = await createChatSession();
+      setCurrentSessionId(session.id);
+    } catch {
+      setCurrentSessionId(null);
+    }
+  };
+
+  const handleSelectSession = async (sessionId: number) => {
+    setHistoryPanelOpen(false);
+    if (sessionId === currentSessionId) return;
+    activeThreadToken.current++;
+    setLoading(false);
+    setHistoryLoading(true);
+    try {
+      const rows = await getChatSessionMessages(sessionId);
+      setMessages(rows.length > 0 ? rows.map(messageFromRow) : [WELCOME_MESSAGE]);
+      const lastCited = [...rows].reverse().find(r => r.citations.length > 0);
+      setAllCitations(lastCited ? lastCited.citations : []);
+      setCurrentSessionId(sessionId);
+    } catch {
+      // best-effort — leave the currently open thread as-is
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleDeleteSession = async (e: React.MouseEvent, sessionId: number) => {
+    e.stopPropagation(); // don't also trigger handleSelectSession on the row
+    if (!(await confirm('Xóa cuộc trò chuyện này?'))) return;
+    try {
+      await deleteChatSession(sessionId);
+    } catch {
+      return;
+    }
+    setSessions(s => s.filter(x => x.id !== sessionId));
+    if (sessionId === currentSessionId) {
+      activeThreadToken.current++;
+      setLoading(false);
+      setMessages([WELCOME_MESSAGE]);
+      setAllCitations([]);
+      setCurrentSessionId(null);
+    }
   };
 
   const handleFeedback = async (msg: Message, value: 'up' | 'down') => {
@@ -1011,15 +1416,23 @@ export default function AiChat() {
   };
 
   const sendMessage = async (text: string) => {
-    if (!text.trim() || loading) return;
-    const userMsg: Message = { id: Date.now(), role: 'user', text };
+    if (!text.trim() || loading || historyLoading) return;
+    // Snapshot which thread this send belongs to — if the user switches threads
+    // (new chat / pick another session) before the reply lands, activeThreadToken
+    // has moved on and the reply below is discarded instead of landing in whatever
+    // thread happens to be on screen when it finally resolves.
+    const myThreadToken = activeThreadToken.current;
+    const sentForSessionId = currentSessionId;
+    const userMsg: Message = { id: nextMessageId(), role: 'user', text };
     setMessages(m => [...m, userMsg]);
     setInput('');
     setLoading(true);
     try {
-      const { response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, suggested_replies, citations } = await sendChatMessage(text);
+      const { session_id, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId);
+      if (activeThreadToken.current !== myThreadToken) return;
+      setCurrentSessionId(session_id);
       const aiMsg: Message = {
-        id: Date.now() + 1,
+        id: nextMessageId(),
         role: 'ai',
         text: response,
         messageId: message_id ?? undefined,
@@ -1031,6 +1444,7 @@ export default function AiChat() {
         goalSimulation: goal_simulation ?? undefined,
         transactionList: transaction_list ?? undefined,
         transactionDetail: transaction_detail ?? undefined,
+        topExpenseCompare: top_expense_compare ?? undefined,
         suggestedReplies: suggested_replies.length > 0 ? suggested_replies : undefined,
         citations: citations.length > 0 ? citations : undefined,
       };
@@ -1039,66 +1453,71 @@ export default function AiChat() {
       setAllCitations(citations);
       if (voiceMode) speakText(response);
     } catch {
+      if (activeThreadToken.current !== myThreadToken) return;
       const errMsg: Message = {
-        id: Date.now() + 1,
+        id: nextMessageId(),
         role: 'ai',
         text: 'Xin lỗi, Vunli AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
       };
       setMessages(m => [...m, errMsg]);
       if (voiceMode) speakText(errMsg.text);
     } finally {
-      setLoading(false);
+      if (activeThreadToken.current === myThreadToken) setLoading(false);
     }
   };
 
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = ''; // allow re-selecting the same file later
-    if (!file || loading) return;
+    if (!file || loading || historyLoading) return;
 
     const isStatement = /\.(csv|xlsx|xls|txt)$/i.test(file.name);
     const isImage = file.type.startsWith('image/');
     if (!isStatement && !isImage) {
       setMessages(m => [...m, {
-        id: Date.now(), role: 'ai',
+        id: nextMessageId(), role: 'ai',
         text: 'Chỉ hỗ trợ ảnh hóa đơn (JPG/PNG/WEBP) hoặc file sao kê CSV/Excel/TXT (.csv, .xlsx, .txt).',
       }]);
       return;
     }
 
-    setMessages(m => [...m, { id: Date.now(), role: 'user', text: `Đã đính kèm: ${file.name}` }]);
+    setMessages(m => [...m, { id: nextMessageId(), role: 'user', text: `Đã đính kèm: ${file.name}` }]);
     setLoading(true);
+    const myThreadToken = activeThreadToken.current;
     try {
       if (isImage) {
         const result = await previewOcrScan(file);
+        if (activeThreadToken.current !== myThreadToken) return;
         setMessages(m => [...m, result.is_receipt ? {
-          id: Date.now() + 1, role: 'ai',
+          id: nextMessageId(), role: 'ai',
           text: 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:',
           ocrResult: result,
         } : {
-          id: Date.now() + 1, role: 'ai',
+          id: nextMessageId(), role: 'ai',
           text: 'Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán, mình không nhận dạng được giao dịch nào — bạn thử chụp/tải lại đúng ảnh hóa đơn nhé.',
         }]);
       } else {
         const preview = await previewCsvImport(file);
+        if (activeThreadToken.current !== myThreadToken) return;
         setMessages(m => [...m, {
-          id: Date.now() + 1, role: 'ai',
+          id: nextMessageId(), role: 'ai',
           text: `Mình đã đọc file, có ${preview.valid_count}/${preview.total} dòng hợp lệ. Bạn xem qua rồi xác nhận nhé:`,
           csvPreview: preview,
         }]);
       }
     } catch (err) {
+      if (activeThreadToken.current !== myThreadToken) return;
       setMessages(m => [...m, {
-        id: Date.now() + 1, role: 'ai',
+        id: nextMessageId(), role: 'ai',
         text: err instanceof Error ? err.message : 'Không thể đọc file. Vui lòng thử lại.',
       }]);
     } finally {
-      setLoading(false);
+      if (activeThreadToken.current === myThreadToken) setLoading(false);
     }
   };
 
   return (
-    <div className="flex h-full bg-slate-50">
+    <div className="flex h-full bg-slate-50 relative overflow-hidden">
     <div className="flex flex-col flex-1 min-w-0">
       <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
         <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-5 h-5 text-emerald-600" /></div>
@@ -1113,6 +1532,11 @@ export default function AiChat() {
             Giọng nói
           </button>
         )}
+        <button onClick={toggleHistoryPanel} title="Lịch sử hoạt động"
+          className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${historyPanelOpen ? 'text-emerald-600 bg-emerald-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          Lịch sử
+        </button>
         <button onClick={handleClearHistory} title="Xóa cuộc trò chuyện"
           className="text-xs font-semibold text-slate-400 hover:text-red-500 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition-fast">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2 0 01-2,2H7a2,2 0 01-2-2V6m3,0V4a2,2 0 012-2h4a2,2 0 012,2v2"/></svg>
@@ -1193,6 +1617,7 @@ export default function AiChat() {
               {msg.goalSimulation && <MiniGoalSimulation data={msg.goalSimulation} />}
               {msg.transactionList && <MiniTransactionList data={msg.transactionList} onPick={sendMessage} />}
               {msg.transactionDetail && <MiniTransactionDetail data={msg.transactionDetail} />}
+              {msg.topExpenseCompare && <MiniTopExpenseCompare data={msg.topExpenseCompare} onPick={sendMessage} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
             </div>
@@ -1234,21 +1659,22 @@ export default function AiChat() {
       <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">
         <div className="flex gap-2.5">
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
-          <button onClick={() => fileInputRef.current?.click()} disabled={loading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel/TXT"
+          <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel/TXT"
             className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">
             <Paperclip className="w-4 h-4" />
           </button>
           {speechSupported && (
-            <button onClick={toggleListening} disabled={loading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nhập bằng giọng nói (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
+            <button onClick={toggleListening} disabled={loading || historyLoading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nhập bằng giọng nói (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
               className={`w-10 h-10 rounded-full border flex items-center justify-center transition-fast disabled:opacity-40 flex-shrink-0 ${listening ? 'border-red-300 bg-red-50 text-red-600 animate-pulse' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
               <Mic className="w-4 h-4" />
             </button>
           )}
           <input type="text" value={input} onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
+            disabled={historyLoading}
             placeholder="Hỏi Vunli AI về tài chính của bạn..."
-            className="flex-1 pl-[22px] pr-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast" />
-          <button onClick={() => sendMessage(input)} disabled={!input.trim() || loading}
+            className="flex-1 pl-[22px] pr-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-fast disabled:opacity-60" />
+          <button onClick={() => sendMessage(input)} disabled={!input.trim() || loading || historyLoading}
             className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center transition-fast hover:bg-emerald-700 disabled:opacity-40">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22,2 15,22 11,13 2,9"/></svg>
           </button>
@@ -1267,6 +1693,61 @@ export default function AiChat() {
     {allCitations.length > 0 && (
       <SourcesPanel citations={allCitations} collapsed={sourcesCollapsed} onToggle={() => setSourcesCollapsed(v => !v)} />
     )}
+
+    {historyPanelOpen && (
+      <div onClick={() => setHistoryPanelOpen(false)} className="absolute inset-0 bg-slate-900/30 z-30 transition-fast" />
+    )}
+    <div className={`absolute top-0 right-0 h-full w-80 bg-white border-l border-slate-200 shadow-2xl z-40 flex flex-col transition-transform duration-200 ${
+      historyPanelOpen ? 'translate-x-0' : 'translate-x-full'
+    }`}>
+      <div className="px-4 py-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
+        <span className="text-sm font-bold text-slate-900">Lịch sử hoạt động</span>
+        <button onClick={() => setHistoryPanelOpen(false)} title="Đóng"
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-slate-100 transition-fast">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2.5 py-2">
+        {sessionsLoading && <div className="text-center text-slate-400 text-xs py-6">Đang tải...</div>}
+        {!sessionsLoading && sessions.length === 0 && (
+          <div className="text-center text-slate-400 text-xs py-6">Chưa có cuộc trò chuyện nào.</div>
+        )}
+        {!sessionsLoading && groupSessionsByRecency(sessions).map(group => (
+          <div key={group.label}>
+            <div className="px-2 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{group.label}</div>
+            {group.items.map(s => (
+              <button key={s.id} type="button" onClick={() => handleSelectSession(s.id)}
+                className={`w-full flex items-center gap-2.5 px-2 py-2.5 rounded-lg text-left transition-fast group ${
+                  s.id === currentSessionId ? 'bg-emerald-50' : 'hover:bg-slate-50'
+                }`}>
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${s.id === currentSessionId ? 'bg-emerald-100' : 'bg-slate-100'}`}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={s.id === currentSessionId ? '#059669' : '#64748b'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-semibold text-slate-800 truncate">{s.title}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{sessionTimeLabel(s.updated_at)}</div>
+                </div>
+                <span onClick={e => handleDeleteSession(e, s.id)} title="Xóa cuộc trò chuyện"
+                  className="opacity-0 group-hover:opacity-100 flex-shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-red-50 transition-fast">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3,6 5,6 21,6" /><path d="M19,6v14a2,2 0 01-2,2H7a2,2 0 01-2-2V6m3,0V4a2,2 0 012-2h4a2,2 0 012,2v2" /></svg>
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="p-3 border-t border-slate-100 flex-shrink-0">
+        <button type="button" onClick={handleNewChat}
+          className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-emerald-50 text-emerald-600 text-[13px] font-bold hover:bg-emerald-100 transition-fast">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+          Trò chuyện mới
+        </button>
+      </div>
+    </div>
     </div>
   );
 }

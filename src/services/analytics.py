@@ -42,11 +42,11 @@ def _week_bucket(day: int) -> int:
     return min((day - 1) // 7, 3)
 
 
-async def income_expense_totals(session: AsyncSession, user_id: int, period: str) -> tuple[int, int]:
-    """(total_income, total_expense) for one calendar month, both summed in SQL —
-    the one code path every tool/report that needs a real monthly total should call,
-    so the numbers can't drift between callers."""
-    start, end = period_bounds(period)
+async def income_expense_totals_range(session: AsyncSession, user_id: int, start: date, end: date) -> tuple[int, int]:
+    """(total_income, total_expense) for an arbitrary inclusive date range, both summed
+    in SQL — the range-based counterpart of `income_expense_totals`, for callers that
+    need something other than a whole calendar month (e.g. a custom day range, or a
+    period-vs-period comparison)."""
     income = await session.scalar(
         select(func.coalesce(func.sum(Transaction.amount), 0)).where(
             Transaction.user_id == user_id, Transaction.type == TxType.thu, Transaction.tx_date.between(start, end)
@@ -60,15 +60,23 @@ async def income_expense_totals(session: AsyncSession, user_id: int, period: str
     return int(income or 0), int(expense or 0)
 
 
-async def spending_by_category(
-    session: AsyncSession, user_id: int, period: str, end_period: str | None = None
+async def income_expense_totals(session: AsyncSession, user_id: int, period: str) -> tuple[int, int]:
+    """(total_income, total_expense) for one calendar month, both summed in SQL —
+    the one code path every tool/report that needs a real monthly total should call,
+    so the numbers can't drift between callers."""
+    start, end = period_bounds(period)
+    return await income_expense_totals_range(session, user_id, start, end)
+
+
+async def spending_by_category_range(
+    session: AsyncSession, user_id: int, start: date, end: date
 ) -> list[tuple[str, int, str]]:
-    """(category_name, total_expense, color) for one calendar month (or, when
-    `end_period` is given, the inclusive range [period, end_period]), sorted by total
-    desc. Uncategorized transactions (category_id NULL) group under "Khác", matching
-    how the rest of the app treats them."""
-    start = period_bounds(period)[0]
-    end = period_bounds(end_period or period)[1]
+    """(category_name, total_expense, color) for an arbitrary inclusive date range,
+    sorted by total desc — the range-based counterpart of `spending_by_category`, for
+    callers that need something other than whole calendar month(s) (e.g. a custom day
+    range, or one side of a period-vs-period comparison). Uncategorized transactions
+    (category_id NULL) group under "Khác", matching how the rest of the app treats
+    them."""
     rows = (
         await session.execute(
             select(Transaction, Category.name, Category.color)
@@ -88,6 +96,17 @@ async def spending_by_category(
         bucket[0] += abs(tx.amount)
 
     return sorted(((name, total, color) for name, (total, color) in totals.items()), key=lambda t: -t[1])
+
+
+async def spending_by_category(
+    session: AsyncSession, user_id: int, period: str, end_period: str | None = None
+) -> list[tuple[str, int, str]]:
+    """(category_name, total_expense, color) for one calendar month (or, when
+    `end_period` is given, the inclusive range [period, end_period]), sorted by total
+    desc."""
+    start = period_bounds(period)[0]
+    end = period_bounds(end_period or period)[1]
+    return await spending_by_category_range(session, user_id, start, end)
 
 
 async def recent_monthly_averages(

@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { LandingPage } from '@/components/landing/LandingPage';
 
 export default function Home() {
   const router = useRouter();
@@ -12,8 +13,9 @@ export default function Home() {
     if (!ready) return;
     if (role === 'admin') router.replace('/admin/dashboard');
     else if (role === 'user') router.replace('/user/dashboard');
-    else router.replace('/login');
   }, [ready, role, router]);
 
-  return null;
+  if (!ready || role === 'admin' || role === 'user') return null;
+
+  return <LandingPage />;
 }

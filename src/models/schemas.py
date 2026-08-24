@@ -25,6 +25,10 @@ from src.db.models import (
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=5000, description="Tin nhắn từ user")
+    session_id: int | None = Field(
+        default=None,
+        description="Phiên trò chuyện đang tiếp tục. None để bắt đầu phiên mới (server tự tạo và trả về trong response)",
+    )
 
 
 class UserInputRequest(BaseModel):
@@ -99,6 +103,22 @@ class TransactionListData(BaseModel):
     transactions: list[TransactionListItem]
 
 
+class TopExpenseCompare(BaseModel):
+    """'Khoản chi/thu nào lớn nhất' — the single biggest transaction for the asked-about
+    month, with the same for the prior month alongside it when the question also had
+    comparison wording ('so với'/'so sánh'). `previous`/`previous_label`/`pct_change`
+    are None when the question didn't ask for a comparison, or the prior month has no
+    matching transaction to compare against."""
+
+    current_label: str
+    current: TransactionListItem
+    previous_label: str | None = None
+    previous: TransactionListItem | None = None
+    pct_change: float | None = Field(
+        default=None, description="% chênh lệch |current| so với |previous| — None nếu previous rỗng hoặc bằng 0"
+    )
+
+
 class TransactionDetail(BaseModel):
     code: str
     tx_date: date
@@ -148,6 +168,7 @@ class WebCitation(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    session_id: int = Field(..., description="Phiên trò chuyện lượt này thuộc về — dùng cho các lượt chat tiếp theo")
     citations: list[WebCitation] = Field(
         default_factory=list,
         description="Web citations returned by OpenAI web search grounding for this chat turn",
@@ -187,6 +208,10 @@ class ChatResponse(BaseModel):
         default=None,
         description="Đặt khi agent gọi get_transaction_detail — chi tiết một giao dịch theo mã, số liệu tính thẳng từ DB",
     )
+    top_expense_compare: TopExpenseCompare | None = Field(
+        default=None,
+        description="Đặt cho câu hỏi 'khoản/giao dịch nào lớn nhất' — khoản lớn nhất tháng được hỏi, kèm tháng trước để so sánh nếu câu hỏi có ý so sánh, số liệu tính thẳng từ DB",
+    )
     suggested_replies: list[str] = Field(
         default_factory=list,
         description="Đặt khi agent gọi suggest_replies — gợi ý câu tiếp theo hiển thị dạng nút bấm",
@@ -202,6 +227,28 @@ class ChatMessageOut(BaseModel):
     proposal_id: int | None
     feedback: Literal["up", "down"] | None = None
     created_at: datetime
+    # Deserialized from ChatMessage.widget_json (see src/api/routes.py
+    # _widget_out_fields) — reloading chat history re-shows whichever ONE widget this
+    # message rendered, same as the live response right after sending it.
+    chart_data: ChartData | None = None
+    dashboard_data: DashboardSummary | None = None
+    budget_card: BudgetCard | None = None
+    goal_simulation: GoalSimulation | None = None
+    transaction_list: TransactionListData | None = None
+    transaction_detail: TransactionDetail | None = None
+    top_expense_compare: TopExpenseCompare | None = None
+    # Deserialized from ChatMessage.citations_json — re-shows the "Nguồn tham khảo"
+    # sidebar for this message on history reload, same reasoning as the widget fields.
+    citations: list[WebCitation] = Field(default_factory=list)
+
+
+class ChatSessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str | None = Field(default=None, description="None khi phiên vừa tạo, chưa có tin nhắn nào")
+    created_at: datetime
+    updated_at: datetime
 
 
 class UserMemoryOut(BaseModel):
@@ -418,6 +465,11 @@ class SepayAvailableAccountOut(BaseModel):
 
 class BankAccountLinkRequest(BaseModel):
     sepay_bank_account_id: str = Field(..., min_length=1)
+
+
+class BankHubLinkTokenOut(BaseModel):
+    hosted_link_url: str
+    expires_at: str | None = None
 
 
 # ---- Auth ----

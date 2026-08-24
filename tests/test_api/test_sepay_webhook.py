@@ -225,6 +225,26 @@ class TestSepayWebhook:
             assert bank_account.balance_source == "real"
             assert bank_account.current_balance == 1_950_000
 
+    async def test_disconnected_bank_account_does_not_sync_new_transactions(self, client_with_db, monkeypatch):
+        """Regression test: unlinking in FinMate can't disconnect the underlying SePay
+        merchant-level bank connection, so webhooks keep arriving for a disconnected
+        account. They must be ignored, not silently synced to whoever still owns the row."""
+        ac, session_factory = client_with_db
+        _mock_classification(monkeypatch, None, 0.0)
+        await _seed_bank_account(session_factory, user_id=1, account_number="0123456789", sepay_id="bank_demo_001")
+        async with session_factory() as session:
+            bank_account = await session.scalar(select(BankAccount).where(BankAccount.user_id == 1))
+            bank_account.connection_status = "disconnected"
+            await session.commit()
+
+        res = await _post_webhook(ac, _payload())
+        assert res.status_code == 200
+        assert res.json() == {"success": True}  # still ack'd so SePay doesn't retry forever
+
+        async with session_factory() as session:
+            count = len((await session.scalars(select(Transaction))).all())
+            assert count == 0
+
     async def test_two_users_bank_accounts_do_not_cross_contaminate(self, client_with_db, monkeypatch):
         ac, session_factory = client_with_db
         _mock_classification(monkeypatch, None, 0.0)

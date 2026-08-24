@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.admin import router as admin_router
 from src.api.auth import router as auth_router
 from src.api.bank_accounts import router as bank_accounts_router
+from src.api.bankhub import router as bankhub_router
 from src.api.budgets import router as budgets_router
 from src.api.categories import router as categories_router
 from src.api.csv_import import router as csv_import_router
@@ -123,6 +124,7 @@ app.include_router(wallet_router, prefix="/api/v1", tags=["wallet"])
 app.include_router(admin_router, prefix="/api/v1", tags=["admin"])
 app.include_router(bank_accounts_router, prefix="/api/v1", tags=["bank-accounts"])
 app.include_router(sepay_router, prefix="/api/v1", tags=["sepay"])
+app.include_router(bankhub_router, prefix="/api/v1", tags=["bankhub"])
 
 
 @app.get("/health")

@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from src.db.models import BankAccount, BankProvider, ChatMessage, ChatRole, Transaction, TxSource, TxType
+from src.db.models import BankAccount, BankProvider, ChatMessage, ChatRole, ChatSession, Transaction, TxSource, TxType
 
 pytestmark = pytest.mark.asyncio
 
@@ -48,8 +48,13 @@ async def test_feature_usage_counts_by_source(admin_client_with_db):
                 source=TxSource.csv_import,
             )
         )
-        session.add(ChatMessage(user_id=1, role=ChatRole.user, content="hi"))
-        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="hello"))  # not counted — only user messages
+        chat_session = ChatSession(user_id=1, title="hi")
+        session.add(chat_session)
+        await session.flush()
+        session.add(ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.user, content="hi"))
+        session.add(
+            ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="hello")
+        )  # not counted — only user messages
         session.add(
             BankAccount(
                 user_id=1, provider=BankProvider.sepay, bank_name="TPBank",

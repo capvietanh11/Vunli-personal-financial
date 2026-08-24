@@ -13,6 +13,7 @@ from src.db.models import (
     AuditLog,
     ChatMessage,
     ChatRole,
+    ChatSession,
     ClassificationStatus,
     Transaction,
     TxSource,
@@ -96,9 +97,12 @@ async def test_stats_includes_cost_percentiles_and_feedback(admin_client_with_db
                 latency_ms=2000, tokens=200, prompt_tokens=150, completion_tokens=50, cost_usd=0.002,
             )
         )
-        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="reply 1", feedback="up"))
-        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="reply 2", feedback="down"))
-        session.add(ChatMessage(user_id=1, role=ChatRole.ai, content="reply 3"))  # unrated
+        chat_session = ChatSession(user_id=1, title="reply 1")
+        session.add(chat_session)
+        await session.flush()
+        session.add(ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="reply 1", feedback="up"))
+        session.add(ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="reply 2", feedback="down"))
+        session.add(ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="reply 3"))  # unrated
         await session.commit()
 
     r = await client.get("/api/v1/admin/stats")
@@ -318,11 +322,14 @@ async def test_ai_oversight_top_failing_tools_and_recent_failures(admin_client_w
 async def test_ai_oversight_feedback_trend(admin_client_with_db):
     client, session_factory = admin_client_with_db
     async with session_factory() as session:
+        chat_session = ChatSession(user_id=1, title="ok")
+        session.add(chat_session)
+        await session.flush()
         session.add_all([
-            ChatMessage(user_id=1, role=ChatRole.ai, content="ok", feedback="up"),
-            ChatMessage(user_id=1, role=ChatRole.ai, content="meh", feedback="down"),
-            ChatMessage(user_id=1, role=ChatRole.ai, content="unrated"),
-            ChatMessage(user_id=1, role=ChatRole.user, content="hi"),
+            ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="ok", feedback="up"),
+            ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="meh", feedback="down"),
+            ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.ai, content="unrated"),
+            ChatMessage(user_id=1, session_id=chat_session.id, role=ChatRole.user, content="hi"),
         ])
         await session.commit()
 

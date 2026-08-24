@@ -1,5 +1,18 @@
+from datetime import datetime
+
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
+
+
+class _FrozenDatetime(datetime):
+    """Freezes `datetime.now(tz)` inside src.api.routes so day-range inference
+    ("từ ngày 1 đến ngày 15") resolves against a fixed "today" instead of the real
+    clock — otherwise tests using a specific year in their fixture data (e.g.
+    2025-08-15) would only pass while the suite happens to run in that same month."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2025, 8, 22, 12, 0, tzinfo=tz)
 
 
 class _FakeAgent:
@@ -92,6 +105,40 @@ class _FakeTransactionListAgent:
                     },
                 ),
                 AIMessage(content="Đây là các giao dịch gần đây của bạn."),
+            ]
+        }
+
+
+class _FakeTransactionListRestatementAgent:
+    """Regression fixture for a real observed bug: despite the prompt rule not to,
+    the model restated the widget's own rows as a numbered day-by-day breakdown
+    ("1. **Ngày 15/08**:\n   - Đổ xăng...") instead of a short comment — duplicating
+    the transaction_list widget shown below it."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="GD1 | 2025-08-15 | Đổ xăng | Di chuyển | -75,000đ",
+                    name="get_transactions",
+                    tool_call_id="call_tx_1",
+                    artifact={
+                        "transactions": [
+                            {
+                                "code": "GD1", "tx_date": "2025-08-15", "description": "Đổ xăng",
+                                "category_name": "Di chuyển", "type": "chi", "amount": -75000,
+                            }
+                        ]
+                    },
+                ),
+                AIMessage(
+                    content=(
+                        "Dưới đây là danh sách các chi tiêu của bạn từ ngày 1 đến ngày 15 tháng 8 năm 2026:\n\n"
+                        "1. **Ngày 15/08**:\n   - Đổ xăng - Di chuyển: -75,000đ\n\n"
+                        "2. **Ngày 14/08**:\n   - Buffet cuối tuần - Ăn uống: -350,000đ"
+                    )
+                ),
             ]
         }
 
@@ -346,6 +393,80 @@ async def test_chat_persists_user_and_ai_messages(client, monkeypatch):
     assert history[0]["content"] == "Tôi chi bao nhiêu hôm nay?"
     assert history[1]["role"] == "ai"
     assert history[1]["content"] == "Bạn đã chi 100.000đ hôm nay."
+    # a plain text-only turn must round-trip with every widget field null
+    for key in (
+        "chart_data", "dashboard_data", "budget_card", "goal_simulation",
+        "transaction_list", "transaction_detail",
+    ):
+        assert history[1][key] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_history_persists_and_replays_widget(client, monkeypatch):
+    """Regression test: reloading the page (re-fetching /chat/history) must show the
+    same widget the live response carried, not just the surrounding text — previously
+    ChatMessage only stored `content`, so every chart/dashboard/list a user saw
+    vanished on refresh even though the text still referenced it."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Vẽ biểu đồ chi tiêu theo danh mục"})
+    assert r.status_code == 200
+    live_chart = r.json()["chart_data"]
+    assert live_chart is not None
+
+    r = await client.get("/api/v1/chat/history")
+    assert r.status_code == 200
+    history = r.json()
+    ai_row = next(row for row in history if row["role"] == "ai")
+    assert ai_row["chart_data"] == live_chart
+    assert ai_row["dashboard_data"] is None
+    assert ai_row["transaction_list"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_history_persists_and_replays_citations(client, monkeypatch):
+    """Regression test: reloading the page must re-show the "Nguồn tham khảo" sources
+    for a message, not just its text — previously ChatMessage never stored citations at
+    all, so a properly-sourced web-research answer lost its sources the moment the page
+    was refreshed."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeWebResearchAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Lãi suất hiện nay thế nào?"})
+    assert r.status_code == 200
+    live_citations = r.json()["citations"]
+    assert live_citations
+
+    r = await client.get("/api/v1/chat/history")
+    assert r.status_code == 200
+    ai_row = next(row for row in r.json() if row["role"] == "ai")
+    assert ai_row["citations"] == live_citations
+
+
+def test_deserialize_citations_ignores_corrupt_json():
+    """A row with unreadable citations_json (bad JSON, missing required fields) must
+    degrade to an empty list rather than failing the entire history request."""
+    from src.api.routes import _deserialize_citations
+
+    assert _deserialize_citations(None) == []
+    assert _deserialize_citations("") == []
+    assert _deserialize_citations("not json at all") == []
+    assert _deserialize_citations('[{"missing": "required fields"}]') == []
+
+
+def test_deserialize_widget_ignores_corrupt_json():
+    """A row with unreadable widget_json (bad JSON, unknown 'kind', schema mismatch)
+    must degrade to 'no widget' rather than failing the entire history request."""
+    from src.api.routes import _deserialize_widget
+
+    assert _deserialize_widget(None) == {}
+    assert _deserialize_widget("") == {}
+    assert _deserialize_widget("not json at all") == {}
+    assert _deserialize_widget('{"kind": "not_a_real_widget_type", "data": {}}') == {}
+    assert _deserialize_widget('{"kind": "chart_data", "data": {"missing": "required fields"}}') == {}
 
 
 @pytest.mark.asyncio
@@ -432,6 +553,114 @@ async def test_chat_history_requires_auth(auth_client):
     client, _ = auth_client
     r = await client.get("/api/v1/chat/history")
     assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_chat_without_session_id_resumes_most_recent_session(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+
+    r1 = await client.post("/api/v1/chat", json={"message": "Câu hỏi 1"})
+    r2 = await client.post("/api/v1/chat", json={"message": "Câu hỏi 2"})
+
+    assert r1.json()["session_id"] == r2.json()["session_id"]
+
+
+@pytest.mark.asyncio
+async def test_new_chat_session_starts_a_fresh_thread_without_prior_history(client, monkeypatch):
+    """"Trò chuyện mới": creating a session explicitly and chatting on it must not
+    pull in an unrelated, already-active thread's history."""
+    from src.api import routes as routes_module
+
+    fake = _FakeAgent(reply="OK")
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+
+    await client.post("/api/v1/chat", json={"message": "Chuyện cũ"})
+
+    new_session = await client.post("/api/v1/chat/sessions")
+    assert new_session.status_code == 201
+    new_session_id = new_session.json()["id"]
+    assert new_session.json()["title"] is None
+
+    r = await client.post("/api/v1/chat", json={"message": "Chuyện mới", "session_id": new_session_id})
+    assert r.status_code == 200
+    assert r.json()["session_id"] == new_session_id
+    assert [m.content for m in fake.received_messages] == ["Chuyện mới"]
+
+
+@pytest.mark.asyncio
+async def test_chat_with_unknown_session_id_is_404(client):
+    r = await client.post("/api/v1/chat", json={"message": "hi", "session_id": 999999})
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_list_chat_sessions_excludes_empty_and_orders_by_recent_activity(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+
+    r1 = await client.post("/api/v1/chat", json={"message": "Đầu tiên"})
+    session1 = r1.json()["session_id"]
+
+    empty_session_id = (await client.post("/api/v1/chat/sessions")).json()["id"]  # never messaged — must not be listed
+
+    new_session_id = (await client.post("/api/v1/chat/sessions")).json()["id"]
+    r2 = await client.post("/api/v1/chat", json={"message": "Gần đây nhất", "session_id": new_session_id})
+    session2 = r2.json()["session_id"]
+    assert session2 == new_session_id != session1
+
+    r = await client.get("/api/v1/chat/sessions")
+    assert r.status_code == 200
+    sessions = r.json()
+    assert [s["id"] for s in sessions] == [session2, session1]
+    assert sessions[0]["title"] == "Gần đây nhất"
+    assert empty_session_id not in [s["id"] for s in sessions]
+
+
+@pytest.mark.asyncio
+async def test_get_chat_session_messages_scoped_to_that_session(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+
+    r1 = await client.post("/api/v1/chat", json={"message": "Phiên 1"})
+    session1 = r1.json()["session_id"]
+    new_session_id = (await client.post("/api/v1/chat/sessions")).json()["id"]
+    await client.post("/api/v1/chat", json={"message": "Phiên 2", "session_id": new_session_id})
+
+    r = await client.get(f"/api/v1/chat/sessions/{session1}/messages")
+    assert r.status_code == 200
+    assert [m["content"] for m in r.json()] == ["Phiên 1", "OK"]
+
+
+@pytest.mark.asyncio
+async def test_get_chat_session_messages_for_foreign_or_missing_session_is_404(client):
+    r = await client.get("/api/v1/chat/sessions/999999/messages")
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_session_removes_it_from_the_list(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+
+    r1 = await client.post("/api/v1/chat", json={"message": "Xóa cái này"})
+    session1 = r1.json()["session_id"]
+
+    r = await client.delete(f"/api/v1/chat/sessions/{session1}")
+    assert r.status_code == 204
+
+    r = await client.get("/api/v1/chat/sessions")
+    assert r.json() == []
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_session_requires_ownership(client):
+    r = await client.delete("/api/v1/chat/sessions/999999")
+    assert r.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -534,6 +763,662 @@ async def test_chat_surfaces_transaction_list(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_chat_strips_transaction_list_restatement_prose(client, monkeypatch):
+    """Regression test: when the model restates a transaction_list widget's own rows as
+    a numbered day-by-day breakdown instead of a short comment, the persisted/returned
+    response text should be trimmed down to just the model's intro sentence — the
+    widget already shows the real rows, so the duplicate prose must not survive."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListRestatementAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    # Explicit "liệt kê giao dịch" wording keeps this on the list-widget path (a bare
+    # "chi tiêu từ ngày..." question without it now defaults to a chart instead).
+    r = await client.post(
+        "/api/v1/chat", json={"message": "liệt kê giao dịch từ ngày 1 đến ngày 15 tôi đã có những chi tiêu nào"}
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["response"].strip() == "Dưới đây là danh sách các chi tiêu của bạn từ ngày 1 đến ngày 15 tháng 8 năm 2026:"
+    assert "Ngày 15/08" not in body["response"]
+    assert "Ngày 14/08" not in body["response"]
+    # the widget itself must still carry the real row(s), untouched by the text trim
+    assert body["transaction_list"]["transactions"][0]["code"] == "GD1"
+
+
+class _FakeTransactionListPlainNumberedRestatementAgent:
+    """Same restatement bug as _FakeTransactionListRestatementAgent, but the plainer
+    shape actually observed too: no bold markdown at all, just one numbered line per
+    row ("1. Đổ xăng - 75,000đ (15/08)")."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="GD1 | 2025-08-15 | Đổ xăng | Di chuyển | -75,000đ",
+                    name="get_transactions",
+                    tool_call_id="call_tx_1",
+                    artifact={"transactions": [{
+                        "code": "GD1", "tx_date": "2025-08-15", "description": "Đổ xăng",
+                        "category_name": "Di chuyển", "type": "chi", "amount": -75000,
+                    }]},
+                ),
+                AIMessage(
+                    content=(
+                        "Trong khoảng thời gian từ ngày 1 đến ngày 15, bạn đã có những chi tiêu sau:\n\n"
+                        "1. Đổ xăng - 75,000đ (15/08)\n\n"
+                        "2. Buffet cuối tuần - 350,000đ (14/08)\n\n"
+                        "Nếu bạn cần thêm thông tin gì khác, hãy cho tôi biết!"
+                    )
+                ),
+            ]
+        }
+
+
+@pytest.mark.asyncio
+async def test_chat_strips_plain_numbered_restatement_prose(client, monkeypatch):
+    """Regression test for the plainer (non-bold) shape of the same restatement bug —
+    the strip logic must not depend on markdown bold markers being present."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListPlainNumberedRestatementAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã có những chi tiêu nào?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["response"].strip() == "Trong khoảng thời gian từ ngày 1 đến ngày 15, bạn đã có những chi tiêu sau:"
+    assert "Đổ xăng" not in body["response"]
+    assert "Buffet cuối tuần" not in body["response"]
+
+
+class _FakeTransactionListWholeMonthAgent:
+    """Regression fixture for a real observed bug: the user asked for a specific day
+    range ("từ ngày 1 đến ngày 15") but the model called get_transactions without
+    start_date/end_date, so the artifact came back with the WHOLE month instead of just
+    the 15 days asked for."""
+
+    async def ainvoke(self, payload, config=None):
+        rows = [
+            {
+                "code": f"GD{day}", "tx_date": f"2025-08-{day:02d}", "description": f"Giao dịch ngày {day}",
+                "category_name": "Khác", "type": "chi", "amount": -10000,
+            }
+            for day in range(1, 23)  # spans the whole month, not just 1-15
+        ]
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="danh sách giao dịch tháng 8", name="get_transactions",
+                    tool_call_id="call_tx_1", artifact={"transactions": rows},
+                ),
+                AIMessage(content="Đây là các giao dịch của bạn."),
+            ]
+        }
+
+
+@pytest.mark.asyncio
+async def test_chat_corrects_transaction_list_to_the_day_range_asked(client, monkeypatch):
+    """Regression test: even when get_transactions itself returns the whole month (the
+    model skipped start_date/end_date), the widget returned to the frontend must be
+    narrowed down to the day range the user's own message actually asked for."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListWholeMonthAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "liệt kê giao dịch từ ngày 1 đến ngày 15 tôi đã có những chi tiêu nào?"}
+    )
+    assert r.status_code == 200
+    dates = {tx["tx_date"] for tx in r.json()["transaction_list"]["transactions"]}
+    assert dates == {f"2025-08-{day:02d}" for day in range(1, 16)}
+
+
+@pytest.mark.asyncio
+async def test_chat_synthesizes_transaction_table_for_bare_day_range_query(client_with_db, monkeypatch):
+    """Regression test for the recurring bug, now per the reversed product decision: a
+    bare day-range spending question ("chi tiêu từ ngày 1 đến 15", no explicit 'biểu
+    đồ'/'trực quan' wording) must default to a paginated transaction TABLE, not a
+    forced chart — even when the model answers entirely in prose without calling ANY
+    tool. Because the override queries the real rows directly rather than depending on
+    a tool artifact, it must produce the correct table regardless of what the model did."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        for day in range(1, 23):  # spans the whole month, not just 1-15
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date_cls(2025, 8, day), description=f"Giao dịch ngày {day}",
+                    type=TxType.chi, amount=-10_000,
+                )
+            )
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã có những chi tiêu nào?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is None
+    rows = body["transaction_list"]["transactions"]
+    dates = {tx["tx_date"] for tx in rows}
+    assert dates == {f"2025-08-{day:02d}" for day in range(1, 16)}  # only 1-15, not 16-22
+    # "từ ngày 1 đến 15" reads starting at day 1 — chronological, not newest-first
+    assert [tx["tx_date"] for tx in rows] == [f"2025-08-{day:02d}" for day in range(1, 16)]
+
+
+@pytest.mark.asyncio
+async def test_chat_synthesizes_transaction_table_for_day_to_end_of_month_query(client_with_db, monkeypatch):
+    """Regression test: 'từ ngày X đến hết tháng' names the end relatively ('hết
+    tháng') instead of an explicit day number — previously infer_day_range_from_text
+    didn't recognize this phrasing at all, so the range/sort-order backstop silently
+    never fired and the table fell back to the whole month in the tool's own
+    newest-first order instead of day 15 through the end of the month, oldest first."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        for day in range(1, 32):  # spans the whole month, not just 15-31
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date_cls(2025, 8, day), description=f"Giao dịch ngày {day}",
+                    type=TxType.chi, amount=-10_000,
+                )
+            )
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "từ ngày 15 đến hết tháng có những chi tiêu nào thế?"})
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    # only 15-31, not the whole month, and chronological (oldest first) not newest-first
+    assert [tx["tx_date"] for tx in rows] == [f"2025-08-{day:02d}" for day in range(15, 32)]
+
+
+def test_infer_amount_threshold_from_text():
+    from src.api.routes import _infer_amount_threshold_from_text
+
+    assert _infer_amount_threshold_from_text("chi tiêu nào lớn hơn 500k") == (">", 500_000)
+    assert _infer_amount_threshold_from_text("giao dịch trên 1 triệu") == (">", 1_000_000)
+    assert _infer_amount_threshold_from_text("chi tiêu 1.5 triệu trở lên") is None  # "trở lên" not a supported phrase
+    assert _infer_amount_threshold_from_text("dưới 200 nghìn") == ("<", 200_000)
+    assert _infer_amount_threshold_from_text("ít hơn 50k thôi") == ("<", 50_000)
+    assert _infer_amount_threshold_from_text("vượt quá 500.000đ") == (">", 500_000)
+    assert _infer_amount_threshold_from_text("từ ngày 1 đến 15 tôi tiêu gì") is None
+
+
+@pytest.mark.asyncio
+async def test_chat_day_range_table_filters_by_amount_threshold(client_with_db, monkeypatch):
+    """Regression test: 'lớn hơn 500k' must actually filter the table — previously every
+    chi transaction in the range showed up regardless of the amount threshold asked."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 5), description="Ăn trưa", type=TxType.chi, amount=-40_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện", type=TxType.chi, amount=-650_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 có những chi tiêu nào lớn hơn 500k"}
+    )
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    assert [tx["description"] for tx in rows] == ["Tiền điện"]
+
+
+@pytest.mark.asyncio
+async def test_chat_day_range_table_honors_explicit_month_in_message(client_with_db, monkeypatch):
+    """Regression test for a real observed bug: 'today' is frozen to August, but the
+    user asked about a day range 'trong tháng 7' (in July) — the table must use July,
+    not silently fall back to the current month and come back empty."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 10), description="Tiền điện tháng 6", type=TxType.chi, amount=-600_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r = await client.post(
+        "/api/v1/chat",
+        json={"message": "từ ngày 1 đến ngày 15 có những chi tiêu nào lớn hơn 500k trong tháng 7"},
+    )
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    assert [tx["description"] for tx in rows] == ["Tiền điện tháng 6"]  # the July row, not the August one
+
+
+@pytest.mark.asyncio
+async def test_chat_corrects_transaction_list_by_amount_threshold(client, monkeypatch):
+    """Same amount-threshold filtering, but via _correct_transaction_list_range — the
+    model already called get_transactions and returned rows on both sides of 500k."""
+    from src.api import routes as routes_module
+
+    class _FakeMixedAmountAgent:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="...", name="get_transactions", tool_call_id="call_1",
+                        artifact={"transactions": [
+                            {"code": "GD1", "tx_date": "2025-08-05", "description": "Ăn trưa", "category_name": "Ăn uống", "type": "chi", "amount": -40_000},
+                            {"code": "GD2", "tx_date": "2025-08-10", "description": "Tiền điện", "category_name": "Hóa đơn", "type": "chi", "amount": -650_000},
+                        ]},
+                    ),
+                    AIMessage(content="Đây là các giao dịch của bạn."),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeMixedAmountAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 có những chi tiêu nào lớn hơn 500k"}
+    )
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    assert [tx["code"] for tx in rows] == ["GD2"]
+
+
+@pytest.mark.asyncio
+async def test_chat_day_range_table_excludes_income_when_asked_about_spending(client_with_db, monkeypatch):
+    """Regression test: the user asked specifically about 'chi tiêu' (spending) — income
+    rows (e.g. a bonus/thưởng) in the same date range must not show up in the table,
+    and must not count toward it either."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 5), description="Ăn trưa", type=TxType.chi, amount=-40_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Thưởng", type=TxType.thu, amount=1_500_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã chi tiêu những gì?"})
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    assert [tx["description"] for tx in rows] == ["Ăn trưa"]
+
+
+@pytest.mark.asyncio
+async def test_chat_corrects_transaction_list_filters_income_and_sorts_ascending(client, monkeypatch):
+    """Regression test for `_correct_transaction_list_range`: even when the model's own
+    get_transactions call returns both income and expense rows in newest-first order,
+    a 'chi tiêu' question must narrow to expenses only and re-sort oldest-first."""
+    from src.api import routes as routes_module
+
+    class _FakeMixedTypeUnsortedAgent:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="...", name="get_transactions", tool_call_id="call_1",
+                        artifact={"transactions": [
+                            {"code": "GD3", "tx_date": "2025-08-10", "description": "Thưởng", "category_name": "Thưởng", "type": "thu", "amount": 1_500_000},
+                            {"code": "GD2", "tx_date": "2025-08-10", "description": "Ăn tối", "category_name": "Ăn uống", "type": "chi", "amount": -80_000},
+                            {"code": "GD1", "tx_date": "2025-08-05", "description": "Ăn trưa", "category_name": "Ăn uống", "type": "chi", "amount": -40_000},
+                        ]},
+                    ),
+                    AIMessage(content="Đây là các giao dịch của bạn."),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeMixedTypeUnsortedAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã chi tiêu những gì?"})
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    assert [tx["code"] for tx in rows] == ["GD1", "GD2"]  # income (GD3) excluded, oldest first
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_explicit_chart_request_for_day_range(client, monkeypatch):
+    """When the user DOES ask explicitly for a chart/visual, the day-range table
+    override must not clobber it — chart_data stays as the model produced."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAgent())
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "vẽ biểu đồ trực quan chi tiêu từ ngày 1 đến ngày 15"}
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is not None
+    assert body["transaction_list"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_transaction_list_when_no_day_range_in_message(client, monkeypatch):
+    """The chart-override must be a no-op when the message doesn't match the day-range
+    phrasing at all — an ordinary transaction-list request should render as-is."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "cho tôi xem giao dịch ăn uống gần đây"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is None
+    assert body["transaction_list"]["transactions"][0]["code"] == "GD7"
+
+
+@pytest.mark.asyncio
+async def test_chat_synthesizes_comparison_chart_when_model_answers_in_prose(client, monkeypatch):
+    """Regression test for a real observed bug: asked to 'so sánh chi tiêu tháng trước
+    và tháng này', the model computed the right numbers via get_spending_summary but
+    answered entirely in prose (bullet breakdown per month) without ever calling
+    request_chart — no widget at all reached the frontend. The period_comparison chart
+    must be synthesized server-side regardless of the model's tool choice."""
+    from src.api import routes as routes_module
+
+    reply = (
+        "So sánh chi tiêu giữa tháng 7 và tháng 8 năm 2026:\n\n"
+        "- Tháng 7:\n- Tổng thu: 10,600,000đ\n- Tổng chi: 3,979,000đ\n- Số dư: 6,621,000đ\n\n"
+        "- Tháng 8:\n- Tổng thu: 11,500,000đ\n- Tổng chi: 4,907,000đ\n- Số dư: 6,593,000đ"
+    )
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # "today" frozen to 2025-08-22
+
+    r = await client.post("/api/v1/chat", json={"message": "so sánh chi tiêu tháng trước và tháng này cho tôi"})
+    assert r.status_code == 200
+    body = r.json()
+    chart = body["chart_data"]
+    assert chart is not None
+    assert chart["chart_type"] == "bar"
+    assert [p["label"] for p in chart["data"]] == ["Tháng 7/2025", "Tháng 8/2025"]
+    # the model's own prose breakdown must not survive alongside the synthesized chart
+    assert "Tổng thu" not in body["response"]
+    assert "Tổng chi" not in body["response"]
+
+
+@pytest.mark.asyncio
+async def test_chat_skips_comparison_chart_for_advice_seeking_question(client, monkeypatch):
+    """Regression test for a real observed bug: 'Vì sao chi tiêu tháng này tăng 35% so
+    với tháng trước ...? Tôi nên làm gì để tối ưu hơn?' also contains 'so với'/'tháng
+    này'/'tháng trước' and matches is_this_vs_last_month_comparison, but the user is
+    asking for actionable advice, not a totals chart. Forcing the chart here made
+    has_widget=True, which made _strip_widget_restatement trim the model's own bulleted
+    advice — the reply came back as just 'Để tối ưu chi tiêu, bạn có thể:' with nothing
+    after it. The chart override must not fire, and the model's advice text must
+    survive untouched."""
+    from src.api import routes as routes_module
+
+    reply = (
+        "Để tối ưu chi tiêu, bạn có thể:\n\n"
+        "- Đặt ngân sách riêng cho Mua sắm để kiểm soát khoản tăng đột biến.\n"
+        "- Xem lại các giao dịch Mua sắm tháng này để loại bỏ chi tiêu không cần thiết.\n"
+        "- Theo dõi tiến độ ngân sách hàng tuần thay vì cuối tháng mới kiểm tra."
+    )
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post(
+        "/api/v1/chat",
+        json={
+            "message": (
+                "Vì sao chi tiêu tháng này tăng 35% so với tháng trước, chủ yếu do "
+                "Mua sắm tăng 540.000đ? Tôi nên làm gì để tối ưu hơn?"
+            )
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is None
+    assert "Đặt ngân sách riêng cho Mua sắm" in body["response"]
+    assert "Theo dõi tiến độ ngân sách hàng tuần" in body["response"]
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_advice_text_even_when_model_calls_a_chart_tool_itself(client, monkeypatch):
+    """Regression test for the second layer of the same bug: even after the backstop
+    above is skipped for advice-seeking questions, the model can still independently
+    call a chart tool for a 'so sánh ... tăng ... tháng trước' phrased question (same
+    failure mode observed for top-expense questions before request docstrings were
+    tightened). That real chart_data made has_widget=True, and
+    _strip_widget_restatement then chopped off the model's own bulleted advice — the
+    reply ended at 'bạn có thể tham khảo một số cách dưới đây:' with nothing after it.
+    A widget existing alongside genuine advice text is not 'redundant restated widget
+    data' and must not be stripped."""
+    from src.api import routes as routes_module
+
+    class _FakeAdviceWithChartAgent:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="Đã hiển thị biểu đồ thu nhập và chi tiêu 2 tháng gần nhất.",
+                        name="chart_income_vs_expense",
+                        tool_call_id="call_1",
+                        artifact={
+                            "chart_type": "bar",
+                            "title": "Thu nhập vs Chi tiêu — 2 tháng gần nhất",
+                            "data": [
+                                {"label": "T7", "income": 10_600_000, "expense": 3_979_000},
+                                {"label": "T8", "income": 11_500_000, "expense": 4_907_000},
+                            ],
+                        },
+                    ),
+                    AIMessage(
+                        content=(
+                            "Chi tiêu tháng 8 tăng so với tháng trước. Để tối ưu chi tiêu, "
+                            "bạn có thể tham khảo một số cách dưới đây:\n\n"
+                            "- Đặt ngân sách riêng cho danh mục tăng mạnh nhất.\n"
+                            "- Xem lại các giao dịch bất thường trong tháng.\n"
+                            "- Theo dõi tiến độ ngân sách hàng tuần."
+                        )
+                    ),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAdviceWithChartAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post(
+        "/api/v1/chat",
+        json={"message": "Vì sao chi tiêu tháng này tăng so với tháng trước? Tôi nên làm gì để tối ưu hơn?"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert "Đặt ngân sách riêng cho danh mục tăng mạnh nhất" in body["response"]
+    assert "Theo dõi tiến độ ngân sách hàng tuần" in body["response"]
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_dashboard_when_no_this_vs_last_month_wording(client, monkeypatch):
+    """The comparison-chart override must be a no-op without the specific 'so sánh ...
+    tháng này ... tháng trước' phrasing — an ordinary dashboard request stays as-is."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeDashboardAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "tình hình tài chính tháng này thế nào?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is None
+    assert body["dashboard_data"]["period"] == "2025-07"
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_includes_previous_month_with_comparison_wording(
+    client_with_db, monkeypatch
+):
+    """Regression test for a real observed bug, in three layers:
+
+    1. 'so với tháng trước thì tháng này chi tiêu nào lớn nhất' also contains 'so
+       với'/'tháng này'/'tháng trước', and the model kept reaching for
+       chart_income_vs_expense for it (a REAL tool call with correctly-computed
+       totals, not the synthesized this-vs-last-month backstop) despite tool
+       docstrings saying not to — so the fix can't rely on "no widget already
+       exists" guards; it must override unconditionally for this question shape.
+    2. Even when the model does call get_transactions(sort_by="amount_desc"), it
+       tends to forget `period`, silently searching the ENTIRE history instead of
+       the month actually asked about. The July row below is deliberately the
+       larger amount so a fix that just trusts whatever row(s) the model already
+       fetched would still get this wrong.
+    3. Per product decision, this comparison phrasing should return BOTH months'
+       top expense (not just tháng này alone) so the user can see the comparison
+       at a glance — the dedicated `top_expense_compare` widget, not a plain
+       transaction_list."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    class _FakeIncomeVsExpenseChartAgent:
+        """Simulates the actually-observed misroute: the model calls
+        chart_income_vs_expense (a real, correctly-computed totals chart) instead of
+        get_transactions for this question."""
+
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="Đã hiển thị biểu đồ thu nhập và chi tiêu 2 tháng gần nhất.",
+                        name="chart_income_vs_expense",
+                        tool_call_id="call_1",
+                        artifact={
+                            "chart_type": "bar",
+                            "title": "Thu nhập vs Chi tiêu — 2 tháng gần nhất",
+                            "data": [
+                                {"label": "T7", "income": 10_600_000, "expense": 3_979_000},
+                                {"label": "T8", "income": 11_500_000, "expense": 4_907_000},
+                            ],
+                        },
+                    ),
+                    AIMessage(content="So với tháng trước, tổng chi tiêu tháng này cao hơn."),
+                ]
+            }
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-3_000_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 5), description="Ăn trưa", type=TxType.chi, amount=-40_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeIncomeVsExpenseChartAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "so với tháng trước thì tháng này chi tiêu nào lớn nhất"}
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is None
+    assert body["transaction_list"] is None
+    compare = body["top_expense_compare"]
+    assert compare is not None
+    assert compare["current"]["description"] == "Tiền điện tháng 7"  # August's biggest, not July's
+    assert compare["current"]["amount"] == -650_000
+    assert compare["previous"]["description"] == "Tiền điện tháng 6"
+    assert compare["previous"]["amount"] == -3_000_000
+    assert compare["pct_change"] is not None
+    assert "Tiền điện tháng 7" in body["response"]
+    assert "650,000" in body["response"] or "650000" in body["response"]
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_omits_previous_month_without_comparison_wording(
+    client_with_db, monkeypatch
+):
+    """Plain 'tháng này chi tiêu nào lớn nhất' (no 'so với'/'so sánh') should answer
+    with only the current month — no previous-month reference forced in."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-3_000_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r = await client.post("/api/v1/chat", json={"message": "tháng này chi tiêu nào lớn nhất"})
+    assert r.status_code == 200
+    body = r.json()
+    compare = body["top_expense_compare"]
+    assert compare is not None
+    assert compare["current"]["description"] == "Tiền điện tháng 7"
+    assert compare["previous"] is None
+    assert compare["pct_change"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_single_bold_header_alongside_widget(client, monkeypatch):
+    """One standalone bold-header line is not the repeated-breakdown shape (needs 2+) —
+    a single legitimate bolded callout next to a widget must not be truncated."""
+    from src.api import routes as routes_module
+
+    class _FakeAgentSingleBoldLine:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="GD1 | 2025-08-15 | Đổ xăng | Di chuyển | -75,000đ",
+                        name="get_transactions",
+                        tool_call_id="call_tx_1",
+                        artifact={"transactions": [{
+                            "code": "GD1", "tx_date": "2025-08-15", "description": "Đổ xăng",
+                            "category_name": "Di chuyển", "type": "chi", "amount": -75000,
+                        }]},
+                    ),
+                    AIMessage(content="Đây là các giao dịch của bạn.\n\n**Lưu ý**\nĐã lọc đúng theo khoảng ngày bạn hỏi."),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgentSingleBoldLine())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến 15 chi tiêu gì"})
+    assert r.status_code == 200
+    assert r.json()["response"] == "Đây là các giao dịch của bạn.\n\n**Lưu ý**\nĐã lọc đúng theo khoảng ngày bạn hỏi."
+
+
+@pytest.mark.asyncio
 async def test_chat_surfaces_transaction_detail(client, monkeypatch):
     from src.api import routes as routes_module
 
@@ -584,6 +1469,63 @@ async def test_chat_no_dashboard_data_by_default(client, monkeypatch):
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
     assert r.json()["dashboard_data"] is None
+
+
+class _FakeChartAndDashboardAgent:
+    """Simulates an ambiguous turn (e.g. ‘so sánh’) where the ReAct loop calls BOTH
+    request_chart and request_dashboard_summary before answering — this used to reach
+    the frontend as two stacked widgets in the same bubble, looking like a rendering
+    bug ("2 kết quả cùng lúc"). Only the higher-priority one (chart_data) should
+    survive."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Đã hiển thị biểu đồ chi tiêu theo danh mục tháng 2025-07.",
+                    name="request_chart",
+                    tool_call_id="call_chart_1",
+                    artifact={
+                        "chart_type": "pie",
+                        "title": "Chi tiêu theo danh mục — 2025-07",
+                        "data": [{"label": "Ăn uống", "value": 260000, "color": "#f59e0b"}],
+                    },
+                ),
+                ToolMessage(
+                    content="Đã hiển thị tổng quan tài chính tháng 2025-07.",
+                    name="request_dashboard_summary",
+                    tool_call_id="call_dash_1",
+                    artifact={
+                        "period": "2025-07",
+                        "income": 15_000_000,
+                        "expense": 8_500_000,
+                        "balance": 6_500_000,
+                        "savings_rate": 43.3,
+                        "top_category": {"name": "Ăn uống", "amount": 3_000_000},
+                        "budget": {"total": 4, "over_limit": 1},
+                        "goals": {"count": 2, "total_saved": 5_000_000, "total_target": 20_000_000},
+                    },
+                ),
+                AIMessage(content="So sánh xong rồi nhé."),
+            ]
+        }
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_only_one_widget_when_agent_calls_two_viz_tools(client, monkeypatch):
+    """Regression test for the "in đúp/chồng chéo 2 kết quả cùng lúc" UI bug: when one
+    turn produces more than one visualization artifact, the response must only carry
+    the highest-priority widget so the frontend never stacks two result cards."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAndDashboardAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "So sánh chi tiêu tháng này với tháng trước"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chart_data"] is not None
+    assert body["dashboard_data"] is None
 
 
 @pytest.mark.asyncio
@@ -810,6 +1752,66 @@ async def test_chat_surfaces_web_citations(client, monkeypatch):
             "source_tier": "official",
         }
     ]
+
+
+def test_strip_inline_citation_links():
+    from src.api.routes import _strip_inline_citation_links
+
+    text = (
+        "Lãi suất VietinBank kỳ hạn 12 tháng là 4,70%/năm. "
+        "([thebank.vn](https://www.thebank.vn/gui-tiet-kiem?utm_source=openai))"
+    )
+    assert _strip_inline_citation_links(text, has_citations=True) == "Lãi suất VietinBank kỳ hạn 12 tháng là 4,70%/năm."
+    # a bare (non-parenthesized) markdown link keeps its own label text
+    assert _strip_inline_citation_links("Xem [24hmoney](https://24hmoney.vn) để biết thêm.", True) == "Xem 24hmoney để biết thêm."
+    # no citations this turn -> left alone, even if it happens to contain a link
+    assert _strip_inline_citation_links("Xem [24hmoney](https://24hmoney.vn) để biết thêm.", False) == \
+        "Xem [24hmoney](https://24hmoney.vn) để biết thêm."
+
+
+class _FakeWebResearchAgentWithInlineLink:
+    """Same as _FakeWebResearchAgent, but the model itself also (incorrectly) wrote the
+    citation inline into its own answer text — the prompt says never to do this since
+    the sidebar already shows sources, but the model doesn't reliably comply."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Grounded web evidence is available.",
+                    name="research_web",
+                    tool_call_id="call_web_1",
+                    artifact={
+                        "citations": [
+                            {"title": "State Bank", "url": "https://www.sbv.gov.vn/example", "cited_text": None, "source_tier": "official"}
+                        ],
+                    },
+                ),
+                AIMessage(
+                    content=(
+                        "Lãi suất hiện nay khoảng 4,7%/năm. "
+                        "([sbv.gov.vn](https://www.sbv.gov.vn/example?utm_source=openai))"
+                    )
+                ),
+            ]
+        }
+
+
+@pytest.mark.asyncio
+async def test_chat_strips_inline_citation_link_from_response_when_citations_exist(client, monkeypatch):
+    """Regression test: the model wrote the source link inline into its own answer text
+    despite the prompt forbidding it — the response text must not carry that noise, even
+    though the same source correctly still shows up in the structured citations field."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeWebResearchAgentWithInlineLink())
+
+    r = await client.post("/api/v1/chat", json={"message": "Lãi suất hiện nay thế nào?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["response"] == "Lãi suất hiện nay khoảng 4,7%/năm."
+    assert body["citations"][0]["url"] == "https://www.sbv.gov.vn/example"
 
 
 @pytest.mark.asyncio

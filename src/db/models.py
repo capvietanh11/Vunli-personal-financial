@@ -113,6 +113,7 @@ class RecurringStatus(enum.StrEnum):
 
 class BankProvider(enum.StrEnum):
     sepay = "sepay"
+    sepay_bankhub = "sepay_bankhub"
 
 
 class BankConnectionStatus(enum.StrEnum):
@@ -164,11 +165,15 @@ class User(Base):
     payday_day_of_month: Mapped[int | None] = mapped_column(default=None)
     expected_salary_amount: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # SePay Bank Hub company xid for this user (src/services/bankhub_client.py) — created
+    # lazily on their first self-service bank link, never eagerly at signup.
+    bankhub_company_xid: Mapped[str | None] = mapped_column(String(64), unique=True, default=None)
 
     transactions: Mapped[list[Transaction]] = relationship(back_populates="user", cascade="all, delete-orphan")
     budgets: Mapped[list[Budget]] = relationship(back_populates="user", cascade="all, delete-orphan")
     goals: Mapped[list[Goal]] = relationship(back_populates="user", cascade="all, delete-orphan")
     chat_messages: Mapped[list[ChatMessage]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    chat_sessions: Mapped[list[ChatSession]] = relationship(back_populates="user", cascade="all, delete-orphan")
     notifications: Mapped[list[Notification]] = relationship(back_populates="user", cascade="all, delete-orphan")
     bank_accounts: Mapped[list[BankAccount]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
@@ -360,11 +365,29 @@ class Goal(Base):
     user: Mapped[User] = relationship(back_populates="goals")
 
 
+class ChatSession(Base):
+    """One conversation thread — the unit the "Lịch sử hoạt động" panel lists and
+    switches between. `title` is set from the first user message once it arrives
+    (a session created by "Trò chuyện mới" starts titleless until then)."""
+
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str | None] = mapped_column(String(120), default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now(), index=True)
+
+    user: Mapped[User] = relationship(back_populates="chat_sessions")
+    messages: Mapped[list[ChatMessage]] = relationship(back_populates="session", cascade="all, delete-orphan")
+
+
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True)
     role: Mapped[ChatRole] = mapped_column(SqlEnum(ChatRole))
     content: Mapped[str] = mapped_column(Text)
     # Set on an AI message that created a pending HITL proposal, so the "Xem đề xuất"
@@ -375,9 +398,22 @@ class ChatMessage(Base):
     # (unrated). Powers the admin Quality metric (feedback rate), a proxy for perceived
     # answer quality since there's no automated hallucination/faithfulness check.
     feedback: Mapped[str | None] = mapped_column(String(4), default=None)
+    # The one UI widget (chart/dashboard/budget card/goal simulation/transaction list or
+    # detail — src/api/routes.py's _pick_single_widget already guarantees at most one per
+    # turn) this AI message rendered, so reloading chat history shows it again instead of
+    # only the surrounding text — same reasoning as `proposal_id` above. JSON-encoded as
+    # {"kind": "chart_data", "data": {...}}; NULL when the turn produced no widget.
+    widget_json: Mapped[str | None] = mapped_column(Text, default=None)
+    # Web/knowledge-base citations this AI message cited (src/models/schemas.py
+    # WebCitation, JSON-encoded as a list) — same reload-survival reasoning as
+    # widget_json: without this, the "Nguồn tham khảo" sidebar goes empty on reload
+    # even though the answer was properly sourced. NULL/empty when the turn cited
+    # nothing.
+    citations_json: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="chat_messages")
+    session: Mapped[ChatSession] = relationship(back_populates="messages")
 
 
 class UserMemory(Base):

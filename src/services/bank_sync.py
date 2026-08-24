@@ -21,6 +21,7 @@ from src.config import get_settings
 from src.db.models import (
     BalanceSource,
     BankAccount,
+    BankConnectionStatus,
     Category,
     ClassificationStatus,
     Transaction,
@@ -119,6 +120,55 @@ def normalize_sepay_payload(payload: dict) -> NormalizedSepayTransaction:
     )
 
 
+def normalize_bankhub_payload(payload: dict) -> NormalizedSepayTransaction:
+    """Bank Hub's Balance Change IPN — see developer.sepay.vn/en/bankhub/thong-bao-bien-dong-so-du.
+    Same shape as the classic webhook conceptually, but snake_case field names and
+    transfer_type is always "credit"/"debit" (no "in"/"out" alias, unlike normalize_sepay_payload)."""
+    external_id = payload.get("transaction_id")
+    account_number = payload.get("account_number")
+    amount_raw = payload.get("amount")
+    transfer_type_raw = str(payload.get("transfer_type") or "").lower()
+    tx_date_raw = payload.get("transaction_date")
+    accumulated_raw = payload.get("accumulated")
+
+    if external_id is None or account_number is None or amount_raw is None or not transfer_type_raw:
+        raise ValueError("Missing required Bank Hub IPN field (transaction_id/account_number/amount/transfer_type)")
+
+    if transfer_type_raw == "credit":
+        tx_type = TxType.thu
+        signed_amount = abs(int(amount_raw))
+    elif transfer_type_raw == "debit":
+        tx_type = TxType.chi
+        signed_amount = -abs(int(amount_raw))
+    else:
+        raise ValueError(f"Unknown transfer_type: {transfer_type_raw!r}")
+
+    if tx_date_raw:
+        tx_date = datetime.strptime(str(tx_date_raw)[:19], "%Y-%m-%d %H:%M:%S").date()
+    else:
+        tx_date = date.today()
+
+    accumulated = None
+    if accumulated_raw is not None:
+        try:
+            accumulated = int(accumulated_raw)
+        except (TypeError, ValueError):
+            accumulated = None
+
+    return NormalizedSepayTransaction(
+        external_id=str(external_id),
+        tx_date=tx_date,
+        account_number=str(account_number),
+        bank_account_xid=payload.get("bank_account_xid"),
+        description=str(payload.get("content") or ""),
+        tx_type=tx_type,
+        signed_amount=signed_amount,
+        accumulated=accumulated,
+        reference_code=payload.get("reference_code"),
+        gateway=payload.get("gateway"),
+    )
+
+
 async def find_bank_account(db: AsyncSession, tx: NormalizedSepayTransaction) -> BankAccount | None:
     """sepay_bank_account_id (SePay's own id for the linked account, captured when the
     user linked it — see src/api/bank_accounts.py) is the primary match; the hashed
@@ -151,13 +201,26 @@ def _apply_balance_update(bank_account: BankAccount, tx: NormalizedSepayTransact
 
 @dataclass
 class SepaySyncOutcome:
-    status: str  # "created" | "duplicate" | "unmatched_account"
+    status: str  # "created" | "duplicate" | "unmatched_account" | "account_disconnected"
     transaction: Transaction | None = None
 
 
 async def process_sepay_transaction(db: AsyncSession, raw_payload: dict) -> SepaySyncOutcome:
-    tx = normalize_sepay_payload(raw_payload)
+    """The classic single-merchant webhook (src/api/sepay.py)."""
+    return await _process_normalized_transaction(db, normalize_sepay_payload(raw_payload), raw_payload)
 
+
+async def process_bankhub_transaction(db: AsyncSession, raw_payload: dict) -> SepaySyncOutcome:
+    """Bank Hub's self-service, per-user Balance Change IPN (src/api/bankhub.py). Shares
+    every downstream step with process_sepay_transaction — dedup, ownership/connection
+    checks, classification, balance update — only the payload shape differs, which
+    normalize_bankhub_payload already reconciles into the same NormalizedSepayTransaction."""
+    return await _process_normalized_transaction(db, normalize_bankhub_payload(raw_payload), raw_payload)
+
+
+async def _process_normalized_transaction(
+    db: AsyncSession, tx: NormalizedSepayTransaction, raw_payload: dict
+) -> SepaySyncOutcome:
     existing = await db.scalar(
         select(Transaction).where(
             Transaction.source == TxSource.sepay, Transaction.external_transaction_id == tx.external_id
@@ -176,6 +239,17 @@ async def process_sepay_transaction(db: AsyncSession, raw_payload: dict) -> Sepa
             tx.external_id,
         )
         return SepaySyncOutcome(status="unmatched_account")
+
+    if bank_account.connection_status != BankConnectionStatus.connected:
+        # The user unlinked this account in FinMate, but the real bank connection
+        # at the SePay merchant level is still live and keeps sending webhooks —
+        # stop syncing without reassigning the account to anyone else.
+        logger.info(
+            "SePay webhook: ignoring transaction for disconnected bank_account_id=%s (external_id=%s)",
+            bank_account.id,
+            tx.external_id,
+        )
+        return SepaySyncOutcome(status="account_disconnected")
 
     categories = (
         await db.scalars(
