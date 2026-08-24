@@ -96,7 +96,6 @@ Team 212 — Tứ Quý (C401)
 | **Cáp Việt Anh** (Trưởng nhóm) | 2A202601270 | Backend, Frontend, Data Engineering, Machine Learning, Mobile, Computer Vision |
 | **Phạm Tiến Anh** | 2A202601549 | Backend, Frontend, Business Analysis, UI/UX Design |
 | **Đỗ Đức Tiến** | 2A202601130 | Machine Learning, Data Analysis, NLP, UI/UX Design |
-| *(thành viên thứ 4 — điền khi có)* | | |
 
 ### 10. Ask
 
