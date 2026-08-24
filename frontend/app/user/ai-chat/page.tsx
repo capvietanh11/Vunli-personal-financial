@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, Bot, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, Bot, Camera, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type ChatMessageOut, type ChatSessionOut,
@@ -1110,7 +1110,7 @@ function renderAiText(text: string) {
 const WELCOME_MESSAGE: Message = {
   id: 0,
   role: 'ai',
-  text: 'Xin chào! Tôi là **Vunli AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n📎 Mẹo: bấm nút ghim cạnh ô nhập để đính kèm ảnh hóa đơn (mình tự đọc bằng OCR) hoặc file sao kê CSV/Excel/TXT ngay tại đây.',
+  text: 'Xin chào! Tôi là **Vunli AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n🎤 Bạn có thể **nói chuyện trực tiếp** với mình — mình nghe và đọc câu trả lời lại.\n📷 Hoặc **chụp ảnh hóa đơn**, mình tự đọc bằng OCR và điền sẵn giao dịch cho bạn xác nhận.',
 };
 
 const CHAT_DRAFT_STORAGE_KEY = 'finmate:chatDraft';
@@ -1178,6 +1178,7 @@ export default function AiChat() {
   const [userFirstName, setUserFirstName] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   // A plain Date.now() can collide when two local messages are created in the same
   // millisecond (e.g. the user-echo + AI-reply pair below) — React then misreconciles
@@ -1252,6 +1253,11 @@ export default function AiChat() {
     setInput('');
     setListening(true);
     recognition.start();
+    // Speaking to Vunli implies wanting to hear it talk back too — connects voice
+    // input and voice output into one loop instead of 2 separate discoveries. Only
+    // ever turns voice mode ON here; toggleVoiceMode (header button) is still how
+    // it's turned back off.
+    if (!voiceMode) setVoiceMode(true);
   };
 
   useEffect(() => {
@@ -1620,6 +1626,20 @@ export default function AiChat() {
               {msg.topExpenseCompare && <MiniTopExpenseCompare data={msg.topExpenseCompare} onPick={sendMessage} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
+              {msg.id === 0 && messages.length === 1 && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {speechSupported && (
+                    <button onClick={toggleListening}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
+                      <Mic className="w-3.5 h-3.5" /> Thử nói chuyện
+                    </button>
+                  )}
+                  <button onClick={() => cameraInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
+                    <Camera className="w-3.5 h-3.5" /> Thử chụp hóa đơn
+                  </button>
+                </div>
+              )}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>
@@ -1659,13 +1679,22 @@ export default function AiChat() {
       <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">
         <div className="flex gap-2.5">
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
-          <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm hóa đơn (OCR) hoặc file sao kê CSV/Excel/TXT"
+          <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm ảnh hóa đơn hoặc file sao kê CSV/Excel/TXT"
             className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">
             <Paperclip className="w-4 h-4" />
           </button>
+          {/* Separate from the paperclip above: accept + capture="environment" opens the
+              phone's camera app directly instead of a generic file/gallery picker — one
+              tap to a live shot of a receipt, not 2-3 taps through a picker. capture is
+              ignored on desktop, where this just behaves like a normal image picker. */}
+          <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFileSelected} />
+          <button onClick={() => cameraInputRef.current?.click()} disabled={loading || historyLoading} title="Chụp ảnh hóa đơn — Vunli tự đọc bằng OCR"
+            className="w-10 h-10 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-600 flex items-center justify-center transition-fast hover:bg-emerald-100 disabled:opacity-40 flex-shrink-0">
+            <Camera className="w-4 h-4" />
+          </button>
           {speechSupported && (
-            <button onClick={toggleListening} disabled={loading || historyLoading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nhập bằng giọng nói (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
-              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-fast disabled:opacity-40 flex-shrink-0 ${listening ? 'border-red-300 bg-red-50 text-red-600 animate-pulse' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
+            <button onClick={toggleListening} disabled={loading || historyLoading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nói chuyện với Vunli AI (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
+              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-fast disabled:opacity-40 flex-shrink-0 ${listening ? 'border-red-300 bg-red-50 text-red-600 animate-pulse' : 'border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-100'}`}>
               <Mic className="w-4 h-4" />
             </button>
           )}
