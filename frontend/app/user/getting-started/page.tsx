@@ -1,24 +1,24 @@
 "use client";
 
 import { useRouter } from 'next/navigation';
-import { Bot, FileSpreadsheet, PiggyBank, Receipt, Sparkles, Wallet } from 'lucide-react';
+import { Camera, FileSpreadsheet, Mic, Receipt, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 
 const steps = [
   {
-    icon: Bot,
-    title: 'Trò chuyện với Vunli AI',
-    body: 'Hỏi bất cứ điều gì về tài chính của bạn — "tháng này tôi chi nhiều nhất vào đâu", "nên đặt ngân sách ăn uống bao nhiêu". Vunli luôn tính từ dữ liệu thật, không đoán.',
+    icon: Mic,
+    title: 'Nói chuyện trực tiếp bằng giọng nói',
+    body: 'Bấm mic và nói như đang trò chuyện — "tôi vừa chi 50k ăn sáng", "tháng này chi nhiều nhất vào đâu". Vunli nghe, tự gửi, và đọc câu trả lời lại cho bạn.',
   },
   {
-    icon: Wallet,
-    title: 'Ghi nhận giao dịch',
-    body: 'Nhắn thẳng trong chat kiểu "cà phê 50k" để AI đề xuất ghi nhận, nhập tay trong trang Giao dịch, hoặc import cả file sao kê CSV cùng lúc.',
+    icon: Camera,
+    title: 'Chụp ảnh hóa đơn, khỏi gõ tay',
+    body: 'Chụp hoặc tải ảnh hóa đơn — Vunli tự đọc số tiền, ngày, mô tả bằng OCR và điền sẵn giao dịch, bạn chỉ cần xem lại và xác nhận.',
   },
   {
-    icon: PiggyBank,
-    title: 'Theo dõi ngân sách & mục tiêu',
-    body: 'Đặt hạn mức theo danh mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm — Vunli sẽ tự cảnh báo khi bạn sắp vượt mức hoặc sắp đến giai đoạn thường chi tiêu nhiều.',
+    icon: ShieldCheck,
+    title: 'AI không tự ý ghi gì cả',
+    body: 'Mọi giao dịch, ngân sách, mục tiêu AI đề xuất đều dừng lại chờ bạn bấm duyệt trong khung chat — không có gì được lưu vào tài khoản của bạn nếu bạn chưa đồng ý.',
   },
 ];
 
