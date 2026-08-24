@@ -336,6 +336,25 @@ async def test_approve_transaction_proposal_creates_transaction(client_with_db):
         assert tx.user_id == 1
         assert tx.source == TxSource.ai_agent
         assert tx.tx_date.isoformat() == "2025-08-05"
+        # No is_cash in this payload (pre-existing proposals never had the key either) —
+        # must not be linked to a cash account, and must not crash resolving a missing key.
+        assert tx.cash_account_id is None
+
+
+@pytest.mark.asyncio
+async def test_approve_transaction_proposal_with_is_cash_links_cash_account(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_transaction_proposal(session_factory, is_cash=True)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        tx = (await session.execute(select(Transaction))).scalar_one()
+        assert tx.cash_account_id is not None
+
+    r = await client.get("/api/v1/wallet")
+    assert r.json()["cash"]["balance"] == -50000
 
 
 @pytest.mark.asyncio

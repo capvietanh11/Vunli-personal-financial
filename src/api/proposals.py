@@ -23,6 +23,7 @@ from src.db.models import (
 from src.models.schemas import ProposalOut
 from src.services.auth import get_current_user
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
+from src.services.wallet import get_or_create_cash_account
 
 router = APIRouter()
 
@@ -130,10 +131,15 @@ async def approve_proposal(
             )
         )
     elif payload["type"] == "create_transaction":
+        cash_account_id = None
+        if payload.get("is_cash"):
+            cash_account = await get_or_create_cash_account(db, proposal.user_id)
+            cash_account_id = cash_account.id
         db.add(
             Transaction(
                 user_id=proposal.user_id,
                 category_id=payload["category_id"],
+                cash_account_id=cash_account_id,
                 tx_date=date.fromisoformat(payload["tx_date"]),
                 description=payload["description"],
                 type=TxType(payload["tx_type"]),

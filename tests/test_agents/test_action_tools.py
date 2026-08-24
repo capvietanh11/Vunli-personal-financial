@@ -217,10 +217,33 @@ async def test_propose_create_transaction_creates_pending_proposal(seeded_sessio
             "classification_confidence": None,
             "classification_status": None,
             "merchant": None,  # category_name matched directly — the AI fallback classifier never ran
+            "is_cash": False,  # not mentioned by the user — never guessed, see the tool's docstring
         }
 
         # Nothing actually written yet — no Transaction row should exist.
         assert (await session.execute(select(Transaction))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_transaction_carries_is_cash_flag(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_transaction")
+
+    await propose.ainvoke(
+        {
+            "tx_date": "2025-08-05",
+            "description": "Cà phê",
+            "tx_type": "chi",
+            "amount": 30000,
+            "category_name": "Ăn uống",
+            "is_cash": True,
+        }
+    )
+
+    async with seeded_session_factory() as session:
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        payload = json.loads(proposal.action_payload)
+        assert payload["is_cash"] is True
 
 
 @pytest.mark.asyncio

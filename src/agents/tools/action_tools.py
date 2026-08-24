@@ -208,7 +208,8 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
 
     @tool
     async def propose_create_transaction(
-        tx_date: str, description: str, tx_type: str, amount: int, category_name: str = "", note: str = ""
+        tx_date: str, description: str, tx_type: str, amount: int, category_name: str = "", note: str = "",
+        is_cash: bool = False,
     ) -> str:
         """Đề xuất ghi nhận một giao dịch thu/chi mới mà người dùng vừa mô tả bằng lời — ví dụ
         "tôi vừa chi 50k ăn trưa", "hôm qua nhận lương 15 triệu". Đây là cách chính để người
@@ -230,6 +231,10 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
                 chi, "Lương" cho thu). Để trống nếu không rõ danh mục nào phù hợp — hệ thống
                 sẽ tự động gợi ý danh mục dựa trên mô tả giao dịch.
             note: Ghi chú thêm nếu người dùng có nhắc tới, để trống nếu không có.
+            is_cash: True CHỈ KHI người dùng chủ động nói rõ đây là tiền mặt (ví dụ "trả tiền
+                mặt", "tiền mặt", "rút tiền mặt ra trả"). KHÔNG tự suy đoán khi không có tín
+                hiệu rõ ràng — mặc định False, đừng hỏi lại người dùng chỉ để xác định trường
+                này, để trống/False là hoàn toàn bình thường.
         """
         if tx_type not in ("chi", "thu"):
             return f"Loại giao dịch '{tx_type}' không hợp lệ. Phải là 'chi' hoặc 'thu'."
@@ -309,6 +314,7 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
                         "classification_confidence": classification_confidence,
                         "classification_status": classification_status.value if classification_status else None,
                         "merchant": merchant,
+                        "is_cash": is_cash,
                     }
                 ),
             )
