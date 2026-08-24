@@ -246,7 +246,7 @@ export default function Reports() {
             <>
               <ResponsiveContainer width="100%" height={160}>
                 <PieChart>
-                  <Pie data={catData} cx="50%" cy="50%" outerRadius={65} dataKey="value" paddingAngle={3}>
+                  <Pie data={catData} cx="50%" cy="50%" outerRadius={65} dataKey="value" paddingAngle={0}>
                     {catData.map((c, i) => <Cell key={i} fill={c.color} stroke="none" />)}
                   </Pie>
                   <Tooltip formatter={(v) => fmt(Number(v))} />
