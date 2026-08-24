@@ -1188,6 +1188,8 @@ export default function AiChat() {
   const nextMessageId = () => ++messageIdCounter.current;
   const [speechSupported, setSpeechSupported] = useState(false);
   const [listening, setListening] = useState(false);
+  const lastTranscriptRef = useRef('');
+  const [pendingVoiceSend, setPendingVoiceSend] = useState<string | null>(null);
   const [voiceMode, setVoiceMode] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
@@ -1233,10 +1235,21 @@ export default function AiChat() {
     recognition.onresult = (event) => {
       let transcript = '';
       for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      lastTranscriptRef.current = transcript;
       setInput(transcript);
     };
     recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
+    recognition.onend = () => {
+      setListening(false);
+      // onend fires both on natural silence and on the manual stop button — either way
+      // means "done talking", so auto-send instead of leaving the transcript sitting in
+      // the input for a separate manual send. Routed through state (picked up by the
+      // effect below) rather than called directly, since sendMessage defined further
+      // down would otherwise close over this effect's mount-time (stale) state.
+      const transcript = lastTranscriptRef.current.trim();
+      lastTranscriptRef.current = '';
+      if (transcript) setPendingVoiceSend(transcript);
+    };
 
     recognitionRef.current = recognition;
     setSpeechSupported(true);
@@ -1471,6 +1484,14 @@ export default function AiChat() {
       if (activeThreadToken.current === myThreadToken) setLoading(false);
     }
   };
+
+  // Fires after the render that set pendingVoiceSend, so this closes over the current
+  // (not stale) sendMessage/loading/historyLoading — see the onend handler above.
+  useEffect(() => {
+    if (pendingVoiceSend === null) return;
+    setPendingVoiceSend(null);
+    sendMessage(pendingVoiceSend);
+  }, [pendingVoiceSend]);
 
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
