@@ -17,26 +17,55 @@ const demoAccounts = [
   { label: "Đỗ Minh Quân", email: "quan@finmate.vn", password: "demo123" },
 ];
 
+// Each visual is a small, meaningful loop tied to what its card claims — a live bar
+// report, the AI "thinking" (same 3-dot motif as the real chat loading state), a
+// savings ring filling up, a security check drawing on — not generic motion.
 const features = [
   {
     title: "Báo cáo thông minh",
     description: "Phân tích chi tiêu tự động",
-    icon: <path d="M4 19V9m5 10v-6m5 6V7m5 12V4M3 14l5-5 4 3 7-7" />,
+    visual: (
+      <div className="flex h-[22px] items-end gap-[3px]" aria-hidden="true">
+        {[0.85, 0.5, 1, 0.35, 0.7].map((delay, i) => (
+          <span key={i} className="animate-bars-grow h-full w-[3px] rounded-full bg-white/85" style={{ animationDelay: `${delay * -1.8}s` }} />
+        ))}
+      </div>
+    ),
   },
   {
     title: "Vunli AI",
     description: "Trợ lý tài chính 24/7",
-    icon: <><rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4m-2 0h4M3 11h2m14 0h2" /></>,
+    visual: (
+      <div className="flex h-[22px] items-center gap-1.5" aria-hidden="true">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="animate-typing-dot h-2 w-2 rounded-full bg-white/90" style={{ animationDelay: `${i * 0.15}s` }} />
+        ))}
+      </div>
+    ),
   },
   {
     title: "Mục tiêu tiết kiệm",
     description: "Theo dõi tiến độ dễ dàng",
-    icon: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
+    visual: (
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <circle cx="11" cy="11" r="9" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="2.5" />
+        <circle className="animate-ring-fill" cx="11" cy="11" r="9" fill="none" stroke="white" strokeWidth="2.5"
+          strokeLinecap="round" pathLength={100} strokeDasharray={100} transform="rotate(-90 11 11)" />
+      </svg>
+    ),
   },
   {
     title: "Kiểm soát truy cập",
     description: "Xác thực và kiểm soát truy cập an toàn.",
-    icon: <><path d="M12 3l7 3v5c0 4.8-3 8.1-7 10-4-1.9-7-5.2-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>,
+    visual: (
+      <div className="relative h-[22px] w-[22px]" aria-hidden="true">
+        <span className="animate-shield-pulse absolute inset-0 rounded-full bg-white/40" />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" className="relative" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3l7 3v5c0 4.8-3 8.1-7 10-4-1.9-7-5.2-7-10V6l7-3z" />
+          <path className="animate-check-draw" d="M9 12l2 2 4-4" pathLength={12} strokeDasharray={12} />
+        </svg>
+      </div>
+    ),
   },
 ];
 
@@ -130,9 +159,7 @@ export default function LoginPage() {
             <div className="grid grid-cols-2 gap-4">
               {features.map((feature) => (
                 <div key={feature.title} className="min-h-28 rounded-2xl border border-white/15 bg-white/10 p-4">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {feature.icon}
-                  </svg>
+                  {feature.visual}
                   <h2 className="mt-2.5 font-semibold">{feature.title}</h2>
                   <p className="mt-1 text-sm leading-5 text-white/70">{feature.description}</p>
                 </div>

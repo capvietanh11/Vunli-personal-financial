@@ -110,3 +110,54 @@ h1, h2, h3, h4, h5, h6 {
     animation: none;
   }
 }
+
+/* Login page feature-card visuals — each animation echoes what its card claims
+   (a live report, the AI "thinking", a goal filling up, a security check) rather
+   than generic decorative motion. */
+@keyframes bars-grow {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.animate-bars-grow {
+  animation: bars-grow 1.8s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.animate-typing-dot {
+  animation: typing-dot 1.3s ease-in-out infinite;
+}
+
+@keyframes ring-fill {
+  0% { stroke-dashoffset: 100; }
+  65%, 100% { stroke-dashoffset: 24; }
+}
+.animate-ring-fill {
+  animation: ring-fill 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes shield-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.35; }
+  50% { transform: scale(1.4); opacity: 0; }
+}
+.animate-shield-pulse {
+  animation: shield-pulse 2.2s ease-out infinite;
+}
+
+@keyframes check-draw {
+  0%, 20% { stroke-dashoffset: 12; opacity: 0; }
+  40%, 85% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+.animate-check-draw {
+  animation: check-draw 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bars-grow, .animate-typing-dot, .animate-ring-fill, .animate-shield-pulse, .animate-check-draw {
+    animation: none;
+  }
+}
