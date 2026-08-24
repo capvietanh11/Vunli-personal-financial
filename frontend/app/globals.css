@@ -161,3 +161,20 @@ h1, h2, h3, h4, h5, h6 {
     animation: none;
   }
 }
+
+/* Login page ambient background — faint currency symbols/trend arrows drifting behind
+   the content, same restrained opacity as the existing orb blobs (texture, not clipart). */
+@keyframes money-float {
+  0%, 100% { transform: translate(0, 0) rotate(var(--money-rot-from, -6deg)); }
+  50% { transform: translate(var(--money-drift-x, 10px), var(--money-drift-y, -22px)) rotate(var(--money-rot-to, 6deg)); }
+}
+.animate-money-float {
+  animation: money-float var(--money-duration, 9s) ease-in-out infinite;
+  animation-delay: var(--money-delay, 0s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-money-float {
+    animation: none;
+  }
+}

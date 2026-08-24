@@ -69,6 +69,77 @@ const features = [
   },
 ];
 
+// Faint currency symbols / trend arrows drifting behind the login panel's content —
+// texture, not clipart, so opacity stays low (0.08–0.18) and z-index keeps them behind
+// the real content (z-10). Each has its own drift distance/rotation/timing via CSS
+// custom properties consumed by .animate-money-float (globals.css).
+function TrendUpIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 17l6-6 4 4 6-8" /><path d="M14 7h6v6" />
+    </svg>
+  );
+}
+function TrendDownIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7l6 6 4-4 6 8" /><path d="M14 17h6v-6" />
+    </svg>
+  );
+}
+function CoinIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5.5" />
+    </svg>
+  );
+}
+function BanknoteIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size * 0.64} viewBox="0 0 24 15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+      <rect x="1" y="1" width="22" height="13" rx="2" /><circle cx="12" cy="7.5" r="2.6" /><path d="M4.5 4.5h.01M19.5 10.5h.01" />
+    </svg>
+  );
+}
+function SparklineIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size * 0.55} viewBox="0 0 28 15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 12l5-6 4 4 6-8 6 5 5-4" />
+    </svg>
+  );
+}
+
+const moneyFloaters = [
+  { top: "6%", right: "9%", size: 44, opacity: 0.14, duration: "10s", delay: "-1s", node: (s: number) => <span className="font-bold leading-none">₫</span> },
+  { top: "20%", right: "30%", size: 24, opacity: 0.18, duration: "8s", delay: "-4s", node: (s: number) => <TrendUpIcon size={s} /> },
+  { top: "37%", right: "7%", size: 30, opacity: 0.13, duration: "11s", delay: "-6s", node: (s: number) => <CoinIcon size={s} /> },
+  { top: "58%", right: "24%", size: 34, opacity: 0.1, duration: "9s", delay: "-2.5s", node: (s: number) => <span className="font-bold leading-none">₫</span> },
+  { top: "70%", right: "6%", size: 22, opacity: 0.18, duration: "7.5s", delay: "-5s", node: (s: number) => <TrendDownIcon size={s} /> },
+  { top: "82%", right: "32%", size: 30, opacity: 0.14, duration: "10.5s", delay: "-3s", node: (s: number) => <SparklineIcon size={s} /> },
+  { top: "13%", right: "48%", size: 26, opacity: 0.1, duration: "9.5s", delay: "-7s", node: (s: number) => <BanknoteIcon size={s} /> },
+];
+
+function MoneyFloaters() {
+  return (
+    <>
+      {moneyFloaters.map((f, i) => (
+        <div key={i} className="animate-money-float absolute text-white"
+          style={{
+            top: f.top, right: f.right, opacity: f.opacity, fontSize: f.size,
+            ["--money-duration" as string]: f.duration,
+            ["--money-delay" as string]: f.delay,
+            ["--money-drift-x" as string]: `${(i % 2 === 0 ? 1 : -1) * (8 + i * 2)}px`,
+            ["--money-drift-y" as string]: `${-18 - i * 3}px`,
+            ["--money-rot-from" as string]: `${-8 + i}deg`,
+            ["--money-rot-to" as string]: `${8 - i}deg`,
+          } as React.CSSProperties}>
+          {f.node(f.size)}
+        </div>
+      ))}
+    </>
+  );
+}
+
 function Logo() {
   return (
     <div className="flex items-center gap-3">
@@ -139,6 +210,7 @@ export default function LoginPage() {
           <div className="animate-orb-drift absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-white/10 blur-3xl" />
           <div className="animate-orb-drift absolute -bottom-32 -right-16 h-[380px] w-[380px] rounded-full bg-emerald-300/20 blur-3xl" style={{ animationDelay: '-9s' }} />
           <div className="animate-orb-drift absolute bottom-1/3 left-1/4 h-[220px] w-[220px] rounded-full bg-white/10 blur-3xl" style={{ animationDelay: '-15s' }} />
+          <MoneyFloaters />
         </div>
 
         <div className="relative z-10 flex h-full min-h-screen flex-col justify-between px-14 py-10 text-white">
