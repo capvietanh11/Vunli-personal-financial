@@ -2,8 +2,16 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-from src.db.models import AgentLog, AgentStatus, AlertHistory, Role, User
+from src.db.models import AgentLog, AgentStatus, AlertHistory, AuditLog, Role, SystemSetting, User
 from src.services import alerts as alerts_module
+from src.services.system_settings import (
+    CHAT_DISABLED_REASON_COST_LIMIT,
+    CHAT_DISABLED_REASON_KEY,
+    CHAT_ENABLED_KEY,
+    DAILY_COST_CIRCUIT_BREAKER_KEY,
+    is_chat_enabled,
+    set_setting,
+)
 from tests.conftest import make_test_session_factory
 
 
@@ -221,3 +229,68 @@ async def test_no_email_attempt_when_admin_alert_email_unset(seeded_session_fact
 
     assert called == []  # logs a warning instead of attempting to send
     assert "database_offline" in alerts_module._active_alerts
+
+
+@pytest.mark.asyncio
+async def test_cost_circuit_breaker_disables_chat_when_limit_exceeded(
+    seeded_session_factory, configured_alert_email, monkeypatch
+):
+    monkeypatch.setattr(alerts_module, "check_database", _db_online)
+    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    sent: list[str] = []
+    _capture_sent(monkeypatch, sent)
+
+    async with seeded_session_factory() as session:
+        await set_setting(session, DAILY_COST_CIRCUIT_BREAKER_KEY, "5.0", updated_by_user_id=None)
+        session.add(AgentLog(user_id=1, request_type="chat", model="gpt-4o-mini", status=AgentStatus.success, cost_usd=6.0))
+        await session.commit()
+
+        await alerts_module.check_and_send_alerts(session)
+
+        assert await is_chat_enabled(session) is False
+        reason_row = await session.get(SystemSetting, CHAT_DISABLED_REASON_KEY)
+        assert reason_row.value == CHAT_DISABLED_REASON_COST_LIMIT
+        audit = (await session.scalars(select(AuditLog).where(AuditLog.action.like("%Tự động tắt AI chat%")))).all()
+        assert len(audit) == 1
+        assert audit[0].actor_user_id is None
+
+    assert any("TỰ ĐỘNG TẮT" in s for s in sent)
+
+
+@pytest.mark.asyncio
+async def test_cost_circuit_breaker_does_nothing_when_not_configured(
+    seeded_session_factory, configured_alert_email, monkeypatch
+):
+    monkeypatch.setattr(alerts_module, "check_database", _db_online)
+    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    _capture_sent(monkeypatch, [])
+
+    async with seeded_session_factory() as session:
+        # No DAILY_COST_CIRCUIT_BREAKER_KEY row at all — fail open, per every other
+        # SystemSetting default in this codebase.
+        session.add(AgentLog(user_id=1, request_type="chat", model="gpt-4o-mini", status=AgentStatus.success, cost_usd=999.0))
+        await session.commit()
+
+        await alerts_module.check_and_send_alerts(session)
+
+        assert await is_chat_enabled(session) is True
+
+
+@pytest.mark.asyncio
+async def test_cost_circuit_breaker_does_not_refire_when_already_disabled(
+    seeded_session_factory, configured_alert_email, monkeypatch
+):
+    monkeypatch.setattr(alerts_module, "check_database", _db_online)
+    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    _capture_sent(monkeypatch, [])
+
+    async with seeded_session_factory() as session:
+        await set_setting(session, DAILY_COST_CIRCUIT_BREAKER_KEY, "5.0", updated_by_user_id=None)
+        await set_setting(session, CHAT_ENABLED_KEY, "false", updated_by_user_id=1)  # e.g. an admin already disabled it
+        session.add(AgentLog(user_id=1, request_type="chat", model="gpt-4o-mini", status=AgentStatus.success, cost_usd=6.0))
+        await session.commit()
+
+        await alerts_module.check_and_send_alerts(session)
+
+        audit = (await session.scalars(select(AuditLog).where(AuditLog.action.like("%Tự động tắt AI chat%")))).all()
+        assert audit == []  # never fired — chat was already off

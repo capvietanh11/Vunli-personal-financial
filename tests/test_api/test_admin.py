@@ -504,10 +504,12 @@ async def test_toggle_chat_enabled_is_audited_and_reflected_on_get(admin_client_
     assert response.status_code == 200
     assert response.json()["chat_enabled"] is False
     assert response.json()["updated_by_email"] == "admin@finmate.vn"
+    assert response.json()["disabled_reason"] == "manual"
 
     response = await client.get("/api/v1/admin/system-settings/chat-enabled")
     assert response.json()["chat_enabled"] is False
     assert response.json()["updated_by_email"] == "admin@finmate.vn"
+    assert response.json()["disabled_reason"] == "manual"
 
     async with session_factory() as session:
         audit = await session.scalar(select(AuditLog).where(AuditLog.action == "Bật/tắt AI chat (kill switch)"))
@@ -515,6 +517,38 @@ async def test_toggle_chat_enabled_is_audited_and_reflected_on_get(admin_client_
         assert audit.old_value == "true"
         assert audit.new_value == "false"
         assert audit.actor_user_id == 2
+
+
+@pytest.mark.asyncio
+async def test_cost_circuit_breaker_defaults_unconfigured(admin_client_with_db):
+    client, _ = admin_client_with_db
+    response = await client.get("/api/v1/admin/system-settings/cost-circuit-breaker")
+    assert response.status_code == 200
+    assert response.json() == {"limit_usd": None, "daily_cost_usd": 0.0}
+
+
+@pytest.mark.asyncio
+async def test_set_cost_circuit_breaker_is_audited_and_reflected_on_get(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+
+    response = await client.patch("/api/v1/admin/system-settings/cost-circuit-breaker", json={"limit_usd": 15.0})
+    assert response.status_code == 200
+    assert response.json()["limit_usd"] == 15.0
+
+    response = await client.get("/api/v1/admin/system-settings/cost-circuit-breaker")
+    assert response.json()["limit_usd"] == 15.0
+
+    async with session_factory() as session:
+        audit = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "Đổi ngưỡng tự động tắt AI chat theo chi phí")
+        )
+        assert audit is not None
+        assert audit.new_value == "$15.00"
+
+    # Clearing it back to unconfigured must also work (fail-open, not just fail-set).
+    response = await client.patch("/api/v1/admin/system-settings/cost-circuit-breaker", json={"limit_usd": None})
+    assert response.status_code == 200
+    assert response.json()["limit_usd"] is None
 
 
 @pytest.mark.asyncio

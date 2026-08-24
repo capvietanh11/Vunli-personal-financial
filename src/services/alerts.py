@@ -15,9 +15,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import AsyncSessionLocal
-from src.db.models import AgentLog, AgentStatus, AlertHistory, ClassificationStatus, Transaction
+from src.db.models import (
+    ActionSource,
+    AgentLog,
+    AgentStatus,
+    AlertHistory,
+    ApprovalStatus,
+    AuditLog,
+    ClassificationStatus,
+    Transaction,
+)
 from src.services.email import send_email_sync
 from src.services.health import check_database, check_llm_status
+from src.services.system_settings import (
+    CHAT_DISABLED_REASON_COST_LIMIT,
+    CHAT_DISABLED_REASON_KEY,
+    CHAT_ENABLED_KEY,
+    get_daily_cost_circuit_breaker,
+    is_chat_enabled,
+    set_setting,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -156,10 +173,49 @@ async def _clear(db: AsyncSession, alert: dict) -> None:
     await _record_transition(db, alert, "cleared")
 
 
+async def _check_cost_circuit_breaker(db: AsyncSession, daily_cost: float | None) -> None:
+    """Auto-disables AI chat when today's cost crosses an admin-set ceiling — the
+    email alert above only warns, it never acts. Deliberately one-directional: once
+    tripped, chat stays off until a human re-enables it from /admin/ops, even after
+    cost drops back down (e.g. at midnight) — a spike worth auto-killing chat over is
+    also worth a human actually looking at before traffic resumes, not a silent
+    auto-recovery. Never disables chat that's already off (manually or previously
+    auto-tripped), so it can't stomp an admin's own choice or double-fire."""
+    if daily_cost is None:
+        return
+    limit = await get_daily_cost_circuit_breaker(db)
+    if limit is None or daily_cost < limit:
+        return
+    if not await is_chat_enabled(db):
+        return
+
+    await set_setting(db, CHAT_ENABLED_KEY, "false", updated_by_user_id=None)
+    await set_setting(db, CHAT_DISABLED_REASON_KEY, CHAT_DISABLED_REASON_COST_LIMIT, updated_by_user_id=None)
+    db.add(AuditLog(
+        actor_user_id=None,
+        action="Tự động tắt AI chat (vượt ngân sách chi phí hàng ngày)",
+        old_value="true",
+        new_value="false",
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
+    await db.commit()
+    logger.warning("Cost circuit breaker tripped: daily_cost=%.4f >= limit=%.4f — AI chat auto-disabled", daily_cost, limit)
+    await _send_alert_email(
+        "[Vunli] AI chat đã TỰ ĐỘNG TẮT — vượt ngân sách chi phí",
+        f"Chi phí AI hôm nay (${daily_cost:.4f}) đã vượt ngưỡng tự tắt (${limit:.2f}) cấu hình ở trang "
+        "Vận hành. AI chat đã bị tắt cho toàn bộ người dùng để tránh phát sinh thêm chi phí — cần vào "
+        "trang Vận hành để xem xét nguyên nhân rồi bật lại thủ công, hệ thống sẽ không tự bật lại.",
+    )
+
+
 async def check_and_send_alerts(db: AsyncSession) -> None:
     """Evaluate every threshold condition once. Safe to call on any schedule — each
     check is read-only and independent of the others."""
     for alert in await evaluate_ops_alerts(db):
+        if alert["key"] == "daily_cost_spike":
+            await _check_cost_circuit_breaker(db, alert["value"])
         if alert["status"] in {"normal", "unknown"}:
             await _clear(db, alert)
             continue

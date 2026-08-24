@@ -46,6 +46,8 @@ from src.models.schemas import (
     AlertHistoryOut,
     ChatEnabledOut,
     ChatEnabledUpdate,
+    CostCircuitBreakerOut,
+    CostCircuitBreakerUpdate,
     DemoDataResult,
     DemoDataStatus,
     FeatureUsageOut,
@@ -71,7 +73,15 @@ from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_
 from src.services.health import check_database, check_llm_status
 from src.services.llm import resolved_llm_model_name
 from src.services.monitoring import get_feature_usage, get_mock_revenue, get_user_metrics
-from src.services.system_settings import CHAT_ENABLED_KEY, get_setting, set_setting
+from src.services.system_settings import (
+    CHAT_DISABLED_REASON_KEY,
+    CHAT_DISABLED_REASON_MANUAL,
+    CHAT_ENABLED_KEY,
+    DAILY_COST_CIRCUIT_BREAKER_KEY,
+    get_daily_cost_circuit_breaker,
+    get_setting,
+    set_setting,
+)
 
 MAX_ERROR_MESSAGE_LEN = 300  # tool error_message is an internal exception string, but truncated as a safety net anyway
 
@@ -745,10 +755,14 @@ async def get_chat_enabled(db: AsyncSession = Depends(get_db)):
     if setting is None:
         return ChatEnabledOut(chat_enabled=True)
     updated_by = await db.get(User, setting.updated_by_user_id) if setting.updated_by_user_id else None
+    disabled_reason = None
+    if setting.value != "true":
+        disabled_reason = await get_setting(db, CHAT_DISABLED_REASON_KEY, default=CHAT_DISABLED_REASON_MANUAL)
     return ChatEnabledOut(
         chat_enabled=setting.value == "true",
         updated_at=setting.updated_at,
         updated_by_email=updated_by.email if updated_by else None,
+        disabled_reason=disabled_reason,
     )
 
 
@@ -763,6 +777,10 @@ async def update_chat_enabled(
     old_value = await get_setting(db, CHAT_ENABLED_KEY, default="true")
     new_value = "true" if payload.chat_enabled else "false"
     setting = await set_setting(db, CHAT_ENABLED_KEY, new_value, admin.id)
+    # A human explicitly touching the switch always means "manual" from here on,
+    # whichever direction — overwrites any prior auto:cost_limit reason so the next
+    # auto-disable (if any) reads as its own fresh event, not a stale label.
+    await set_setting(db, CHAT_DISABLED_REASON_KEY, CHAT_DISABLED_REASON_MANUAL, admin.id)
     db.add(AuditLog(
         actor_user_id=admin.id,
         action="Bật/tắt AI chat (kill switch)",
@@ -774,7 +792,52 @@ async def update_chat_enabled(
     ))
     await db.commit()
     await db.refresh(setting)
-    return ChatEnabledOut(chat_enabled=payload.chat_enabled, updated_at=setting.updated_at, updated_by_email=admin.email)
+    return ChatEnabledOut(
+        chat_enabled=payload.chat_enabled, updated_at=setting.updated_at, updated_by_email=admin.email,
+        disabled_reason=CHAT_DISABLED_REASON_MANUAL if not payload.chat_enabled else None,
+    )
+
+
+@router.get("/system-settings/cost-circuit-breaker", response_model=CostCircuitBreakerOut)
+async def get_cost_circuit_breaker(db: AsyncSession = Depends(get_db)):
+    today_start = datetime.combine(date.today(), time.min)
+    daily_cost = await db.scalar(
+        select(func.sum(AgentLog.cost_usd)).where(
+            AgentLog.created_at >= today_start, AgentLog.cost_usd.is_not(None),
+        )
+    )
+    return CostCircuitBreakerOut(limit_usd=await get_daily_cost_circuit_breaker(db), daily_cost_usd=daily_cost or 0.0)
+
+
+@router.patch("/system-settings/cost-circuit-breaker", response_model=CostCircuitBreakerOut)
+async def update_cost_circuit_breaker(
+    payload: CostCircuitBreakerUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
+    """Sets the USD/day ceiling that auto-disables AI chat (src/services/alerts.py's
+    scheduler checks it every tick) — super_admin-only and audit-logged, same trust
+    level as the kill switch itself since this configures when it fires automatically."""
+    old_value = await get_daily_cost_circuit_breaker(db)
+    new_value = "" if payload.limit_usd is None else str(payload.limit_usd)
+    await set_setting(db, DAILY_COST_CIRCUIT_BREAKER_KEY, new_value, admin.id)
+    db.add(AuditLog(
+        actor_user_id=admin.id,
+        action="Đổi ngưỡng tự động tắt AI chat theo chi phí",
+        old_value=f"${old_value:.2f}" if old_value is not None else "Chưa cấu hình",
+        new_value=f"${payload.limit_usd:.2f}" if payload.limit_usd is not None else "Chưa cấu hình",
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
+    await db.commit()
+    today_start = datetime.combine(date.today(), time.min)
+    daily_cost = await db.scalar(
+        select(func.sum(AgentLog.cost_usd)).where(
+            AgentLog.created_at >= today_start, AgentLog.cost_usd.is_not(None),
+        )
+    )
+    return CostCircuitBreakerOut(limit_usd=payload.limit_usd, daily_cost_usd=daily_cost or 0.0)
 
 
 # ---- Logs ----

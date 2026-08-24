@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Activity, BellRing, CircleAlert, CircleCheck, History, Power, RefreshCw } from 'lucide-react';
+import { Activity, BellRing, CircleAlert, CircleCheck, History, Power, RefreshCw, ShieldAlert } from 'lucide-react';
 import {
-  type AlertHistoryEntry, type ChatEnabled, type OpsAlert, type OpsStatus,
-  adminGetAlertHistory, adminGetChatEnabled, adminGetOpsStatus, adminSetChatEnabled, apiGetMe,
+  type AlertHistoryEntry, type ChatEnabled, type CostCircuitBreaker, type OpsAlert, type OpsStatus,
+  adminGetAlertHistory, adminGetChatEnabled, adminGetCostCircuitBreaker, adminGetOpsStatus,
+  adminSetChatEnabled, adminSetCostCircuitBreaker, apiGetMe,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -30,19 +31,24 @@ export default function OpsPage() {
   const [toggling, setToggling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [breaker, setBreaker] = useState<CostCircuitBreaker | null>(null);
+  const [breakerInput, setBreakerInput] = useState('');
+  const [savingBreaker, setSavingBreaker] = useState(false);
   const { confirm, ConfirmDialog } = useConfirm();
 
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const [ops, chat, alertHistory, me] = await Promise.all([
-        adminGetOpsStatus(), adminGetChatEnabled(), adminGetAlertHistory(), apiGetMe(),
+      const [ops, chat, alertHistory, me, costBreaker] = await Promise.all([
+        adminGetOpsStatus(), adminGetChatEnabled(), adminGetAlertHistory(), apiGetMe(), adminGetCostCircuitBreaker(),
       ]);
       setData(ops);
       setChatEnabled(chat);
       setHistory(alertHistory);
       setIsSuperAdmin((me.admin_role ?? 'super_admin') === 'super_admin');
+      setBreaker(costBreaker);
+      setBreakerInput(costBreaker.limit_usd !== null ? String(costBreaker.limit_usd) : '');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không thể tải trạng thái vận hành');
     } finally {
@@ -71,6 +77,24 @@ export default function OpsPage() {
     }
   };
 
+  const handleSaveBreaker = async () => {
+    const trimmed = breakerInput.trim();
+    const parsed = trimmed === '' ? null : Number(trimmed);
+    if (parsed !== null && (Number.isNaN(parsed) || parsed < 0)) {
+      setError('Ngưỡng phải là một số không âm, hoặc để trống để tắt circuit breaker.');
+      return;
+    }
+    setSavingBreaker(true);
+    setError('');
+    try {
+      setBreaker(await adminSetCostCircuitBreaker(parsed));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể lưu ngưỡng tự động tắt');
+    } finally {
+      setSavingBreaker(false);
+    }
+  };
+
   return (
     <div className="p-6 space-y-5">
       <div className="flex items-start justify-between gap-4">
@@ -96,8 +120,12 @@ export default function OpsPage() {
             <div>
               <h3 className="font-semibold text-slate-900">AI Chat</h3>
               <p className="text-xs text-slate-500">
-                {chatEnabled?.chat_enabled === false ? 'Đang TẮT — người dùng không thể chat với AI' : 'Đang hoạt động bình thường'}
-                {chatEnabled?.updated_by_email && <> · Cập nhật gần nhất bởi {chatEnabled.updated_by_email}</>}
+                {chatEnabled?.chat_enabled === false
+                  ? chatEnabled.disabled_reason === 'auto:cost_limit'
+                    ? 'Đang TẮT — TỰ ĐỘNG bởi circuit breaker chi phí, không phải admin'
+                    : 'Đang TẮT — người dùng không thể chat với AI'
+                  : 'Đang hoạt động bình thường'}
+                {chatEnabled?.updated_by_email && chatEnabled.disabled_reason !== 'auto:cost_limit' && <> · Cập nhật gần nhất bởi {chatEnabled.updated_by_email}</>}
               </p>
             </div>
           </div>
@@ -111,6 +139,44 @@ export default function OpsPage() {
             </button>
           ) : (
             <span className="text-xs text-slate-400">Chỉ super_admin mới đổi được</span>
+          )}
+        </div>
+      </section>
+
+      {/* Cost circuit breaker */}
+      <section className="rounded-2xl border border-slate-100 bg-white p-5">
+        <div className="flex items-center gap-3 mb-1">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><ShieldAlert className="h-5 w-5" /></div>
+          <div>
+            <h3 className="font-semibold text-slate-900">Ngưỡng tự động tắt AI chat theo chi phí</h3>
+            <p className="text-xs text-slate-500">
+              Khác với "AI cost hôm nay" (chỉ cảnh báo qua email) — vượt ngưỡng này sẽ tự tắt AI chat cho toàn bộ người dùng, không cần chờ admin bấm tay.
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-end gap-4">
+          <div>
+            <p className="text-xs text-slate-400 mb-1">Chi phí AI hôm nay</p>
+            <p className="text-lg font-bold font-mono text-slate-900">${(breaker?.daily_cost_usd ?? 0).toFixed(4)}</p>
+          </div>
+          {isSuperAdmin ? (
+            <div className="flex items-end gap-2">
+              <label className="block">
+                <span className="text-xs text-slate-400 mb-1 block">Ngưỡng tự tắt (USD/ngày, để trống = tắt tính năng)</span>
+                <input type="number" min="0" step="0.5" value={breakerInput} onChange={e => setBreakerInput(e.target.value)}
+                  placeholder="Chưa cấu hình"
+                  className="w-48 rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+              </label>
+              <button onClick={handleSaveBreaker} disabled={savingBreaker}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-fast hover:bg-slate-800 disabled:opacity-50">
+                {savingBreaker ? 'Đang lưu...' : 'Lưu'}
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs text-slate-400 mb-1">Ngưỡng hiện tại</p>
+              <p className="text-sm font-semibold text-slate-700">{breaker?.limit_usd !== null && breaker?.limit_usd !== undefined ? `$${breaker.limit_usd.toFixed(2)}` : 'Chưa cấu hình'}</p>
+            </div>
           )}
         </div>
       </section>

@@ -893,6 +893,7 @@ export interface ChatEnabled {
   chat_enabled: boolean;
   updated_at: string | null;
   updated_by_email: string | null;
+  disabled_reason: 'manual' | 'auto:cost_limit' | null;
 }
 
 export async function adminGetChatEnabled(): Promise<ChatEnabled> {
@@ -902,6 +903,21 @@ export async function adminGetChatEnabled(): Promise<ChatEnabled> {
 export async function adminSetChatEnabled(chatEnabled: boolean): Promise<ChatEnabled> {
   return request('/api/v1/admin/system-settings/chat-enabled', {
     method: 'PATCH', body: JSON.stringify({ chat_enabled: chatEnabled }),
+  });
+}
+
+export interface CostCircuitBreaker {
+  limit_usd: number | null;
+  daily_cost_usd: number;
+}
+
+export async function adminGetCostCircuitBreaker(): Promise<CostCircuitBreaker> {
+  return request('/api/v1/admin/system-settings/cost-circuit-breaker');
+}
+
+export async function adminSetCostCircuitBreaker(limitUsd: number | null): Promise<CostCircuitBreaker> {
+  return request('/api/v1/admin/system-settings/cost-circuit-breaker', {
+    method: 'PATCH', body: JSON.stringify({ limit_usd: limitUsd }),
   });
 }
 

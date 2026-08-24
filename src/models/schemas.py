@@ -639,10 +639,24 @@ class ChatEnabledOut(BaseModel):
     chat_enabled: bool
     updated_at: datetime | None = None
     updated_by_email: str | None = Field(default=None, description="Admin cuối cùng đã đổi trạng thái, nếu có")
+    disabled_reason: str | None = Field(
+        default=None,
+        description="'manual' nếu admin tự tắt, 'auto:cost_limit' nếu circuit breaker chi phí tự tắt, "
+        "None khi đang bật",
+    )
 
 
 class ChatEnabledUpdate(BaseModel):
     chat_enabled: bool
+
+
+class CostCircuitBreakerOut(BaseModel):
+    limit_usd: float | None = Field(default=None, description="None khi chưa cấu hình — circuit breaker tắt")
+    daily_cost_usd: float = Field(description="Chi phí AI thật đã phát sinh hôm nay, để so sánh trực tiếp")
+
+
+class CostCircuitBreakerUpdate(BaseModel):
+    limit_usd: float | None = Field(default=None, ge=0.0, description="None để tắt hẳn circuit breaker")
 
 
 class AlertHistoryOut(BaseModel):
