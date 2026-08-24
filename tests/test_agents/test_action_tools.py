@@ -47,76 +47,86 @@ async def seeded_session_factory(monkeypatch):
     await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_propose_budget_update_creates_pending_proposal(seeded_session_factory):
-    tools = build_action_tools(user_id=1)
-    propose = next(t for t in tools if t.name == "propose_budget_update")
+def _tool(tools, name):
+    return next(t for t in tools if t.name == name)
 
-    result = await propose.ainvoke(
-        {"category_name": "Ăn uống", "period": "2025-08", "new_limit_amount": 300000, "reason": "test reason"}
+
+@pytest.mark.asyncio
+async def test_create_or_update_budget_applies_immediately(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    content, artifact = await _tool(tools, "create_or_update_budget").coroutine(
+        category_name="Ăn uống", period="2025-08", new_limit_amount=300000, reason="test reason"
     )
-    assert "đề xuất #" in result
-    assert "Không giới hạn" in result
-    assert "300,000đ" in result
+    assert "Không giới hạn" in content
+    assert "300,000đ" in content
+    assert artifact == {
+        "category": "Ăn uống", "icon": "🍜", "color": "#f59e0b", "period": "2025-08",
+        "spent": 0, "limit": 300000, "remaining": 300000, "days_left": artifact["days_left"],
+    }
 
     async with seeded_session_factory() as session:
-        proposal = (await session.execute(select(AuditLog))).scalar_one()
-        assert proposal.approval == ApprovalStatus.pending
-        assert proposal.result == "pending"
-        payload = json.loads(proposal.action_payload)
-        assert payload == {
-            "type": "update_budget",
-            "category_id": 1,
-            "period": "2025-08",
-            "new_limit_amount": 300000,
-            "reason": "test reason",
-        }
+        # Applied immediately — no HITL wait, unlike propose_create_transaction/propose_create_goal.
+        budget = (await session.execute(select(Budget))).scalar_one()
+        assert budget.limit_amount == 300000
+        assert budget.category_id == 1
 
-        # Nothing actually applied yet — no Budget row should exist.
-        budget = (await session.execute(select(Budget))).scalars().first()
-        assert budget is None
+        log = (await session.execute(select(AuditLog))).scalar_one()
+        assert log.approval == ApprovalStatus.approved
+        assert log.result == "success"
+        payload = json.loads(log.action_payload)
+        assert payload == {
+            "type": "update_budget", "category_id": 1, "period": "2025-08",
+            "new_limit_amount": 300000, "reason": "test reason",
+        }
 
 
 @pytest.mark.asyncio
-async def test_propose_budget_update_unknown_category(seeded_session_factory):
+async def test_create_or_update_budget_updates_existing(seeded_session_factory):
     tools = build_action_tools(user_id=1)
-    propose = next(t for t in tools if t.name == "propose_budget_update")
+    create = _tool(tools, "create_or_update_budget")
+    await create.coroutine(category_name="Ăn uống", period="2025-08", new_limit_amount=300000, reason="a")
+    content, _ = await create.coroutine(category_name="Ăn uống", period="2025-08", new_limit_amount=500000, reason="b")
+    assert "300,000đ" in content  # old value shown
+    assert "500,000đ" in content  # new value shown
 
-    result = await propose.ainvoke(
-        {"category_name": "Không tồn tại", "period": "2025-08", "new_limit_amount": 100000, "reason": "x"}
+    async with seeded_session_factory() as session:
+        # Same row updated in place, not a second one.
+        budgets = (await session.execute(select(Budget))).scalars().all()
+        assert len(budgets) == 1
+        assert budgets[0].limit_amount == 500000
+
+
+@pytest.mark.asyncio
+async def test_create_or_update_budget_unknown_category(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    content, artifact = await _tool(tools, "create_or_update_budget").coroutine(
+        category_name="Không tồn tại", period="2025-08", new_limit_amount=100000, reason="x"
     )
-    assert "Không tìm thấy danh mục" in result
+    assert "Không tìm thấy danh mục" in content
+    assert artifact == {}
 
     async with seeded_session_factory() as session:
         assert (await session.execute(select(AuditLog))).scalars().first() is None
 
 
 @pytest.mark.asyncio
-async def test_propose_overall_budget_update_creates_pending_proposal(seeded_session_factory):
+async def test_create_or_update_overall_budget_applies_immediately(seeded_session_factory):
     tools = build_action_tools(user_id=1)
-    propose = next(t for t in tools if t.name == "propose_overall_budget_update")
-
-    result = await propose.ainvoke(
-        {"period": "2025-08", "new_limit_amount": 10_000_000, "reason": "muốn tiết kiệm hơn"}
+    content, artifact = await _tool(tools, "create_or_update_overall_budget").coroutine(
+        period="2025-08", new_limit_amount=10_000_000, reason="muốn tiết kiệm hơn"
     )
-    assert "đề xuất #" in result
-    assert "Không giới hạn" in result
-    assert "10,000,000đ" in result
+    assert "Không giới hạn" in content
+    assert "10,000,000đ" in content
+    assert artifact["category"] == "Ngân sách tổng"
+    assert artifact["limit"] == 10_000_000
 
     async with seeded_session_factory() as session:
-        proposal = (await session.execute(select(AuditLog))).scalar_one()
-        assert proposal.action == "Cập nhật ngân sách tổng"
-        assert proposal.approval == ApprovalStatus.pending
-        payload = json.loads(proposal.action_payload)
-        assert payload == {
-            "type": "update_overall_budget",
-            "period": "2025-08",
-            "new_limit_amount": 10_000_000,
-            "reason": "muốn tiết kiệm hơn",
-        }
+        overall = (await session.execute(select(OverallBudget))).scalar_one()
+        assert overall.limit_amount == 10_000_000
 
-        # Nothing actually applied yet — no OverallBudget row should exist.
-        assert (await session.execute(select(OverallBudget))).scalars().first() is None
+        log = (await session.execute(select(AuditLog))).scalar_one()
+        assert log.action == "Cập nhật ngân sách tổng"
+        assert log.approval == ApprovalStatus.approved
 
 
 @pytest.mark.asyncio

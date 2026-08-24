@@ -307,7 +307,7 @@ class _FakeProposalAgent:
         return {
             "messages": [
                 *payload["messages"],
-                ToolMessage(content="Đã tạo đề xuất #7 chờ phê duyệt.", name="propose_budget_update", tool_call_id="1"),
+                ToolMessage(content="Đã tạo đề xuất #7 chờ phê duyệt.", name="propose_create_goal", tool_call_id="1"),
                 AIMessage(content="Tôi đã tạo đề xuất #7, vui lòng phê duyệt trong khung chat."),
             ]
         }
@@ -1548,6 +1548,41 @@ async def test_chat_surfaces_budget_card_and_suggested_replies(client, monkeypat
         "days_left": 21,
     }
     assert body["suggested_replies"] == ["Nhắc khi gần hết ngân sách", "Thêm ngân sách mục khác"]
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_budget_card_when_agent_applies_budget_directly(client, monkeypatch):
+    """create_or_update_budget applies immediately (no HITL) — the chat response must
+    still surface a budget_card the same way request_budget_card (read-only) does, and
+    must NOT surface a proposal_id (there's nothing pending to approve)."""
+    from src.api import routes as routes_module
+
+    class _FakeApplyBudgetAgent:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="Đã cập nhật ngân sách Ăn uống tháng 2025-07 từ Không giới hạn thành 2,000,000đ.",
+                        name="create_or_update_budget",
+                        tool_call_id="call_budget_apply_1",
+                        artifact={
+                            "category": "Ăn uống", "icon": "🍔", "color": "#f59e0b", "period": "2025-07",
+                            "spent": 0, "limit": 2_000_000, "remaining": 2_000_000, "days_left": 21,
+                        },
+                    ),
+                    AIMessage(content="Đã áp dụng ngân sách Ăn uống 2.000.000đ cho tháng 7."),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeApplyBudgetAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Đặt ngân sách ăn uống 2 triệu tháng 7"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["budget_card"]["category"] == "Ăn uống"
+    assert body["budget_card"]["limit"] == 2_000_000
+    assert body["proposal_ids"] == []
 
 
 @pytest.mark.asyncio

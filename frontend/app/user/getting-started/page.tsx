@@ -18,7 +18,7 @@ const steps = [
   {
     icon: ShieldCheck,
     title: 'AI không tự ý ghi gì cả',
-    body: 'Mọi giao dịch, ngân sách, mục tiêu AI đề xuất đều dừng lại chờ bạn bấm duyệt trong khung chat — không có gì được lưu vào tài khoản của bạn nếu bạn chưa đồng ý.',
+    body: 'Mọi giao dịch và mục tiêu AI đề xuất đều dừng lại chờ bạn bấm duyệt trong khung chat — không có gì được lưu vào tài khoản của bạn nếu bạn chưa đồng ý. (Ngân sách thì áp dụng ngay, vì đó chỉ là hạn mức theo dõi, không di chuyển tiền hay ghi giao dịch nào.)',
   },
 ];
 

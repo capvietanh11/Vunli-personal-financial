@@ -25,7 +25,7 @@ Team 212 — Tứ Quý
 Vunli là trợ lý tài chính cá nhân dùng AI agent (LangGraph), trò chuyện tự nhiên bằng tiếng Việt, với các nguyên tắc thiết kế cốt lõi:
 
 - **Số liệu tính bằng code, không phải LLM đoán** — mọi tổng thu/chi, tình trạng ngân sách, dự báo đều qua tool Python/SQL thật; LLM chỉ diễn giải, không tự bịa số.
-- **HITL (Human-in-the-loop) bắt buộc** — mọi hành động ghi/sửa dữ liệu tạo đề xuất chờ người dùng duyệt trong khung chat, AI không bao giờ tự ý ghi dữ liệu.
+- **HITL (Human-in-the-loop) cho hành động có ảnh hưởng thật** — tạo giao dịch, mục tiêu tiết kiệm luôn tạo đề xuất chờ người dùng duyệt trong khung chat trước khi ghi. Riêng đặt/sửa ngân sách áp dụng ngay (không qua duyệt) vì chỉ là hạn mức theo dõi, không di chuyển tiền — vẫn ghi đầy đủ vào nhật ký audit để xem lại.
 - **Đa kênh nhập liệu** — gõ tay, nói bằng giọng nói (AI đọc trả lời lại), OCR hóa đơn tự nhận diện, import CSV/Excel sao kê ngân hàng, đồng bộ ngân hàng thật qua SePay.
 - **Trực quan hóa động** — agent tự chọn đúng loại biểu đồ (tròn/cột/đường) theo đúng câu hỏi, không cố định một kiểu.
 - **Tuân thủ PDPA** — dữ liệu định danh được mask trước khi vào bất kỳ prompt LLM nào.

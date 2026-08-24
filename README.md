@@ -1,6 +1,6 @@
 # Vunli — AI Agent Trợ lý Tài chính Cá nhân
 
-> Người dùng có hàng trăm giao dịch mỗi tháng qua ví điện tử/ngân hàng nhưng không nắm được tiền đi đâu, không lập được ngân sách — đặc biệt là sinh viên và người mới đi làm chưa có kỹ năng kiểm soát dòng tiền. Hầu hết app chỉ liệt kê sao kê thô, không giải thích, không cảnh báo, không giúp lập kế hoạch. Vunli là một AI agent trò chuyện được (kể cả bằng giọng nói), đọc dữ liệu tài chính thật của người dùng (không đoán số), chủ động cảnh báo khi sắp vượt ngân sách, và mọi thay đổi dữ liệu đều cần người dùng xác nhận (Human-in-the-loop).
+> Người dùng có hàng trăm giao dịch mỗi tháng qua ví điện tử/ngân hàng nhưng không nắm được tiền đi đâu, không lập được ngân sách — đặc biệt là sinh viên và người mới đi làm chưa có kỹ năng kiểm soát dòng tiền. Hầu hết app chỉ liệt kê sao kê thô, không giải thích, không cảnh báo, không giúp lập kế hoạch. Vunli là một AI agent trò chuyện được (kể cả bằng giọng nói), đọc dữ liệu tài chính thật của người dùng (không đoán số), chủ động cảnh báo khi sắp vượt ngân sách, và mọi giao dịch/mục tiêu AI đề xuất đều cần người dùng xác nhận trước khi ghi (Human-in-the-loop).
 >
 > *Ghi chú: tên sản phẩm hiển thị là "Vunli"; một số định danh kỹ thuật nội bộ (tên database, package name, seed data...) vẫn giữ nguyên `finmate` vì đổi tên chỉ ở tầng thương hiệu/người dùng, không rename lại toàn bộ hạ tầng.*
 
@@ -17,7 +17,7 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 
 - **Chat với AI agent** — hỏi bằng ngôn ngữ tự nhiên ("tháng này tôi chi nhiều nhất vào đâu?", "tôi nên để dành bao nhiêu cho quỹ dự phòng?"), agent tự chọn tool phù hợp (tra cứu DB, RAG tài liệu nội bộ, web search có trích dẫn) — **không bao giờ tự cộng/trừ số liệu trong đầu**, mọi con số đều tính bằng SQL/code. Hỗ trợ cả **giọng nói** — nói câu hỏi bằng mic, AI đọc câu trả lời lại (browser-native speech, không tốn API).
 - **Trực quan hóa động** — 5 tool vẽ biểu đồ riêng biệt theo mục đích (chi tiêu theo danh mục, thu/chi theo tháng, tiến độ mục tiêu, một danh mục theo thời gian, chi tiêu theo ngày) thay vì một tool chung — agent chọn đúng loại biểu đồ theo đúng câu hỏi, kể cả khi câu hỏi so sánh nhiều tháng/nhiều danh mục cùng lúc.
-- **Human-in-the-loop (HITL)** — agent không bao giờ tự ghi/sửa dữ liệu. Mọi đề xuất (thêm giao dịch, sửa ngân sách, tạo mục tiêu) đều phải người dùng bấm "Phê duyệt" trong khung chat.
+- **Human-in-the-loop (HITL)** — agent không bao giờ tự ghi giao dịch hay tạo mục tiêu; mọi đề xuất đều phải người dùng bấm "Phê duyệt" trong khung chat trước khi ghi. Riêng đặt/sửa ngân sách áp dụng ngay (không qua duyệt) vì chỉ là hạn mức theo dõi, không di chuyển tiền — vẫn ghi đầy đủ vào nhật ký audit.
 - **What-if goal simulator** — "nếu tôi giảm chi ăn uống 300k/tháng thì bao lâu đạt mục tiêu tiết kiệm?" — tính từ trung bình chi tiêu thật, hiển thị biểu đồ dự phóng theo từng mục tiêu.
 - **Import sao kê ngân hàng (CSV/Excel)** — tự nhận diện header, alias tên cột tiếng Việt, gợi ý danh mục bằng AI cho dòng chưa khớp.
 - **Phát hiện giao dịch định kỳ** — sau khi import, hệ thống tự rà soát lịch sử giao dịch (khoảng cách ngày + số tiền lặp lại, tính bằng code, không phải AI đoán) để phát hiện khoản chi hàng tháng/quý/năm và đề xuất xác nhận.

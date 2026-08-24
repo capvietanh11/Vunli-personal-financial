@@ -42,7 +42,8 @@ graph LR
     Think -->|Số liệu thật của user| DBTool[get_spending_summary /<br/>get_budget_status / get_goals]
     Think -->|Tư vấn tài chính chung| RAGTool[search_knowledge<br/>RAG nội bộ, có trích dẫn]
     Think -->|Cần thông tin mới| WebTool[research_web<br/>có trích dẫn nguồn thật]
-    Think -->|Muốn ghi/sửa dữ liệu| ProposeTool[propose_create_transaction /<br/>propose_budget_update / propose_create_goal]
+    Think -->|Muốn ghi giao dịch/mục tiêu| ProposeTool[propose_create_transaction /<br/>propose_create_goal]
+    Think -->|Muốn đặt/sửa ngân sách| BudgetTool[create_or_update_budget /<br/>create_or_update_overall_budget]
     Think -->|Cần biểu đồ/tổng quan| WidgetTool[chart_* tools /<br/>request_dashboard_summary / request_budget_card]
     Think -->|"Nếu tôi giảm chi X thì..."| SimTool[simulate_scenario]
     DBTool --> Think
@@ -52,6 +53,8 @@ graph LR
     SimTool --> Think
     ProposeTool --> Pending[INSERT audit_logs<br/>approval=pending]
     Pending --> WaitUser[Chờ người dùng<br/>Phê duyệt / Từ chối]
+    BudgetTool --> Applied[Ghi thẳng Budget/OverallBudget<br/>+ INSERT audit_logs approval=approved<br/>không chờ duyệt]
+    Applied --> Think
     Think -->|Đủ dữ liệu để trả lời| Reply[Sinh câu trả lời<br/>+ suggest_replies]
     Reply --> END((Trả về /chat))
 ```

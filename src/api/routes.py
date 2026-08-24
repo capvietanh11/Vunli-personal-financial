@@ -138,11 +138,16 @@ def _extract_dashboard_data(messages: list) -> DashboardSummary | None:
     return None
 
 
+_BUDGET_CARD_TOOL_NAMES = {"request_budget_card", "create_or_update_budget", "create_or_update_overall_budget"}
+
+
 def _extract_budget_card(messages: list) -> BudgetCard | None:
-    """If the agent called request_budget_card this turn, read the numbers off the
-    ToolMessage's artifact — computed server-side straight from the DB, same as charts."""
+    """If the agent called request_budget_card (read-only) or create_or_update_budget/
+    create_or_update_overall_budget (applies immediately, no HITL) this turn, read the
+    numbers off the ToolMessage's artifact — computed server-side straight from the DB,
+    same as charts."""
     for m in messages:
-        if isinstance(m, ToolMessage) and m.name == "request_budget_card" and m.artifact:
+        if isinstance(m, ToolMessage) and m.name in _BUDGET_CARD_TOOL_NAMES and m.artifact:
             return BudgetCard(**m.artifact)
     return None
 
