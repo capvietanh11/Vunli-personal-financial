@@ -44,7 +44,7 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
           <div className="flex items-center gap-2.5 min-w-0">
             <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg object-cover flex-shrink-0" />
             <div className="min-w-0">
-              <span className="font-bold text-base text-white truncate block" style={{ fontFamily: 'DM Sans, sans-serif' }}>Vunli</span>
+              <span className="font-bold text-base text-white truncate block">Vunli</span>
               <div className="text-xs truncate" style={{ color: '#64748b' }}>Bảng điều khiển Admin</div>
             </div>
           </div>
@@ -86,7 +86,7 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h2 className="font-semibold text-slate-900 truncate" style={{ fontFamily: 'DM Sans, sans-serif' }}>Quản trị hệ thống</h2>
+              <h2 className="font-semibold text-slate-900 truncate">Quản trị hệ thống</h2>
               <p className="text-xs text-slate-400 mt-0.5 hidden sm:block">Vunli Admin Portal</p>
             </div>
           </div>

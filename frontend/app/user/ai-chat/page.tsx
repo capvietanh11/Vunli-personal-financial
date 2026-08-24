@@ -881,12 +881,27 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
 
   const decide = async (approve: boolean) => {
     setDeciding(true);
+    setError('');
     try {
       const updated = approve ? await approveProposal(proposalId) : await rejectProposal(proposalId);
       setProposal(updated);
       onResolved(updated.approval as 'approved' | 'rejected');
-    } catch {
-      setError('Không thể xử lý đề xuất. Vui lòng thử lại.');
+    } catch (err) {
+      // The action can fail because the proposal was already resolved elsewhere
+      // (a prior click that actually succeeded server-side but whose response was
+      // lost, a double submit, another tab) — re-sync from the server instead of
+      // leaving the user stuck on action buttons that will keep failing forever.
+      try {
+        const fresh = await getProposal(proposalId);
+        if (fresh.approval !== 'pending') {
+          setProposal(fresh);
+          onResolved(fresh.approval as 'approved' | 'rejected');
+          return;
+        }
+      } catch {
+        // ignore — fall through to showing the original error below
+      }
+      setError(err instanceof Error ? err.message : 'Không thể xử lý đề xuất. Vui lòng thử lại.');
     } finally {
       setDeciding(false);
     }
@@ -1555,7 +1570,7 @@ export default function AiChat() {
               <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0 mt-0.5"><Bot className="w-4 h-4 text-emerald-600" /></div>
             )}
             <div className={`max-w-2xl ${msg.role === 'user' ? 'max-w-md' : ''}`}>
-              <div className={`px-4 py-3 rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-100 rounded-tl-md'}`}>
+              <div className={`px-4 py-3 rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-200 shadow-sm rounded-tl-md'}`}>
                 {msg.role === 'ai' ? (
                   <div className="space-y-1">{renderAiText(msg.text)}</div>
                 ) : (
