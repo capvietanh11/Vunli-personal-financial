@@ -159,7 +159,7 @@ export default function Reports() {
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900" style={{ fontFamily: 'DM Sans, sans-serif' }}>Báo cáo tài chính</h2>
+          <h2 className="text-xl font-bold text-slate-900">Báo cáo tài chính</h2>
           <p className="text-sm text-slate-400 mt-0.5">Phân tích thu chi theo thời gian</p>
         </div>
         <div className="flex gap-2.5 items-center flex-wrap">
@@ -190,7 +190,7 @@ export default function Reports() {
                 </span>
               </div>
               <p className="text-xs text-slate-400">{c.label}</p>
-              <p className="text-lg font-bold mt-0.5" style={{ color: c.color, fontFamily: 'DM Sans, sans-serif' }}>
+              <p className="text-lg font-bold mt-0.5" style={{ color: c.color }}>
                 {c.pct ? `${c.value}%` : fmt(c.value)}
               </p>
             </div>
@@ -221,7 +221,7 @@ export default function Reports() {
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Thu nhập vs Chi tiêu</h3>
+          <h3 className="font-semibold text-slate-900 mb-4">Thu nhập vs Chi tiêu</h3>
           {chartData.length === 0 ? (
             <p className="text-sm text-slate-400 py-10 text-center">Chưa có dữ liệu giao dịch.</p>
           ) : (
@@ -239,7 +239,7 @@ export default function Reports() {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Chi tiêu theo danh mục</h3>
+          <h3 className="font-semibold text-slate-900 mb-4">Chi tiêu theo danh mục</h3>
           {catData.length === 0 ? (
             <p className="text-sm text-slate-400 py-10 text-center">Chưa có chi tiêu tháng này.</p>
           ) : (
@@ -268,7 +268,7 @@ export default function Reports() {
       {/* Top transactions + Category comparison */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>Giao dịch lớn nhất</h3>
+          <h3 className="font-semibold text-slate-900 mb-4">Giao dịch lớn nhất</h3>
           {topTx.length === 0 ? (
             <p className="text-sm text-slate-400">Chưa có giao dịch chi tiêu tháng này.</p>
           ) : (
@@ -290,7 +290,7 @@ export default function Reports() {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-          <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>So sánh với tháng trước</h3>
+          <h3 className="font-semibold text-slate-900 mb-4">So sánh với tháng trước</h3>
           {catData.length === 0 ? (
             <p className="text-sm text-slate-400">Chưa có dữ liệu để so sánh.</p>
           ) : (

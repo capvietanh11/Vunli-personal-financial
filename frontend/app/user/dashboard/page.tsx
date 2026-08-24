@@ -253,7 +253,7 @@ export default function Dashboard() {
       )}
 
       {/* HERO — "Nhịp tài chính hôm nay" */}
-      <section className="relative rounded-[24px] overflow-hidden bg-rhythm-900 text-white p-7 sm:p-9">
+      <section className="relative rounded-[24px] overflow-hidden text-white p-7 sm:p-9" style={{ background: 'linear-gradient(135deg, #2E8B4F 0%, #1B5E20 100%)' }}>
         <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-rhythm-400/20 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -left-10 -bottom-24 h-56 w-56 rounded-full bg-rhythm-200/10 blur-3xl" />
         <div className="relative z-10">

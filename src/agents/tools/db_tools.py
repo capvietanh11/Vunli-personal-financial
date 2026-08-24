@@ -10,10 +10,11 @@ from src.db.models import Budget, Category, Goal, OverallBudget, Transaction, Tx
 from src.services.analytics import (
     detect_overspend_pattern,
     income_expense_totals,
+    income_expense_totals_range,
     recent_monthly_averages,
     spending_by_category,
 )
-from src.services.period import period_bounds
+from src.services.period import period_bounds, shift_period
 from src.services.pii import mask_pii
 
 _CODE_DIGITS_RE = re.compile(r"\d+")
@@ -211,6 +212,46 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                     )
                 else:
                     lines.append("Không có chi tiêu nào trong tháng này.")
+        return "\n".join(lines)
+
+    @tool
+    async def get_multi_month_summary(months_back: int = 6) -> str:
+        """Lấy tổng thu/chi/số dư CỘNG DỒN qua NHIỀU tháng liên tiếp gần đây (ví dụ "6
+        tháng qua", "3 tháng gần nhất", "nửa năm nay") — tính sẵn bằng SQL cho cả khoảng
+        gộp lẫn từng tháng riêng, không phải tự cộng nhiều lần gọi `get_spending_summary`
+        trong đầu. BẮT BUỘC dùng công cụ này (không phải `get_spending_summary`, và không
+        được tự nhớ lại số liệu từng thấy ở lượt trước trong cuộc trò chuyện) cho MỌI câu
+        hỏi nhắc tới nhiều tháng cùng lúc — `get_spending_summary` chỉ tính đúng một tháng
+        mỗi lần gọi nên không đủ cho loại câu hỏi này, và số liệu đã hiển thị trước đó có
+        thể không còn đúng phạm vi (tháng/năm) người dùng vừa hỏi.
+
+        Args:
+            months_back: Số tháng tính lùi từ tháng hiện tại, TÍNH CẢ tháng hiện tại (ví
+                dụ 6 = tháng hiện tại + 5 tháng liền trước). Mặc định 6 nếu người dùng chỉ
+                nói chung chung "vài tháng qua" mà không nêu con số.
+        """
+        months_back = max(1, min(months_back, 24))
+        current_period = date.today().strftime("%Y-%m")
+        start_period = shift_period(current_period, -(months_back - 1))
+        range_start, _ = period_bounds(start_period)
+        _, range_end = period_bounds(current_period)
+
+        async with AsyncSessionLocal() as session:
+            income, expense = await income_expense_totals_range(session, user_id, range_start, range_end)
+            lines = [
+                f"{months_back} tháng qua ({start_period} đến {current_period}): tổng thu "
+                f"{income:,}đ, tổng chi {expense:,}đ, số dư {income - expense:,}đ."
+            ]
+            monthly_lines = []
+            for i in range(months_back):
+                p = shift_period(current_period, -i)
+                m_income, m_expense = await income_expense_totals(session, user_id, p)
+                if m_income or m_expense:
+                    monthly_lines.append(f"{p}: thu {m_income:,}đ, chi {m_expense:,}đ")
+            if monthly_lines:
+                lines.append("Theo từng tháng có phát sinh giao dịch: " + "; ".join(reversed(monthly_lines)))
+            else:
+                lines.append("Không có giao dịch nào trong toàn bộ khoảng thời gian này.")
         return "\n".join(lines)
 
     @tool
@@ -486,6 +527,7 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
         get_transactions,
         get_transaction_detail,
         get_spending_summary,
+        get_multi_month_summary,
         get_budget_status,
         forecast_spending,
         get_goals,

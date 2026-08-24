@@ -72,14 +72,14 @@ export default function Usage() {
               <c.icon className="w-5 h-5" style={{ color: c.color }} />
             </div>
             <p className="text-xs text-slate-400">{c.label}</p>
-            <p className="text-xl font-bold mt-0.5" style={{ color: c.color, fontFamily: 'DM Sans, sans-serif' }}>{c.value}</p>
+            <p className="text-xl font-bold mt-0.5" style={{ color: c.color }}>{c.value}</p>
           </div>
         ))}
       </div>
 
       {/* Trend chart */}
       <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-        <h3 className="font-semibold text-slate-900 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+        <h3 className="font-semibold text-slate-900 mb-4">
           Lượt gọi theo ngày — {monthLabel(usage.period)}
         </h3>
         {!hasActivity ? (
