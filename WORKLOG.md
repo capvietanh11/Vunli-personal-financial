@@ -4,6 +4,24 @@
 
 ---
 
+## 2026-08-24 (7)
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Anh | Chủ động soát lại số liệu slide 7 (Technical Highlights) trước khi bị hỏi, theo đúng bài học từ slide 6 | ✅ Done | Sửa "404/404 test" → "488/488" (khớp số thật mới nhất). Đổi "Performance: latency 2,5–25s tuỳ số tool" (mơ hồ, không rõ nguồn) thành số đo thật: trung vị 3,9s · P95 18,1s, tính trên toàn bộ 220 `agent_logs` thật trong DB (min 1,12s, max 66,2s — có outlier thật, không giấu) | - |
+
+## 2026-08-24 (6)
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Anh | Phát hiện + sửa số liệu sai trên slide 6 (AI/LLM Approach) của pitch deck — user hỏi "số này có chuẩn không" | ✅ Done | 2/4 số bị lệch thực tế: (1) "404/404 test" đã cũ, số thật hiện tại là 488/488 (chạy lại full suite xác nhận); (2) "$0.0007/lượt chat" đo từ hồi dùng **Gemini** để test, nhưng production/local hiện tại chạy **OpenAI gpt-4o-mini** (đúng README) — gọi 10 lượt chat thật với đúng model production, chi phí thật trung bình **$0.00298/lượt** (~gấp 4 lần số cũ, do gpt-4o-mini context dài hơn + giá khác). Đã sửa cả 2 trên slide. 2 số còn lại (100% trích dẫn RAG/web, 0% ghi trực tiếp) verify lại đúng, riêng số trích dẫn nay có N thật (8/8 lượt gọi RAG/web trong toàn bộ lịch sử log) thay vì chỉ dựa 1 test case như trước | - |
+
+## 2026-08-24 (5)
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Anh | Thay mockup dựng tay ở slide 4 (Product Demo) bằng ảnh chụp thật từ app đang chạy, đúng yêu cầu BTC "screenshot/GIF thực tế" | ✅ Done | Bật lại Docker Postgres + backend + frontend (đã tắt từ trước), đăng nhập thật tài khoản demo `bich@finmate.vn` (3 tháng dữ liệu seed), dùng Chrome headless điều khiển qua CDP (viết script Node dùng WebSocket/fetch có sẵn, không cần cài thêm gói) để bơm cookie session thật rồi chụp trang `/user/dashboard` — ra ảnh thật 100%, không phải dựng lại. Crop + nén còn 46KB, nhúng vào slide thay cho mockup HTML cũ. ⚠️ Sự cố tự gây ra: lúc dọn tiến trình Chrome ẩn đã lỡ chạy `taskkill /F /IM chrome.exe` không lọc PID, tắt nhầm toàn bộ 21 tiến trình Chrome thật đang chạy trên máy (đã báo ngay cho user); lần dọn sau đã sửa lại dùng đúng PID lọc theo `remote-debugging-port` trong command line, không còn lỗi lặp lại | - |
+
 ## 2026-08-24
 
 | Member | Task | Status | Output | Time |
