@@ -108,6 +108,35 @@ function SparklineIcon({ size }: { size: number }) {
     </svg>
   );
 }
+function WalletIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18" /><path d="M16 14.2h2.2" />
+    </svg>
+  );
+}
+function CardIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size * 0.7} viewBox="0 0 24 17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="1" y="1" width="22" height="15" rx="2.2" /><path d="M1 6.5h22" /><path d="M4 12.5h5" />
+    </svg>
+  );
+}
+function PercentIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <circle cx="7" cy="7" r="2.3" /><circle cx="17" cy="17" r="2.3" /><path d="M18 6 6 18" />
+    </svg>
+  );
+}
+function PiggyBankIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 12.5C4 8.9 7.6 6 12 6s8 2.5 8 6.2c0 1.7-.7 3.1-2 4.1V19h-3v-1.6a10 10 0 0 1-2 .2c-.7 0-1.4-.1-2-.2V19H8v-2.7c-2.4-1-4-2.6-4-3.8Z" />
+      <circle cx="8.7" cy="10.5" r=".6" fill="currentColor" stroke="none" /><path d="M18.5 11.5 21 10" /><path d="M6.5 6.5 5 4.5" />
+    </svg>
+  );
+}
 
 const moneyFloaters = [
   { top: "6%", right: "9%", size: 44, opacity: 0.14, duration: "10s", delay: "-1s", node: (s: number) => <span className="font-bold leading-none">₫</span> },
@@ -117,6 +146,13 @@ const moneyFloaters = [
   { top: "70%", right: "6%", size: 22, opacity: 0.18, duration: "7.5s", delay: "-5s", node: (s: number) => <TrendDownIcon size={s} /> },
   { top: "82%", right: "32%", size: 30, opacity: 0.14, duration: "10.5s", delay: "-3s", node: (s: number) => <SparklineIcon size={s} /> },
   { top: "13%", right: "48%", size: 26, opacity: 0.1, duration: "9.5s", delay: "-7s", node: (s: number) => <BanknoteIcon size={s} /> },
+  { top: "9%", left: "6%", size: 26, opacity: 0.13, duration: "9s", delay: "-2s", node: (s: number) => <WalletIcon size={s} /> },
+  { top: "28%", left: "10%", size: 30, opacity: 0.11, duration: "10s", delay: "-5.5s", node: (s: number) => <CardIcon size={s} /> },
+  { top: "46%", left: "4%", size: 24, opacity: 0.16, duration: "8.5s", delay: "-3.5s", node: (s: number) => <PercentIcon size={s} /> },
+  { top: "64%", left: "9%", size: 32, opacity: 0.12, duration: "11.5s", delay: "-1.5s", node: (s: number) => <PiggyBankIcon size={s} /> },
+  { top: "88%", left: "16%", size: 36, opacity: 0.1, duration: "9.5s", delay: "-6.5s", node: (s: number) => <span className="font-bold leading-none">₫</span> },
+  { top: "45%", right: "40%", size: 20, opacity: 0.14, duration: "7s", delay: "-4.5s", node: (s: number) => <TrendUpIcon size={s} /> },
+  { top: "3%", left: "36%", size: 22, opacity: 0.12, duration: "10s", delay: "-8s", node: (s: number) => <CoinIcon size={s} /> },
 ];
 
 function MoneyFloaters() {
@@ -125,13 +161,13 @@ function MoneyFloaters() {
       {moneyFloaters.map((f, i) => (
         <div key={i} className="animate-money-float absolute text-white"
           style={{
-            top: f.top, right: f.right, opacity: f.opacity, fontSize: f.size,
+            top: f.top, right: f.right, left: f.left, opacity: f.opacity, fontSize: f.size,
             ["--money-duration" as string]: f.duration,
             ["--money-delay" as string]: f.delay,
-            ["--money-drift-x" as string]: `${(i % 2 === 0 ? 1 : -1) * (8 + i * 2)}px`,
-            ["--money-drift-y" as string]: `${-18 - i * 3}px`,
-            ["--money-rot-from" as string]: `${-8 + i}deg`,
-            ["--money-rot-to" as string]: `${8 - i}deg`,
+            ["--money-drift-x" as string]: `${(i % 2 === 0 ? 1 : -1) * (8 + (i % 5) * 2)}px`,
+            ["--money-drift-y" as string]: `${-18 - (i % 5) * 3}px`,
+            ["--money-rot-from" as string]: `${-8 + (i % 7)}deg`,
+            ["--money-rot-to" as string]: `${8 - (i % 7)}deg`,
           } as React.CSSProperties}>
           {f.node(f.size)}
         </div>
