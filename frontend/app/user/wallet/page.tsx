@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Landmark, Wallet as WalletIcon } from 'lucide-react';
+import { Banknote, Landmark, Wallet as WalletIcon } from 'lucide-react';
 import {
   type BankAccount, type SepayAvailableAccount, type Wallet,
   getWallet, linkBankAccount, listBankAccounts, lookupSepayAccount,
-  topupWallet, unlinkBankAccount,
+  topupWallet, unlinkBankAccount, updateCashAccount,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -111,6 +111,10 @@ export default function WalletPage() {
   const [topupAmount, setTopupAmount] = useState('');
   const [topupBusy, setTopupBusy] = useState(false);
 
+  const [editingCash, setEditingCash] = useState(false);
+  const [openingBalanceInput, setOpeningBalanceInput] = useState('');
+  const [cashBusy, setCashBusy] = useState(false);
+
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -163,6 +167,23 @@ export default function WalletPage() {
     }
   };
 
+  const handleSaveOpeningBalance = async () => {
+    const amount = parseAmount(openingBalanceInput);
+    if (isNaN(amount) || amount < 0) { setError('Vui lòng nhập số dư ban đầu hợp lệ (≥ 0).'); return; }
+    setCashBusy(true);
+    setError('');
+    try {
+      const w = await updateCashAccount(amount);
+      setWallet(w);
+      setEditingCash(false);
+      setNotice('Đã cập nhật số dư tiền mặt ban đầu.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể cập nhật số dư tiền mặt.');
+    } finally {
+      setCashBusy(false);
+    }
+  };
+
   if (loading) {
     return <div className="p-6 text-center text-slate-400 text-sm">Đang tải ví điện tử...</div>;
   }
@@ -171,7 +192,7 @@ export default function WalletPage() {
     <div className="p-6 space-y-5 max-w-4xl">
       <div>
         <h2 className="text-xl font-semibold text-slate-900">Ví điện tử</h2>
-        <p className="text-sm text-slate-500">Theo dõi số dư, liên kết ngân hàng để tự động đồng bộ giao dịch, hoặc nạp tiền mock bên dưới để thử các tính năng khác.</p>
+        <p className="text-sm text-slate-500">Theo dõi số dư tiền mặt và ngân hàng riêng biệt, liên kết ngân hàng để tự động đồng bộ giao dịch, hoặc nạp tiền mock bên dưới để thử các tính năng khác.</p>
       </div>
 
       {error && <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>}
@@ -185,8 +206,51 @@ export default function WalletPage() {
         <div>
           <p className="text-xs text-slate-500 font-medium mb-0.5">Số dư ví hiện tại</p>
           <p className="text-3xl font-extrabold tracking-tight text-slate-900 font-mono">{fmt(wallet?.balance ?? 0)}</p>
-          <p className="text-[11px] text-slate-400 mt-0.5">Tổng tất cả giao dịch — kể cả giao dịch ngân hàng tự động đồng bộ bên dưới.</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">Gồm tiền mặt + tất cả giao dịch, kể cả giao dịch ngân hàng tự động đồng bộ bên dưới.</p>
         </div>
+      </div>
+
+      {/* Cash account */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+        <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Banknote className="w-4 h-4 text-amber-600" />
+            <h3 className="font-semibold text-slate-900">Tiền mặt</h3>
+          </div>
+          {!editingCash && (
+            <button onClick={() => { setOpeningBalanceInput(String(wallet?.cash.opening_balance ?? 0)); setEditingCash(true); }}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-fast">
+              Sửa số dư ban đầu
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-slate-400 mb-4">
+          Tiền mặt bạn có sẵn trước khi dùng Vunli — khai báo 1 lần để số dư ở đây khớp với thực tế, không chỉ tính từ giao dịch nhập sau này.
+        </p>
+
+        {!editingCash ? (
+          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
+            <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg flex-shrink-0 bg-amber-50">💵</div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-slate-900">{fmt(wallet?.cash.balance ?? 0)}</p>
+              <p className="text-xs text-slate-500 mt-0.5">Số dư ban đầu: {fmt(wallet?.cash.opening_balance ?? 0)}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <input type="text" value={openingBalanceInput} onChange={e => setOpeningBalanceInput(e.target.value)}
+              placeholder="VD: 500.000"
+              className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+            <button onClick={handleSaveOpeningBalance} disabled={cashBusy}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60 flex-shrink-0">
+              {cashBusy ? '...' : 'Lưu'}
+            </button>
+            <button onClick={() => setEditingCash(false)} disabled={cashBusy}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-semibold hover:bg-slate-50 transition-fast flex-shrink-0">
+              Hủy
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Linked bank accounts */}

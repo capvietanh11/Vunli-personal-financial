@@ -176,6 +176,9 @@ class User(Base):
     chat_sessions: Mapped[list[ChatSession]] = relationship(back_populates="user", cascade="all, delete-orphan")
     notifications: Mapped[list[Notification]] = relationship(back_populates="user", cascade="all, delete-orphan")
     bank_accounts: Mapped[list[BankAccount]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    cash_account: Mapped[CashAccount | None] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
 
 
 class OtpChallenge(Base):
@@ -265,6 +268,31 @@ class BankAccount(Base):
     transactions: Mapped[list[Transaction]] = relationship(back_populates="bank_account")
 
 
+class CashAccount(Base):
+    """A manually self-reported pool of money — cash on hand, or any balance the
+    user wants to track that isn't a real linked bank account. Unlike BankAccount
+    there's no external provider to sync a real balance from, so `opening_balance`
+    (a one-time correction for money the user already had before tracking it in
+    Vunli) plus the sum of this account's own transactions IS the balance — see
+    get_wallet_balance/get_cash_balance in src/services/wallet.py. Created lazily
+    on first use (get_or_create_cash_account), same as bankhub_company_xid above,
+    rather than backfilled for every user at migration time. At most one per user
+    for now — the app doesn't yet support multiple manual cash pockets."""
+
+    __tablename__ = "cash_accounts"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_cash_account_user"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100), default="Tiền mặt")
+    opening_balance: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    user: Mapped[User] = relationship(back_populates="cash_account")
+    transactions: Mapped[list[Transaction]] = relationship(back_populates="cash_account")
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
@@ -284,6 +312,14 @@ class Transaction(Base):
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
     bank_account_id: Mapped[int | None] = mapped_column(
         ForeignKey("bank_accounts.id", ondelete="SET NULL"), index=True, default=None
+    )
+    # Set when the user tags a manually-entered transaction as cash (TransactionCreate/
+    # Update's is_cash flag, resolved server-side — see src/api/transactions.py) — never
+    # client-supplied directly, so there's no cash_account_id IDOR to worry about the way
+    # category_id has resolve_owned_category_id. CSV import, OCR, and AI-agent-created
+    # transactions don't set this yet (no cash signal in a bank statement/receipt/chat).
+    cash_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cash_accounts.id", ondelete="SET NULL"), index=True, default=None
     )
     tx_date: Mapped[date] = mapped_column(index=True)
     description: Mapped[str] = mapped_column(String(500))
@@ -317,6 +353,7 @@ class Transaction(Base):
     user: Mapped[User] = relationship(back_populates="transactions")
     category: Mapped[Category | None] = relationship(back_populates="transactions")
     bank_account: Mapped[BankAccount | None] = relationship(back_populates="transactions")
+    cash_account: Mapped[CashAccount | None] = relationship(back_populates="transactions")
 
 
 class Budget(Base):

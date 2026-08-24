@@ -293,6 +293,11 @@ class TransactionCreate(BaseModel):
     payment_method: str | None = None
     note: str | None = None
     merchant: str | None = Field(default=None, max_length=120)
+    is_cash: bool = Field(
+        default=False,
+        description="Đánh dấu giao dịch này thuộc ví Tiền mặt — resolve thành cash_account_id ở server, "
+        "không nhận id trực tiếp từ client (tránh IDOR).",
+    )
 
 
 class TransactionUpdate(BaseModel):
@@ -305,6 +310,7 @@ class TransactionUpdate(BaseModel):
     note: str | None = None
     status: TxStatus | None = None
     merchant: str | None = Field(default=None, max_length=120)
+    is_cash: bool | None = Field(default=None, description="None = không đổi; True/False = gắn/bỏ khỏi ví Tiền mặt")
 
 
 class TransactionOut(BaseModel):
@@ -314,6 +320,7 @@ class TransactionOut(BaseModel):
     user_id: int
     category_id: int | None
     bank_account_id: int | None = None
+    cash_account_id: int | None = None
     tx_date: date
     description: str
     type: TxType
@@ -397,9 +404,23 @@ class GoalOut(BaseModel):
     created_at: datetime
 
 
+class CashAccountOut(BaseModel):
+    id: int
+    name: str
+    opening_balance: int
+    balance: int = Field(..., description="opening_balance + tổng giao dịch đã gắn vào ví Tiền mặt")
+
+
+class CashAccountUpdate(BaseModel):
+    opening_balance: int = Field(
+        ..., ge=0, description="Số dư tiền mặt bạn đã có trước khi bắt đầu ghi nhận trong Vunli"
+    )
+
+
 class WalletOut(BaseModel):
     user_id: int
-    balance: int = Field(..., description="Tính live từ tổng các giao dịch (thu - chi), không lưu riêng")
+    balance: int = Field(..., description="Tính live từ tổng các giao dịch (thu - chi) cộng số dư đầu kỳ tiền mặt")
+    cash: CashAccountOut
 
 
 class WalletTopupRequest(BaseModel):

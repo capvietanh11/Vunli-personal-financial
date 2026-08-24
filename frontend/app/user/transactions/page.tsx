@@ -237,6 +237,10 @@ function TxModal({ categories, transaction, onClose, onSaved, onCategoryCreated 
         amount: type === 'chi' ? -rawAmount : rawAmount,
         payment_method: form.method || null,
         note: form.note || null,
+        // Ties this transaction to the "Tiền mặt" pocket on Ví điện tử (see
+        // src/services/wallet.py) so its balance breaks down cash vs. bank instead of
+        // one blended number — resolved server-side, this form never sends an id.
+        is_cash: form.method === 'Tiền mặt',
       };
       if (isEdit) {
         await updateTransaction(transaction.id, payload);

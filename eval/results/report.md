@@ -8,7 +8,7 @@
 
 | Metric | Target | Actual | Status |
 |--------|--------|--------|--------|
-| Automated test pass rate | 100% | 354/354 (100%) | ✅ |
+| Automated test pass rate | 100% | 479/479 (100%) | ✅ |
 | Response latency (turn có gọi tool) | < 15s | 2.5s – 25s (tùy số tool gọi; xem ghi chú TC-6) | ⚠️ đạt phần lớn, một số câu phức tạp >15s |
 | HITL write path | 0% ghi trực tiếp không qua đề xuất | 0% (kiểm tra bằng code review `action_tools.py` — không có tool nào ghi `transactions`/`budgets`/`goals` trực tiếp) | ✅ |
 | Citation coverage cho câu trả lời tư vấn | 100% có nguồn khi RAG/web được gọi | 100% trong các test case dưới (TC-2) | ✅ |
@@ -61,15 +61,21 @@ Môi trường: backend `uvicorn` local + Gemini API thật (`GOOGLE_API_KEY` th
 - **Actual output:** Admin dashboard "Tỉ lệ phản hồi được đánh giá" tăng từ **0%** → **4%** ngay sau khi bấm, hiện đúng "👍 1 · 👎 0".
 - **Status:** ✅ Pass
 
+### TC-8 — Số dư tiền mặt tách biệt + số dư đầu kỳ (không phải chỉ tổng giao dịch)
+- **Input:** Trang Ví điện tử → "Sửa số dư ban đầu" → nhập `2.000.000` → Lưu. Sau đó tạo 1 giao dịch tay ở trang Giao dịch với Phương thức thanh toán = "Tiền mặt".
+- **Expected:** `PUT /wallet/cash-account` cập nhật `opening_balance`, tổng "Số dư ví hiện tại" cộng thêm đúng số đó; giao dịch tạo với phương thức "Tiền mặt" tự gắn vào ví Tiền mặt (không cần chọn thêm), tách biệt khỏi tài khoản ngân hàng liên kết.
+- **Actual output:** Card "Tiền mặt" mới hiện đúng `2.000.000đ` (Số dư ban đầu: 2.000.000đ), "Số dư ví hiện tại" ở trên cộng dồn đúng. Bắt request thật của form giao dịch xác nhận payload gửi đúng `"is_cash": true` khi chọn "Tiền mặt" — server resolve thành `cash_account_id` (không nhận id trực tiếp từ client, tránh IDOR). Section "Ngân hàng liên kết" hiện có sẵn không bị ảnh hưởng.
+- **Status:** ✅ Pass — verify bằng Playwright thật (không mock), screenshot xác nhận UI, network request thật xác nhận payload.
+
 ---
 
-**Tổng kết:** 7/7 manual test case pass, tất cả chạy với LLM thật (Gemini), backend/frontend thật, không mock. Bằng chứng qua screenshot chụp trực tiếp trong quá trình phát triển (không phải ảnh dàn dựng).
+**Tổng kết:** 8/8 manual test case pass, tất cả chạy với LLM thật (Gemini) hoặc backend/frontend thật, không mock. Bằng chứng qua screenshot chụp trực tiếp trong quá trình phát triển (không phải ảnh dàn dựng).
 
 ## 3. Automated Test Suite
 
 ```
 pytest -q
-354 passed
+479 passed
 ```
 
 - `ruff check src tests` — clean, không lỗi lint.

@@ -83,6 +83,7 @@ erDiagram
     USERS ||--o{ AGENT_LOGS : "triggers (nullable)"
     USERS ||--o{ RECURRING_TRANSACTIONS : owns
     USERS ||--o{ BANK_ACCOUNTS : owns
+    USERS ||--o| CASH_ACCOUNTS : owns
     USERS ||--o{ USER_MEMORIES : owns
 
     CATEGORIES ||--o{ TRANSACTIONS : categorizes
@@ -90,6 +91,7 @@ erDiagram
     CATEGORIES ||--o{ RECURRING_TRANSACTIONS : categorizes
 
     BANK_ACCOUNTS ||--o{ TRANSACTIONS : "synced into (nullable)"
+    CASH_ACCOUNTS ||--o{ TRANSACTIONS : "tagged into (nullable)"
 
     AGENT_LOGS ||--o{ AGENT_TOOL_CALLS : "made up of"
     AGENT_LOGS ||--o{ RAG_QUERY_LOGS : "made up of"
@@ -118,6 +120,8 @@ erDiagram
         int id PK
         int user_id FK
         int category_id FK "nullable, SET NULL on delete"
+        int bank_account_id FK "nullable, SET NULL — set by the SePay webhook only"
+        int cash_account_id FK "nullable, SET NULL — set via TransactionCreate/Update's is_cash flag"
         date tx_date
         int amount "signed VND; +thu / -chi"
         enum status "hoan_thanh | cho_xu_ly"
@@ -183,6 +187,12 @@ erDiagram
         int current_balance "nullable — independent of the live-computed wallet balance"
         enum connection_status "connected | disconnected | error"
     }
+    CASH_ACCOUNTS {
+        int id PK
+        int user_id FK "CASCADE, unique — one cash pocket per user"
+        string name "default 'Tiền mặt'"
+        int opening_balance "user-declared correction, default 0 — see note below the table"
+    }
     USER_MEMORIES {
         int id PK
         int user_id FK "CASCADE"
@@ -238,13 +248,14 @@ erDiagram
 | `agent_tool_calls` | One row per individual tool call *within* an agent turn (an `agent_log` can have several) — real per-tool latency/success captured via a LangChain callback, not inferred from text. | FK to `agent_logs`, CASCADE |
 | `rag_query_logs` | One row per `search_knowledge`/`research_web` call — real query text, result count, and cited titles. Exists because both tools fail soft (a zero-result call still registers as a *successful* `agent_tool_calls` row), so this is the only record of retrieval effectiveness: which real queries came up empty and which docs actually get cited. Powers the admin "Giám sát AI" RAG section. | FK to `agent_logs`, CASCADE |
 | `bank_accounts` | A linked bank account via SePay's Open Banking connection — one webhook payload can't self-identify its FinMate user, so this table's `sepay_bank_account_id`/`account_number_hash` route an incoming webhook to the right account. `current_balance` is independent of the app-wide wallet balance, which stays computed live from `transactions`. | FK to `users`, CASCADE; unique `(provider, sepay_bank_account_id)` |
+| `cash_accounts` | The user's manually-tracked cash pocket — no external provider to sync a real balance from, unlike `bank_accounts`. `opening_balance` is a one-time, user-declared correction for cash they already had before their first transaction in Vunli (see note below the table). Created lazily on first `GET /wallet` (`get_or_create_cash_account`), not backfilled for existing users at migration time — same pattern as `users.bankhub_company_xid`. At most one per user for now; no multiple manual pockets yet. | FK to `users`, CASCADE; unique `user_id` |
 | `user_memories` | Durable qualitative facts about a user the agent has remembered across conversations (written by `remember_preference`), beyond the ~20-message replay window — never a financial number, those are always recomputed from real transaction data. Rolling cap of 50/user, oldest evicted first. User can view/delete their own via Settings. | FK to `users`, CASCADE |
 | `audit_logs` | Every state-changing action, HITL or direct. `action_payload` (JSON) holds the exact write to apply — this is what makes a `propose_*` tool "propose, don't write": the row exists with `approval=pending` and nothing else happens until `/proposals/{id}/approve` reads this payload and applies it for real. | `user_id` SET NULL (audit trail survives account deletion) |
 | `notifications` | Write-triggered nudges (budget crossed 90%/100%, goal milestone, spending-pattern/payday/impulse-purchase alerts) — created immediately by the triggering write, not on a schedule. | FK to `users`, CASCADE |
 | `recurring_transactions` | Detected repeating payment patterns (subscriptions, rent, etc.), proposed after a CSV import for the user to confirm/dismiss — never silently promoted to real transactions. | Unique `(user_id, normalized_key)` so re-detection never duplicates a pattern already seen |
 | `otp_challenges` | Short-lived email/phone verification codes for registration and password reset. `code_hash` is HMAC-SHA256 (`src/services/otp.py`) — the raw code is never persisted anywhere. | Indexed on `destination` + `created_at` for rate-limit-style lookups |
 
-Not a table: the **mocked e-wallet** has no `wallets` table at all (one existed briefly and was deliberately dropped, `alembic/versions/d93a21cab551_*.py`) — its balance is computed live as `SUM(transactions.amount)` for the user, the same "derive, never store" principle as `budgets.spent`.
+Not a table: the **mocked e-wallet** has no `wallets` table at all (one existed briefly and was deliberately dropped, `alembic/versions/d93a21cab551_*.py`) — `GET /wallet`'s `balance` is `SUM(transactions.amount)` for the user **plus** `cash_accounts.opening_balance`, still computed live rather than stored as its own derived number. The `opening_balance` addend exists because "derive from transactions alone" silently breaks the moment a user's transaction history doesn't start from zero — importing one month of a bank statement (the common case; a "sao kê" covers a date range, not the account's full history since opening) would otherwise compute a balance that's just that month's net flow, not the real account balance. `opening_balance` is the one deliberately-stored exception to "derive, never store," and only for that reason — same motivation, not a contradiction of the principle. Known follow-up, not yet built: CSV/OCR/AI-agent-created transactions don't set `cash_account_id`/`bank_account_id` (only manual entry can tag `is_cash`, only the SePay webhook sets `bank_account_id`), and there's no "transfer between accounts" transaction type yet, so moving cash into a bank account has to be recorded as two separate transactions today.
 
 ### 5. Vector Store
 - **Type:** ChromaDB (`langchain-chroma`), persisted to `data/chroma/` (gitignored, rebuilt via `scripts/ingest_knowledge.py`).

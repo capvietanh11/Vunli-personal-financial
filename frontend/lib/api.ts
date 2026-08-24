@@ -402,6 +402,7 @@ export interface Transaction {
   user_id: number;
   category_id: number | null;
   bank_account_id: number | null;
+  cash_account_id: number | null;
   tx_date: string;
   description: string;
   type: TxType;
@@ -425,6 +426,7 @@ export interface TransactionInput {
   amount: number;
   payment_method?: string | null;
   note?: string | null;
+  is_cash?: boolean;
 }
 
 export async function listTransactions(
@@ -1071,13 +1073,27 @@ export async function dismissRecurringTransaction(id: number): Promise<Recurring
 
 // ---- Wallet (MOCK — not connected to any real payment provider) ----
 
+export interface CashAccount {
+  id: number;
+  name: string;
+  opening_balance: number;
+  balance: number;
+}
+
 export interface Wallet {
   user_id: number;
   balance: number;
+  cash: CashAccount;
 }
 
 export async function getWallet(): Promise<Wallet> {
   return request('/api/v1/wallet');
+}
+
+export async function updateCashAccount(openingBalance: number): Promise<Wallet> {
+  return request('/api/v1/wallet/cash-account', {
+    method: 'PUT', body: JSON.stringify({ opening_balance: openingBalance }),
+  });
 }
 
 export async function topupWallet(amount: number): Promise<Wallet> {
