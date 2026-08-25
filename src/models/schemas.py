@@ -29,6 +29,12 @@ class ChatRequest(BaseModel):
         default=None,
         description="Phiên trò chuyện đang tiếp tục. None để bắt đầu phiên mới (server tự tạo và trả về trong response)",
     )
+    voice_mode: bool = Field(
+        default=False,
+        description="True khi người dùng đang ở chế độ giọng nói (câu trả lời sẽ được đọc thành tiếng) — "
+        "agent cần mô tả bằng lời các số liệu/nhận định chính khi gọi tool biểu đồ/widget, thay vì chỉ nói "
+        "'đã hiển thị' như khi trả lời dạng chữ (người dùng không nhìn thấy màn hình lúc đó).",
+    )
 
 
 class UserInputRequest(BaseModel):

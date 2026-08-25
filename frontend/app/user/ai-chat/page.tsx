@@ -1462,7 +1462,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { session_id, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId);
+      const { session_id, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode);
       if (activeThreadToken.current !== myThreadToken) return;
       setCurrentSessionId(session_id);
       const aiMsg: Message = {
