@@ -59,3 +59,6 @@ out/
 # AI logs — tracked structure, ignored content
 .ai-log/*.jsonl
 .ai-log/archive/
+
+# Personal Claude Code overrides (not shared with team)
+.claude/settings.local.json
