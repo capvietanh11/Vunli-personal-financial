@@ -828,11 +828,38 @@ async def chat(
         ]
         memory_messages = await _load_memory_messages(db, uid)
 
+        # A plain message in the list, not a graph-state field — create_react_agent's
+        # default state schema only has `messages`, so this is the safe way to signal
+        # per-turn context without touching that schema. Placed as its own message
+        # (not folded into build_runtime_prompt's temporal SystemMessage in graph.py)
+        # so it only applies to this one turn, not every cached agent invocation.
+        voice_mode_messages = (
+            [
+                SystemMessage(
+                    content=(
+                        "Lượt này người dùng đang ở chế độ giọng nói — câu trả lời văn bản của bạn sẽ được "
+                        "đọc thành tiếng, người dùng không nhìn thấy màn hình lúc nghe. Nếu bạn gọi bất kỳ "
+                        "tool biểu đồ/widget nào (chart_*, request_dashboard_summary, request_budget_card, "
+                        "simulate_scenario...), PHẢI mô tả bằng lời các số liệu và nhận định chính trong câu "
+                        "trả lời (ví dụ số tiền, danh mục nổi bật, xu hướng tăng/giảm) — không chỉ nói 'đã "
+                        "hiển thị biểu đồ' hay 'bạn xem hình bên dưới' như khi trả lời dạng chữ."
+                    )
+                )
+            ]
+            if request.voice_mode
+            else []
+        )
+
         # Today's date/time is injected fresh on every call via graph.py's
         # build_runtime_prompt (Vietnam-timezone-aware), not baked in here.
         agent = get_agent(uid)
         result = await agent.ainvoke(
-            {"messages": [*memory_messages, *history_messages, HumanMessage(content=request.message)]},
+            {
+                "messages": [
+                    *memory_messages, *history_messages, *voice_mode_messages,
+                    HumanMessage(content=request.message),
+                ]
+            },
             config={"callbacks": [tracker]},
         )
         messages = result["messages"]
