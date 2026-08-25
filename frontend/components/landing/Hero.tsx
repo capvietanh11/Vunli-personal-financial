@@ -75,11 +75,11 @@ export function Hero() {
             </div>
 
             <div className="mt-3 flex gap-2">
-              <div className="flex-1 rounded-lg bg-surface px-2.5 py-2 text-right">
-                <span className="text-[10.5px] font-semibold text-emerald-700">Duyệt đề xuất</span>
+              <div className="flex-1 rounded-lg bg-surface px-2.5 py-2 text-center">
+                <span className="text-xs font-semibold text-emerald-700">Duyệt đề xuất</span>
               </div>
-              <div className="flex-1 rounded-lg border border-slate-100 px-2.5 py-2 text-right">
-                <span className="text-[10.5px] font-semibold text-muted">Để sau</span>
+              <div className="flex-1 rounded-lg border border-slate-100 px-2.5 py-2 text-center">
+                <span className="text-xs font-semibold text-muted">Để sau</span>
               </div>
             </div>
           </div>

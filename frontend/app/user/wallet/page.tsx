@@ -199,7 +199,7 @@ export default function WalletPage() {
       {notice && <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{notice}</div>}
 
       {/* Balance */}
-      <div className="bg-white border border-slate-100 shadow-sm rounded-2xl p-6 flex items-center gap-4">
+      <div className="bg-white border border-slate-100 shadow-sm rounded-2xl p-6 flex items-center gap-4 hover-lift transition-fast">
         <div className="w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center flex-shrink-0">
           <WalletIcon className="w-7 h-7 text-emerald-600" />
         </div>
@@ -211,7 +211,7 @@ export default function WalletPage() {
       </div>
 
       {/* Cash account */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Banknote className="w-4 h-4 text-amber-600" />
@@ -229,7 +229,7 @@ export default function WalletPage() {
         </p>
 
         {!editingCash ? (
-          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
+          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover-lift transition-fast">
             <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg flex-shrink-0 bg-amber-50">💵</div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-slate-900">{fmt(wallet?.cash.balance ?? 0)}</p>
@@ -254,7 +254,7 @@ export default function WalletPage() {
       </div>
 
       {/* Linked bank accounts */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Landmark className="w-4 h-4 text-blue-600" />
@@ -277,7 +277,7 @@ export default function WalletPage() {
         ) : (
           <div className="space-y-2">
             {bankAccounts.map(acc => (
-              <div key={acc.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
+              <div key={acc.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover-lift transition-fast">
                 <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg flex-shrink-0 bg-blue-50">🏦</div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
@@ -297,7 +297,7 @@ export default function WalletPage() {
                   </p>
                 </div>
                 <button onClick={() => handleUnlinkBank(acc)} aria-label={`Hủy liên kết ${acc.bank_name}`}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast">
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast hover-lift-sm">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
               </div>
@@ -307,7 +307,7 @@ export default function WalletPage() {
       </div>
 
       {/* Top up */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 max-w-sm">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 max-w-sm hover-lift transition-fast">
         <div className="flex items-center gap-2 mb-1">
           <h3 className="font-semibold text-slate-900 text-sm">Nạp tiền (mock)</h3>
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold uppercase tracking-wide">Mock</span>

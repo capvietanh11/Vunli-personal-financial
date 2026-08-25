@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Menu, X } from 'lucide-react';
 import type { AdminRole } from '@/lib/api';
+import { BackToTop } from './BackToTop';
 
 interface Props {
   adminRole: AdminRole | null;
@@ -27,6 +28,7 @@ const navItems = [
 export default function AdminSidebarLayout({ adminRole, logout, children }: Props) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const effectiveRole = adminRole ?? 'super_admin';
   const roleLabel = effectiveRole === 'super_admin' ? 'Super Admin' : effectiveRole === 'reviewer' ? 'Reviewer' : 'Read-only';
 
@@ -101,10 +103,12 @@ export default function AdminSidebarLayout({ adminRole, logout, children }: Prop
             </div>
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-6">
           {children}
         </div>
       </main>
+
+      <BackToTop containerRef={scrollRef} />
     </div>
   );
 }

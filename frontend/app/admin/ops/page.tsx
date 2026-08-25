@@ -113,7 +113,7 @@ export default function OpsPage() {
       </section>
 
       {/* AI kill switch */}
-      <section className={`rounded-2xl border p-5 ${chatEnabled?.chat_enabled === false ? 'border-red-200 bg-red-50' : 'border-slate-100 bg-white'}`}>
+      <section className={`rounded-2xl border p-5 hover-lift transition-fast ${chatEnabled?.chat_enabled === false ? 'border-red-200 bg-red-50' : 'border-slate-100 bg-white'}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${chatEnabled?.chat_enabled === false ? 'bg-red-100 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}><Power className="h-5 w-5" /></div>
@@ -144,7 +144,7 @@ export default function OpsPage() {
       </section>
 
       {/* Cost circuit breaker */}
-      <section className="rounded-2xl border border-slate-100 bg-white p-5">
+      <section className="rounded-2xl border border-slate-100 bg-white p-5 hover-lift transition-fast">
         <div className="flex items-center gap-3 mb-1">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><ShieldAlert className="h-5 w-5" /></div>
           <div>
@@ -183,7 +183,7 @@ export default function OpsPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {data?.alerts.map(alert => (
-          <article key={alert.key} className={`rounded-2xl border p-5 ${tone[alert.status]}`}>
+          <article key={alert.key} className={`rounded-2xl border p-5 hover-lift transition-fast ${tone[alert.status]}`}>
             <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.14em] opacity-70">{alert.status}</p><h3 className="mt-1 font-semibold text-slate-900">{alert.label}</h3></div>{alert.status === 'normal' ? <CircleCheck className="h-5 w-5" /> : <CircleAlert className="h-5 w-5" />}</div>
             <p className="mt-5 text-2xl font-bold text-slate-900">{formatValue(alert)}</p>
             {alert.unit !== 'status' && <p className="mt-1 font-mono text-xs opacity-70">Ngưỡng: {alert.threshold} {alert.unit}</p>}
@@ -195,7 +195,7 @@ export default function OpsPage() {
       {!loading && !data && !error && <div className="py-16 text-center text-sm text-slate-400">Không có dữ liệu vận hành.</div>}
 
       {/* Alert history */}
-      <section className="bg-white rounded-2xl border border-slate-100 p-5">
+      <section className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <h3 className="text-slate-900 mb-1 font-semibold text-base flex items-center gap-2"><History className="w-4 h-4 text-slate-400" />Lịch sử cảnh báo</h3>
         <p className="text-xs text-slate-400 mb-4">Tối đa 50 sự kiện gần nhất — mỗi lần cảnh báo bắt đầu hoặc tự phục hồi, không phải mỗi lần kiểm tra</p>
         {history.length === 0 ? (

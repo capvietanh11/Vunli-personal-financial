@@ -212,7 +212,7 @@ export default function Budget() {
             const pct = overallBudget.limit_amount ? Math.round((overallBudget.spent / overallBudget.limit_amount) * 100) : 0;
             const st = statusColor(pct);
             return (
-              <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-5">
+              <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-5 hover-lift transition-fast">
                 <div className="flex items-start justify-between mb-3">
                   <div>
                     <p className="text-sm text-slate-500">Ngân sách tổng {periodLabel(month)}</p>
@@ -220,8 +220,8 @@ export default function Budget() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`text-sm font-bold font-mono px-3 py-1 rounded-full ${st.badge}`}>{pct}% đã dùng</span>
-                    <button onClick={() => setEditingOverall(true)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700">✎</button>
-                    <button onClick={handleDeleteOverall} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600">×</button>
+                    <button onClick={() => setEditingOverall(true)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 hover-lift-sm transition-fast">✎</button>
+                    <button onClick={handleDeleteOverall} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600 hover-lift-sm transition-fast">×</button>
                   </div>
                 </div>
                 <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
@@ -236,7 +236,7 @@ export default function Budget() {
           })()
         ) : (
           <button onClick={() => setEditingOverall(true)}
-            className="w-full flex items-center justify-between px-5 py-4 rounded-2xl border border-dashed border-slate-300 bg-white hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left">
+            className="w-full flex items-center justify-between px-5 py-4 rounded-2xl border border-dashed border-slate-300 bg-white hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast text-left hover-lift">
             <div>
               <p className="text-sm font-semibold text-slate-900">Chưa đặt ngân sách tổng cho {periodLabel(month)}</p>
               <p className="text-xs text-slate-400 mt-0.5">Đặt một giới hạn chi tiêu tổng cho cả tháng, không theo danh mục</p>
@@ -256,7 +256,7 @@ export default function Budget() {
       ) : (
         <>
           {/* Overview */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
             <div className="flex items-start justify-between mb-3">
               <div>
                 <p className="text-sm text-slate-500">Tổng ngân sách {periodLabel(month)}</p>
@@ -297,7 +297,7 @@ export default function Budget() {
               const pct = b.limit_amount ? Math.round((b.spent / b.limit_amount) * 100) : 0;
               const st = statusColor(pct);
               return (
-                <div key={b.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover:border-emerald-200 transition-fast">
+                <div key={b.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover:border-emerald-200 transition-fast hover-lift">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2.5">
                       <span className="text-xl">{categoryIcon(b.category_id)}</span>
@@ -305,8 +305,8 @@ export default function Budget() {
                     </div>
                     <div className="flex items-center gap-2">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${st.badge}`}>{st.label}</span>
-                      <button onClick={() => setEditingBudget(b)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700">✎</button>
-                      <button onClick={() => handleDelete(b)} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600">×</button>
+                      <button onClick={() => setEditingBudget(b)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 hover-lift-sm transition-fast">✎</button>
+                      <button onClick={() => handleDelete(b)} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600 hover-lift-sm transition-fast">×</button>
                     </div>
                   </div>
 

@@ -42,6 +42,40 @@
   box-sizing: border-box;
 }
 
+/* Buttons and selects don't get a pointer cursor by default in Tailwind's
+   preflight (removed in v3+ for accessibility reasons) — every clickable
+   control across the app should still show the hand cursor on hover so it
+   reads as interactive. Text inputs are deliberately excluded — they keep the
+   native text (I-beam) cursor, which is the correct affordance for typing. */
+button:not(:disabled),
+select:not(:disabled),
+input[type="month"]:not(:disabled),
+input[type="date"]:not(:disabled),
+input[type="week"]:not(:disabled),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+button:disabled,
+select:disabled,
+input[type="month"]:disabled,
+input[type="date"]:disabled,
+input[type="week"]:disabled,
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Chrome renders the calendar icon as a pseudo-element inside the input, which
+   doesn't automatically inherit the cursor rule above. */
+input[type="month"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="week"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
 html, body {
   height: 100%;
   margin: 0;
@@ -86,6 +120,34 @@ body {
 /* Transition defaults */
 .transition-fast {
   transition: all 0.15s ease;
+}
+
+/* Site-wide hover feel: cards lift with a deeper shadow, icon buttons scale up
+   slightly. Applied alongside .transition-fast so the lift itself animates. */
+.hover-lift {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 24px -8px rgb(15 23 42 / 0.12);
+}
+
+.hover-lift-sm {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.hover-lift-sm:hover {
+  transform: scale(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-lift,
+  .hover-lift-sm {
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .hover-lift:hover,
+  .hover-lift-sm:hover {
+    transform: none;
+  }
 }
 
 /* Chart tooltip */

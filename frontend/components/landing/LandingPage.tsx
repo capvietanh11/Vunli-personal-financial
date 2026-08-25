@@ -7,6 +7,7 @@ import { TrustChat } from "./TrustChat";
 import { Faq } from "./Faq";
 import { FinalCta } from "./FinalCta";
 import { Footer } from "./Footer";
+import { BackToTop } from "../BackToTop";
 
 export function LandingPage() {
   return (
@@ -20,6 +21,7 @@ export function LandingPage() {
       <Faq />
       <FinalCta />
       <Footer />
+      <BackToTop />
     </div>
   );
 }

@@ -182,7 +182,7 @@ export default function Reports() {
         {summaryCards.map(c => {
           const chg = pctChange(c.value, c.prevValue);
           return (
-            <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
+            <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm hover-lift transition-fast">
               <div className="flex items-center justify-between mb-2">
                 <c.icon className="w-5 h-5" style={{ color: c.color }} />
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${chg >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}`}>
@@ -199,7 +199,7 @@ export default function Reports() {
       </div>
 
       {/* AI Insight */}
-      <div className="bg-gradient-to-r from-violet-50 to-purple-50 border border-violet-200 rounded-2xl p-5">
+      <div className="bg-gradient-to-r from-violet-50 to-purple-50 border border-violet-200 rounded-2xl p-5 hover-lift transition-fast">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center flex-shrink-0"><Bot className="w-5 h-5 text-violet-600" /></div>
           <div className="flex-1">
@@ -220,7 +220,7 @@ export default function Reports() {
 
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover-lift transition-fast">
           <h3 className="font-semibold text-slate-900 mb-4">Thu nhập vs Chi tiêu</h3>
           {chartData.length === 0 ? (
             <p className="text-sm text-slate-400 py-10 text-center">Chưa có dữ liệu giao dịch.</p>
@@ -238,7 +238,7 @@ export default function Reports() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover-lift transition-fast">
           <h3 className="font-semibold text-slate-900 mb-4">Chi tiêu theo danh mục</h3>
           {catData.length === 0 ? (
             <p className="text-sm text-slate-400 py-10 text-center">Chưa có chi tiêu tháng này.</p>
@@ -267,7 +267,7 @@ export default function Reports() {
 
       {/* Top transactions + Category comparison */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover-lift transition-fast">
           <h3 className="font-semibold text-slate-900 mb-4">Giao dịch lớn nhất</h3>
           {topTx.length === 0 ? (
             <p className="text-sm text-slate-400">Chưa có giao dịch chi tiêu tháng này.</p>
@@ -289,7 +289,7 @@ export default function Reports() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover-lift transition-fast">
           <h3 className="font-semibold text-slate-900 mb-4">So sánh với tháng trước</h3>
           {catData.length === 0 ? (
             <p className="text-sm text-slate-400">Chưa có dữ liệu để so sánh.</p>

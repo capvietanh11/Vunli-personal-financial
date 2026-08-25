@@ -75,7 +75,7 @@ function RecurringCard({
     .sort((a, b) => a.next_expected_date.localeCompare(b.next_expected_date));
 
   return (
-    <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
+    <div className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] hover-lift transition-fast">
       <div className="flex items-center justify-between mb-3">
         <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 text-slate-400"><RepeatIcon /><span className="text-slate-900">Giao dịch định kỳ</span></span>
         <div className="flex items-center gap-2.5 flex-shrink-0">
@@ -96,11 +96,11 @@ function RecurringCard({
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button onClick={() => onConfirm(r.id)} title="Xác nhận"
-                  className="w-7 h-7 rounded-lg bg-rhythm-400 text-white flex items-center justify-center hover:bg-rhythm-900 transition-fast">
+                  className="w-7 h-7 rounded-lg bg-rhythm-400 text-white flex items-center justify-center hover:bg-rhythm-900 transition-fast hover-lift-sm">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5" /></svg>
                 </button>
                 <button onClick={() => onDismiss(r.id)} title="Bỏ qua"
-                  className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center hover:bg-slate-200 transition-fast">
+                  className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center hover:bg-slate-200 transition-fast hover-lift-sm">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
                 </button>
               </div>
@@ -367,11 +367,11 @@ export default function Dashboard() {
       nhiều nhất trên trang: cảnh báo vượt ngân sách nên thấy ngay, không phải cuộn hết
       các biểu đồ khác mới thấy. */}
       {insights.length > 0 && (
-        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
+        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] hover-lift transition-fast">
           <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2 mb-3.5"><AlertBellIcon /> Điều cần chú ý</span>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {insights.map((insight: Insight) => (
-              <div key={insight.id} className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5">
+              <div key={insight.id} className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5 hover-lift transition-fast">
                 <p className="text-[12.5px] font-semibold text-slate-900">{insight.message}</p>
                 <p className="text-[11.5px] text-slate-500 mt-1 leading-relaxed">{insight.evidence}</p>
                 <button onClick={() => router.push(insight.action.href)}
@@ -419,7 +419,7 @@ export default function Dashboard() {
       </div>
 
       {/* CASH FLOW DIAGRAM */}
-      <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px]">
+      <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] hover-lift transition-fast">
         <div className="flex items-center justify-between mb-4">
           <span className="text-[13.5px] font-semibold text-slate-900 flex items-center gap-2"><WalletIcon /> Dòng tiền {monthLabel(period).toLowerCase()}</span>
           <span className="text-[11.5px] text-slate-400">Thu nhập {fmt(cashFlow.income)}</span>
@@ -460,7 +460,7 @@ export default function Dashboard() {
 
       {/* SAVINGS RATE + BUDGET HEALTH — compact score cards, minimal copy */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-[18px]">
-        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col items-center text-center min-w-0">
+        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col items-center text-center min-w-0 hover-lift transition-fast">
           <div className="flex items-center gap-2.5 mb-1 w-full">
             <div className="w-[30px] h-[30px] rounded-[9px] bg-rhythm-50 text-rhythm-900 flex items-center justify-center flex-shrink-0"><TargetIcon /></div>
             <span className="text-[13.5px] font-semibold text-slate-900">Tỷ lệ tiết kiệm</span>
@@ -492,7 +492,7 @@ export default function Dashboard() {
           </p>
         </section>
 
-        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0 hover-lift transition-fast">
           <div className="flex items-center gap-2.5 mb-1">
             <div className="w-[30px] h-[30px] rounded-[9px] bg-rhythm-50 text-rhythm-900 flex items-center justify-center flex-shrink-0"><ShieldIcon /></div>
             <span className="text-[13.5px] font-semibold text-slate-900">Điểm sức khỏe ngân sách</span>
@@ -531,7 +531,7 @@ export default function Dashboard() {
 
       {/* CHARTS — trend + category breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-[18px]">
-        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0 hover-lift transition-fast">
           <div className="flex items-center gap-2.5 mb-4">
             <div className="w-[30px] h-[30px] rounded-[9px] bg-rhythm-50 text-rhythm-900 flex items-center justify-center flex-shrink-0"><TrendUpIcon /></div>
             <span className="text-[13.5px] font-semibold text-slate-900">Xu hướng thu chi</span>
@@ -560,7 +560,7 @@ export default function Dashboard() {
           )}
         </section>
 
-        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0">
+        <section className="bg-white border border-slate-100 shadow-sm rounded-[20px] p-[18px] flex flex-col min-w-0 hover-lift transition-fast">
           <div className="flex items-center gap-2.5 mb-4">
             <div className="w-[30px] h-[30px] rounded-[9px] bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0"><PieIcon /></div>
             <span className="text-[13.5px] font-semibold text-slate-900">Phân bổ theo danh mục</span>

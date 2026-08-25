@@ -74,7 +74,7 @@ export default function DemoData() {
       {loading || !status ? (
         <div className="py-16 text-center text-slate-400 text-sm">Đang tải trạng thái dữ liệu...</div>
       ) : (
-        <div className={`bg-white rounded-2xl border p-5 transition-fast ${status.seeded ? 'border-emerald-200' : 'border-slate-100'}`}>
+        <div className={`bg-white rounded-2xl border p-5 transition-fast hover-lift ${status.seeded ? 'border-emerald-200' : 'border-slate-100'}`}>
           <div className="flex items-start justify-between mb-3">
             <div>
               <h3 className="font-semibold text-slate-900 text-base">Dữ liệu demo cơ bản</h3>
@@ -104,7 +104,7 @@ export default function DemoData() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-100 p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 text-base mb-3">Thao tác khác</h3>
         <div className="flex gap-3 flex-wrap">
           <button onClick={() => setConfirmReset(true)} disabled={resetting || seeding} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-200 text-sm font-semibold text-red-600 hover:bg-red-50 transition-fast disabled:opacity-50">

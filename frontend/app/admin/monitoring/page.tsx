@@ -82,7 +82,7 @@ export default function AdminMonitoring() {
           { label: 'Active 30 ngày', value: fmtInt(userMetrics.active_30d), icon: Activity, color: 'text-sky-600' },
           { label: 'Chưa từng dùng', value: fmtInt(userMetrics.inactive_users), icon: UserMinus, color: 'text-slate-400' },
         ].map(c => (
-          <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4">
+          <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-start gap-3">
               <div className={`w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 ${c.color}`}><c.icon className="w-5 h-5" /></div>
               <div className="min-w-0">
@@ -95,7 +95,7 @@ export default function AdminMonitoring() {
       </div>
 
       {/* New vs active users, daily */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
           <h3 className="text-slate-900 font-semibold text-base">Người dùng mới &amp; hoạt động theo ngày</h3>
           <div className="flex items-center gap-4">
@@ -123,7 +123,7 @@ export default function AdminMonitoring() {
       </div>
 
       {/* Feature usage */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <h3 className="text-slate-900 mb-1 font-semibold text-base">Tính năng được dùng nhiều nhất</h3>
         <p className="text-xs text-slate-400 mb-4">Đếm thật từ số bản ghi mỗi tính năng tạo ra — dùng làm cơ sở ưu tiên cải thiện.</p>
         <div className="space-y-2.5">
@@ -140,7 +140,7 @@ export default function AdminMonitoring() {
       </div>
 
       {/* Revenue (mock) */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <div className="flex items-center gap-2 mb-1">
           <h3 className="text-slate-900 font-semibold text-base">Doanh thu &amp; gói đăng ký</h3>
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold uppercase tracking-wide">Mock</span>
@@ -148,11 +148,11 @@ export default function AdminMonitoring() {
         <p className="text-xs text-slate-400 mb-4">App chưa có hệ thống thanh toán thật — số liệu mô phỏng theo tổng số người dùng thật, chỉ để demo bố cục.</p>
 
         <div className="grid grid-cols-2 gap-4 mb-5">
-          <div className="rounded-xl border border-slate-100 p-4">
+          <div className="rounded-xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-center gap-2 text-slate-400 mb-1"><DollarSign className="w-4 h-4" /><span className="text-xs">Tổng doanh thu (tháng)</span></div>
             <p className="text-xl font-bold text-slate-900">{fmtVnd(revenue.total_revenue)}</p>
           </div>
-          <div className="rounded-xl border border-slate-100 p-4">
+          <div className="rounded-xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-center gap-2 text-slate-400 mb-1"><TrendingUp className="w-4 h-4" /><span className="text-xs">Tổng thuê bao</span></div>
             <p className="text-xl font-bold text-slate-900">{fmtInt(revenue.total_subscriptions)}</p>
           </div>

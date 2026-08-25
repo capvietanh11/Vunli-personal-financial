@@ -148,7 +148,7 @@ export default function Settings() {
         <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-4">Thông tin cá nhân</h3>
         <div className="flex items-center gap-4 mb-5">
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-bold" style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
@@ -180,7 +180,7 @@ export default function Settings() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-1">Nhịp lương</h3>
         <p className="text-xs text-slate-400 mb-4">
           Cho Vunli biết ngày nhận lương để trang Tổng quan tính "còn bao nhiêu ngày tới kỳ lương" và "chi được bao nhiêu/ngày" chính xác ngay — không cần chờ phát hiện tự động. Bạn cũng có thể nói thẳng trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng".
@@ -207,7 +207,7 @@ export default function Settings() {
         </button>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-4">Bảo mật</h3>
         {me?.auth_provider === 'google' ? (
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
@@ -263,7 +263,7 @@ export default function Settings() {
         )}
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-1">Thông báo</h3>
         <p className="text-xs text-slate-400 mb-4">Tùy chọn hiển thị trên trình duyệt này — chưa đồng bộ qua email/thiết bị khác.</p>
         {[
@@ -284,7 +284,7 @@ export default function Settings() {
         ))}
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-1">Bộ nhớ AI</h3>
         <p className="text-xs text-slate-400 mb-4">
           Những điều Vunli AI đã ghi nhớ về bạn qua các lần trò chuyện (sở thích, hoàn cảnh, mục tiêu dài hạn) — không bao giờ là số liệu tài chính, số đó luôn tính lại từ dữ liệu thật. Bạn có thể xóa bất kỳ mục nào.
@@ -294,12 +294,12 @@ export default function Settings() {
         ) : (
           <div className="space-y-2">
             {myMemories.map(mem => (
-              <div key={mem.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100">
+              <div key={mem.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100 hover-lift transition-fast">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-slate-900">{mem.content}</p>
                 </div>
                 <button onClick={() => handleDeleteMemory(mem)} aria-label="Xóa điều đã ghi nhớ"
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast flex-shrink-0">
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-fast flex-shrink-0 hover-lift-sm">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
               </div>

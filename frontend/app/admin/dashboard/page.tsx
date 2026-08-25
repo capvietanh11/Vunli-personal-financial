@@ -66,7 +66,7 @@ export default function AdminDashboard() {
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
         {statCards.map(s => (
-          <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4">
+          <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-start gap-3">
               <div className={`w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 ${s.color}`}><s.icon className="w-5 h-5" /></div>
               <div className="min-w-0">
@@ -81,7 +81,7 @@ export default function AdminDashboard() {
 
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base">Lần gọi Agent theo ngày (7 ngày)</h3>
           <div className="flex items-end gap-2.5 h-[160px]">
             {stats.calls_by_day.map(d => {
@@ -104,7 +104,7 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base">Agent Logs gần đây</h3>
           {recentLogs.length === 0 ? (
             <p className="text-sm text-slate-400">Chưa có agent log nào.</p>
@@ -130,7 +130,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Tool reliability */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-5">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <h3 className="text-slate-900 mb-4 font-semibold text-base">Độ tin cậy theo Tool</h3>
         {toolStats.length === 0 ? (
           <p className="text-sm text-slate-400">Chưa có lượt gọi tool nào được ghi nhận.</p>
@@ -176,7 +176,7 @@ export default function AdminDashboard() {
             desc: stats.database_status === 'online' ? 'Kết nối SQLite/PostgreSQL bình thường' : 'Không kết nối được cơ sở dữ liệu — kiểm tra ngay',
           },
         ].map(s => (
-          <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4 flex items-start gap-3">
+          <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4 flex items-start gap-3 hover-lift transition-fast">
             <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 animate-pulse ${s.status === 'online' ? 'bg-emerald-500' : 'bg-red-500'}`} />
             <div>
               <p className="text-sm font-semibold text-slate-900">{s.label}</p>

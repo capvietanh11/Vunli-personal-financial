@@ -163,7 +163,7 @@ export default function Goals() {
       )}
 
       {/* AI recommendation */}
-      <div className="bg-white border border-emerald-100 rounded-2xl shadow-sm p-5">
+      <div className="bg-white border border-emerald-100 rounded-2xl shadow-sm p-5 hover-lift transition-fast">
         <div className="flex items-start gap-3">
           <Bot className="w-5 h-5 text-emerald-600 flex-shrink-0" />
           <div>
@@ -187,7 +187,7 @@ export default function Goals() {
             const pct = g.target_amount ? Math.round((g.saved_amount / g.target_amount) * 100) : 0;
             const remaining = g.target_amount - g.saved_amount;
             return (
-              <div key={g.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover:border-emerald-200 transition-fast">
+              <div key={g.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover:border-emerald-200 transition-fast hover-lift">
                 <div className="flex items-start justify-between mb-4">
                   <div>
                     <span className="text-3xl block mb-2">{g.icon}</span>
@@ -196,8 +196,8 @@ export default function Goals() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">{pct}%</span>
-                    <button onClick={() => setEditingGoal(g)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700">✎</button>
-                    <button onClick={() => handleDelete(g)} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600">×</button>
+                    <button onClick={() => setEditingGoal(g)} title="Chỉnh sửa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 hover-lift-sm transition-fast">✎</button>
+                    <button onClick={() => handleDelete(g)} title="Xóa" className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500 hover:bg-red-100 hover:text-red-600 hover-lift-sm transition-fast">×</button>
                   </div>
                 </div>
 
@@ -227,7 +227,7 @@ export default function Goals() {
 
           {/* Add new card */}
           <button onClick={() => setShowCreate(true)}
-            className="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-5 flex flex-col items-center justify-center gap-3 text-slate-400 hover:border-emerald-300 hover:text-emerald-600 transition-fast min-h-48">
+            className="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-5 flex flex-col items-center justify-center gap-3 text-slate-400 hover:border-emerald-300 hover:text-emerald-600 transition-fast min-h-48 hover-lift">
             <div className="w-12 h-12 rounded-full border-2 border-current flex items-center justify-center text-2xl">+</div>
             <p className="text-sm font-medium">Thêm mục tiêu mới</p>
           </button>
