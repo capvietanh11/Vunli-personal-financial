@@ -266,7 +266,7 @@ export default function LoginPage() {
 
             <div className="grid grid-cols-2 gap-4">
               {features.map((feature) => (
-                <div key={feature.title} className="min-h-28 rounded-2xl border border-white/15 bg-white/10 p-4">
+                <div key={feature.title} className="min-h-28 rounded-2xl border border-white/15 bg-white/10 p-4 hover-lift transition-fast">
                   {feature.visual}
                   <h2 className="mt-2.5 font-semibold">{feature.title}</h2>
                   <p className="mt-1 text-sm leading-5 text-white/70">{feature.description}</p>
@@ -311,7 +311,7 @@ export default function LoginPage() {
                   <input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)}
                     className="h-12 w-full rounded-xl border border-slate-200 px-4 pr-12 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                     placeholder="••••••••" />
-                  <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-400 hover:text-emerald-600" aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>
+                  <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-400 hover:text-emerald-600 hover-lift-sm transition-fast" aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
                   </button>
                 </div>
@@ -351,7 +351,7 @@ export default function LoginPage() {
             {showDemo && (
               <div className="mt-4 grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
                 {demoAccounts.map((account) => (
-                  <button key={account.email} type="button" onClick={() => { setIdentifier(account.email); setPassword(account.password); setShowDemo(false); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 hover:border-emerald-300 hover:text-emerald-700">
+                  <button key={account.email} type="button" onClick={() => { setIdentifier(account.email); setPassword(account.password); setShowDemo(false); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 hover:border-emerald-300 hover:text-emerald-700 hover-lift transition-fast">
                     <span className="block font-semibold">{account.label}</span>
                     {account.email}
                   </button>

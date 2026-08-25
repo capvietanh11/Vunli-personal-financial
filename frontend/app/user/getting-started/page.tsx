@@ -43,7 +43,7 @@ export default function GettingStarted() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {steps.map((step, i) => (
-          <div key={step.title} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+          <div key={step.title} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
             <div className="flex items-center gap-2 mb-3">
               <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
                 <step.icon className="w-5 h-5 text-emerald-600" />
@@ -56,12 +56,12 @@ export default function GettingStarted() {
         ))}
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 hover-lift transition-fast">
         <p className="text-sm font-semibold text-slate-900 mb-1">Bạn muốn bắt đầu bằng cách nào?</p>
         <p className="text-xs text-slate-400 mb-4">Cả hai cách đều dùng được ngay — chọn cách nào tiện với bạn hơn, không có cách nào bắt buộc.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <button onClick={() => router.push('/user/import-csv')}
-            className="text-left flex items-start gap-3 p-4 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast group">
+            className="text-left flex items-start gap-3 p-4 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast group hover-lift">
             <div className="w-10 h-10 rounded-lg bg-violet-50 flex items-center justify-center flex-shrink-0">
               <FileSpreadsheet className="w-5 h-5 text-violet-600" />
             </div>
@@ -71,7 +71,7 @@ export default function GettingStarted() {
             </div>
           </button>
           <button onClick={() => router.push('/user/ai-chat')}
-            className="text-left flex items-start gap-3 p-4 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast group">
+            className="text-left flex items-start gap-3 p-4 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition-fast group hover-lift">
             <div className="w-10 h-10 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
               <Receipt className="w-5 h-5 text-emerald-600" />
             </div>

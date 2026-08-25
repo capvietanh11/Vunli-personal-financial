@@ -144,7 +144,7 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
               </div>
             </>
           );
-          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm transition-fast";
+          const rowClass = "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm transition-fast hover-lift";
           return c.url ? (
             <a key={citationKey(c)} href={c.url} target="_blank" rel="noreferrer" title={c.cited_text ?? c.title}
               className={`${rowClass} hover:border-emerald-300 hover:shadow`}>
@@ -164,7 +164,7 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
 function MiniChart({ chart }: { chart: ChartData }) {
   if (chart.chart_type === 'pie') {
     return (
-      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[340px]">
+      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[340px] hover-lift transition-fast">
         <p className="text-xs font-semibold text-slate-900 mb-2">{chart.title}</p>
         <ResponsiveContainer width="100%" height={160}>
           <PieChart>
@@ -197,7 +197,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
 
   if (chart.chart_type === 'line') {
     return (
-      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
         <p className="text-xs font-semibold text-slate-900 mb-2">{chart.title}</p>
         <ResponsiveContainer width="100%" height={180}>
           <LineChart data={chart.data}>
@@ -219,7 +219,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
     : chart.data;
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-semibold text-slate-900">{chart.title}</p>
         <div className="flex items-center gap-3">
@@ -266,7 +266,7 @@ function MiniDashboard({ data }: { data: DashboardSummary }) {
   const goalsPct = data.goals.total_target > 0 ? Math.round((data.goals.total_saved / data.goals.total_target) * 100) : null;
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
       <p className="text-xs font-semibold text-slate-900 mb-3">Tổng quan tháng {data.period}</p>
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl bg-emerald-50 p-2.5">
@@ -319,7 +319,7 @@ function MiniBudgetCard({ card }: { card: BudgetCard }) {
   const pct = card.limit > 0 ? Math.min(100, Math.round((card.spent / card.limit) * 100)) : 0;
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[320px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[320px] hover-lift transition-fast">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-full flex items-center justify-center text-lg flex-shrink-0" style={{ background: `${card.color}1a` }}>
           {card.icon || '💰'}
@@ -350,7 +350,7 @@ function MiniGoalSimulation({ data }: { data: GoalSimulation }) {
   const positive = data.extra_monthly_savings >= 0;
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
       <p className="text-xs font-semibold text-slate-900 mb-2">Mô phỏng what-if</p>
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="rounded-xl bg-slate-50 p-2.5">
@@ -421,7 +421,7 @@ function MiniTransactionList({ data, onPick }: { data: TransactionListData; onPi
     : 'Danh sách giao dịch';
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden w-full max-w-[560px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden w-full max-w-[560px] hover-lift transition-fast">
       <div className="flex items-center justify-between px-4 py-3">
         <div>
           <p className="text-xs font-semibold text-slate-900">{title}</p>
@@ -489,7 +489,7 @@ function MiniTransactionDetail({ data }: { data: TransactionDetail }) {
   const statusLabel = data.status === 'hoan_thanh' ? 'Hoàn thành' : 'Chờ xử lý';
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
       <div className="flex items-center justify-between mb-3">
         <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold">{data.code}</span>
         <span className="text-[10px] text-slate-400">{statusLabel}</span>
@@ -533,7 +533,7 @@ function MiniTopExpenseCompare({ data, onPick }: { data: TopExpenseCompare; onPi
     <button
       key={tx.code}
       onClick={() => onPick(`Xem chi tiết giao dịch ${tx.code}`)}
-      className={`flex-1 min-w-0 text-left rounded-2xl p-4 transition-fast ${
+      className={`flex-1 min-w-0 text-left rounded-2xl p-4 transition-fast hover-lift ${
         highlight
           ? 'bg-white border-[1.5px] border-emerald-200 shadow-[0_4px_10px_-2px_rgba(16,185,129,0.15)]'
           : 'bg-white border border-slate-100 shadow-sm hover:bg-slate-50'
@@ -606,7 +606,7 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
   }
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px] hover-lift transition-fast">
       <p className="text-xs font-semibold text-slate-900 mb-3">Thông tin nhận dạng từ hóa đơn</p>
       <div className="space-y-2">
         <input type="text" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
@@ -676,7 +676,7 @@ function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
   }
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px] hover-lift transition-fast">
       <p className="text-xs font-semibold text-slate-900 mb-3">Xem trước file sao kê</p>
       <div className="grid grid-cols-3 gap-2 mb-3">
         <div className="text-center p-2 rounded-lg bg-slate-50"><p className="text-lg font-bold text-slate-900">{preview.total}</p><p className="text-[10px] text-slate-400">Tổng dòng</p></div>
@@ -751,7 +751,7 @@ function MiniDatePicker({ onSelect }: { onSelect: (isoDate: string) => void }) {
   }
 
   return (
-    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[300px]">
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[300px] hover-lift transition-fast">
       <div className="flex items-center justify-between mb-3">
         <button type="button" onClick={() => setViewDate(new Date(year, month - 1, 1))}
           className="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-fast">‹</button>
@@ -1768,7 +1768,7 @@ export default function AiChat() {
       <div className="px-4 py-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
         <span className="text-sm font-bold text-slate-900">Lịch sử hoạt động</span>
         <button onClick={() => setHistoryPanelOpen(false)} title="Đóng"
-          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-slate-100 transition-fast">
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-slate-100 transition-fast hover-lift-sm">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
       </div>
@@ -1783,7 +1783,7 @@ export default function AiChat() {
             <div className="px-2 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{group.label}</div>
             {group.items.map(s => (
               <button key={s.id} type="button" onClick={() => handleSelectSession(s.id)}
-                className={`w-full flex items-center gap-2.5 px-2 py-2.5 rounded-lg text-left transition-fast group ${
+                className={`w-full flex items-center gap-2.5 px-2 py-2.5 rounded-lg text-left transition-fast hover-lift group ${
                   s.id === currentSessionId ? 'bg-emerald-50' : 'hover:bg-slate-50'
                 }`}>
                 <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${s.id === currentSessionId ? 'bg-emerald-100' : 'bg-slate-100'}`}>
@@ -1796,7 +1796,7 @@ export default function AiChat() {
                   <div className="text-[11px] text-slate-400 mt-0.5">{sessionTimeLabel(s.updated_at)}</div>
                 </div>
                 <span onClick={e => handleDeleteSession(e, s.id)} title="Xóa cuộc trò chuyện"
-                  className="opacity-0 group-hover:opacity-100 flex-shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-red-50 transition-fast">
+                  className="opacity-0 group-hover:opacity-100 flex-shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-red-50 transition-fast hover-lift-sm">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3,6 5,6 21,6" /><path d="M19,6v14a2,2 0 01-2,2H7a2,2 0 01-2-2V6m3,0V4a2,2 0 012-2h4a2,2 0 012,2v2" /></svg>
                 </span>
               </button>

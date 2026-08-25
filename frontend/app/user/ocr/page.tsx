@@ -161,7 +161,7 @@ export default function Ocr() {
       {(stage === 'scanning' || stage === 'review' || stage === 'confirming') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Receipt preview */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
             <h3 className="font-semibold text-slate-900 mb-3">Xem trước hóa đơn</h3>
             <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 text-center min-h-60 flex flex-col items-center justify-center overflow-hidden">
               {previewUrl ? (
@@ -188,7 +188,7 @@ export default function Ocr() {
           </div>
 
           {/* Extracted data */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
             <div className="flex items-center gap-2 mb-4">
               <h3 className="font-semibold text-slate-900">Thông tin nhận dạng</h3>
               {scanResult && (
@@ -256,7 +256,7 @@ export default function Ocr() {
       )}
 
       {stage === 'done' && saved && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 text-center max-w-sm mx-auto">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 text-center max-w-sm mx-auto hover-lift transition-fast">
           <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="var(--color-success)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </div>

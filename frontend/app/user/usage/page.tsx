@@ -67,7 +67,7 @@ export default function Usage() {
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map(c => (
-          <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
+          <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm hover-lift transition-fast">
             <div className="w-9 h-9 rounded-lg flex items-center justify-center mb-3" style={{ background: `${c.color}1a` }}>
               <c.icon className="w-5 h-5" style={{ color: c.color }} />
             </div>
@@ -78,7 +78,7 @@ export default function Usage() {
       </div>
 
       {/* Trend chart */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-4">
           Lượt gọi theo ngày — {monthLabel(usage.period)}
         </h3>
@@ -103,7 +103,7 @@ export default function Usage() {
       </div>
 
       {/* Billing placeholder — honest "not built yet", not fake data */}
-      <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-5">
+      <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-5 hover-lift transition-fast">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0">
             <CreditCard className="w-5 h-5 text-slate-400" />

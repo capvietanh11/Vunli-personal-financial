@@ -63,7 +63,7 @@ export default function AiOversightPage() {
 
       {/* Headline stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-4">
+        <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0 text-amber-600"><AlertTriangle className="w-5 h-5" /></div>
             <div className="min-w-0">
@@ -73,7 +73,7 @@ export default function AiOversightPage() {
             </div>
           </div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-100 p-4">
+        <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0 text-emerald-600"><CheckCircle2 className="w-5 h-5" /></div>
             <div className="min-w-0">
@@ -83,7 +83,7 @@ export default function AiOversightPage() {
             </div>
           </div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-100 p-4">
+        <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-violet-50 flex items-center justify-center flex-shrink-0 text-violet-600"><ShieldCheck className="w-5 h-5" /></div>
             <div className="min-w-0">
@@ -93,7 +93,7 @@ export default function AiOversightPage() {
             </div>
           </div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-100 p-4">
+        <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-sky-50 flex items-center justify-center flex-shrink-0 text-sky-600"><DollarSign className="w-5 h-5" /></div>
             <div className="min-w-0">
@@ -107,7 +107,7 @@ export default function AiOversightPage() {
 
       {/* Needs-review by source + proposals by type */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-1 font-semibold text-base">Giao dịch cần xem lại — theo nguồn</h3>
           <p className="text-xs text-slate-400 mb-4">Nơi phần lớn gánh nặng rà soát thủ công đang đến từ đâu</p>
           {data.needs_review_by_source.length === 0 ? (
@@ -132,7 +132,7 @@ export default function AiOversightPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-1 font-semibold text-base">Đề xuất AI — theo loại</h3>
           <p className="text-xs text-slate-400 mb-4">Tất cả thời gian · {data.proposals_total} đề xuất</p>
           {data.proposals_by_type.length === 0 ? (
@@ -160,7 +160,7 @@ export default function AiOversightPage() {
 
       {/* Tool health trend + feedback trend */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base">Sức khỏe Tool (7 ngày)</h3>
           <div className="flex items-end gap-2.5 h-[140px]">
             {data.tool_health_trend.map(d => {
@@ -183,7 +183,7 @@ export default function AiOversightPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base">Phản hồi người dùng (7 ngày)</h3>
           {maxFeedback <= 1 && data.feedback_trend.every(d => d.up + d.down === 0) ? (
             <p className="text-sm text-slate-400">Chưa có phản hồi nào trong 7 ngày qua.</p>
@@ -216,7 +216,7 @@ export default function AiOversightPage() {
 
       {/* Top failing tools + slowest tools + recent failures */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-red-500" />Tool lỗi nhiều nhất
           </h3>
@@ -234,7 +234,7 @@ export default function AiOversightPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base flex items-center gap-2">
             <Clock className="w-4 h-4 text-amber-500" />Tool chậm nhất
           </h3>
@@ -255,7 +255,7 @@ export default function AiOversightPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-100 p-5">
+        <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
           <h3 className="text-slate-900 mb-4 font-semibold text-base">Lỗi gần đây</h3>
           {data.recent_tool_failures.length === 0 ? (
             <p className="text-sm text-slate-400">Chưa có lỗi tool nào được ghi nhận.</p>
@@ -285,7 +285,7 @@ export default function AiOversightPage() {
         </p>
 
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
-          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-indigo-50 flex items-center justify-center flex-shrink-0 text-indigo-600"><Search className="w-5 h-5" /></div>
               <div className="min-w-0">
@@ -295,7 +295,7 @@ export default function AiOversightPage() {
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-start gap-3">
               <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${(data.rag_zero_result_rate ?? 0) >= 30 ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}><HelpCircle className="w-5 h-5" /></div>
               <div className="min-w-0">
@@ -305,7 +305,7 @@ export default function AiOversightPage() {
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4 hover-lift transition-fast">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-500"><Globe className="w-5 h-5" /></div>
               <div className="min-w-0">
@@ -318,7 +318,7 @@ export default function AiOversightPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
             <h4 className="text-slate-900 mb-1 font-semibold text-base">Tỉ lệ rỗng — theo tool</h4>
             <p className="text-xs text-slate-400 mb-4">Local RAG rỗng = thiếu nội dung; web research rỗng = vấn đề nguồn/quota</p>
             {data.rag_by_tool.length === 0 ? (
@@ -340,7 +340,7 @@ export default function AiOversightPage() {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
             <h4 className="text-slate-900 mb-1 font-semibold text-base">Tài liệu được trích dẫn nhiều nhất</h4>
             <p className="text-xs text-slate-400 mb-4">Chỉ tính search_knowledge — research_web trích URL bất kỳ, không thuộc kho tài liệu cố định</p>
             {data.rag_top_cited_docs.length === 0 ? (
@@ -367,7 +367,7 @@ export default function AiOversightPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
             <h4 className="text-slate-900 mb-1 font-semibold text-base">Tài liệu chưa từng được trích dẫn</h4>
             <p className="text-xs text-slate-400 mb-4">Dấu hiệu nội dung không khớp câu hỏi thật của người dùng — cân nhắc viết lại hoặc bỏ</p>
             {data.rag_never_cited_docs.length === 0 ? (
@@ -383,7 +383,7 @@ export default function AiOversightPage() {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-100 p-5">
+          <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
             <h4 className="text-slate-900 mb-1 font-semibold text-base">Câu hỏi gần đây không tìm thấy kết quả</h4>
             <p className="text-xs text-slate-400 mb-4">Gợi ý nội dung cần bổ sung, hoặc sự cố cần kiểm tra</p>
             {data.rag_recent_zero_result_queries.length === 0 ? (

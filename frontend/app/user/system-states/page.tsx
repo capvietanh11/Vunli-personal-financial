@@ -9,7 +9,7 @@ import {
 
 function StateCard({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden hover-lift transition-fast">
       <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50 flex items-center gap-1.5">
         <Icon className="w-3.5 h-3.5 text-slate-400" />
         <span className="text-xs font-mono uppercase tracking-wide text-slate-400">{title}</span>

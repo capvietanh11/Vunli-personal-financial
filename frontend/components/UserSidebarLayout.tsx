@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetSta
 import { Menu, PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
+import { BackToTop } from './BackToTop';
 
 interface Props {
   logout: () => void;
@@ -173,7 +174,7 @@ function ToastItem({ notification, onDismiss }: { notification: Notification; on
 
   return (
     <Link href={NOTIF_REF_HREF[notification.ref_type] ?? '#'} onClick={onDismiss}
-      className={`flex items-start gap-2.5 bg-white rounded-xl border border-slate-100 shadow-lg px-4 py-3 transition-all duration-300 hover:bg-slate-50 ${shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
+      className={`flex items-start gap-2.5 bg-white rounded-xl border border-slate-100 shadow-lg px-4 py-3 transition-all duration-300 hover:bg-slate-50 hover-lift ${shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
       <span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
         notification.severity === 'danger' ? 'bg-red-500' : notification.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
       }`} />
@@ -206,6 +207,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { notifications, setNotifications, toasts, dismissToast } = useNotificationsWithToasts();
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
@@ -318,12 +320,14 @@ export default function UserSidebarLayout({ logout, children }: Props) {
           </div>
         </header>
 
-        {/* Page content */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+        {/* Page content — pb-6 keeps the last card clear of the floating BackToTop button
+            once scrolled all the way down, instead of the two visually touching. */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-6">
           {children}
         </div>
       </main>
 
+      <BackToTop containerRef={scrollRef} liftPx={toasts.length > 0 ? toasts.length * 96 + 24 : 0} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

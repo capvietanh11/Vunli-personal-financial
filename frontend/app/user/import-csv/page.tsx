@@ -139,7 +139,7 @@ export default function ImportCSV() {
   return (
     <div className="p-6 space-y-5">
       <div className="flex items-center gap-3 flex-wrap">
-        <button onClick={() => router.push('/user/transactions')} className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-fast text-slate-500">
+        <button onClick={() => router.push('/user/transactions')} className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-fast text-slate-500 hover-lift-sm">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </button>
         <div>
@@ -174,7 +174,7 @@ export default function ImportCSV() {
       {stage === 'upload' && (
         <div className="space-y-4">
           {/* Instructions */}
-          <div className="bg-white border border-slate-100 rounded-2xl shadow-sm p-5">
+          <div className="bg-white border border-slate-100 rounded-2xl shadow-sm p-5 hover-lift transition-fast">
             <p className="text-sm font-mono uppercase tracking-wide text-slate-900 mb-3">Yêu cầu định dạng CSV</p>
             <div className="grid grid-cols-2 gap-2">
               {[
@@ -214,7 +214,7 @@ export default function ImportCSV() {
               </span>
             </label>
           ) : (
-            <div className="bg-white border border-slate-100 rounded-2xl shadow-sm p-8 text-center">
+            <div className="bg-white border border-slate-100 rounded-2xl shadow-sm p-8 text-center hover-lift transition-fast">
               <p className="font-semibold text-slate-900 mb-1 flex items-center justify-center gap-1.5"><FileText className="w-4 h-4 text-slate-400" />{fileName}</p>
               <p className="text-xs text-slate-500 mb-4">Đang phân tích và kiểm tra dữ liệu...</p>
               <div className="max-w-sm mx-auto">
@@ -232,15 +232,15 @@ export default function ImportCSV() {
         <div className="space-y-4">
           {/* Summary */}
           <div className="grid grid-cols-3 gap-3">
-            <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm text-center">
+            <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm text-center hover-lift transition-fast">
               <p className="text-2xl font-semibold text-slate-900">{preview.total}</p>
               <p className="text-xs text-slate-500 mt-0.5">Tổng dòng</p>
             </div>
-            <div className="bg-white rounded-2xl p-4 border border-emerald-300 shadow-sm text-center">
+            <div className="bg-white rounded-2xl p-4 border border-emerald-300 shadow-sm text-center hover-lift transition-fast">
               <p className="text-2xl font-semibold text-emerald-600">{preview.valid_count}</p>
               <p className="text-xs text-emerald-600 mt-0.5 flex items-center justify-center gap-1"><CheckCircle2 className="w-3 h-3" />Hợp lệ</p>
             </div>
-            <div className="bg-white rounded-2xl p-4 border border-red-300 shadow-sm text-center">
+            <div className="bg-white rounded-2xl p-4 border border-red-300 shadow-sm text-center hover-lift transition-fast">
               <p className="text-2xl font-semibold text-red-500">{preview.invalid_count}</p>
               <p className="text-xs text-red-500 mt-0.5 flex items-center justify-center gap-1"><XCircle className="w-3 h-3" />Không hợp lệ</p>
             </div>
@@ -372,7 +372,7 @@ export default function ImportCSV() {
 
       {/* STAGE: CONFIRMING */}
       {stage === 'confirming' && preview && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 max-w-lg mx-auto text-center">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 max-w-lg mx-auto text-center hover-lift transition-fast">
           <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4"><ClipboardCheck className="w-7 h-7 text-emerald-600" /></div>
           <h3 className="font-semibold text-xl text-slate-900 mb-2">Xác nhận import?</h3>
           <p className="text-sm text-slate-500 mb-1">
@@ -391,7 +391,7 @@ export default function ImportCSV() {
 
       {/* STAGE: DONE */}
       {stage === 'done' && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-10 max-w-lg mx-auto text-center">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-10 max-w-lg mx-auto text-center hover-lift transition-fast">
           <div className="w-20 h-20 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-5">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="var(--color-success)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </div>
