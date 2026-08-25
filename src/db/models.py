@@ -498,6 +498,11 @@ class AgentLog(Base):
     latency_ms: Mapped[int | None] = mapped_column(default=None)
     status: Mapped[AgentStatus] = mapped_column(SqlEnum(AgentStatus), default=AgentStatus.success)
     error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    # Set by src/services/injection_detection.py's regex pre-check on the user's message,
+    # before the agent runs — log-only signal for the admin Agent Logs view, never blocks
+    # or alters the turn (the agent's own system prompt still handles the real response).
+    flagged_injection: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    injection_patterns: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     tool_call_details: Mapped[list[AgentToolCall]] = relationship(

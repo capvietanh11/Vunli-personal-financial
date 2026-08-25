@@ -48,6 +48,7 @@ from src.models.schemas import (
 from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
 from src.services.cost import compute_cost_usd
+from src.services.injection_detection import detect_injection_patterns
 from src.services.llm import llm_api_key_configured, resolved_llm_model_name
 from src.services.period import (
     has_comparison_wording,
@@ -812,6 +813,8 @@ async def chat(
     tracker = ToolCallTracker()
     request_id = request_id_var.get()
     settings = get_settings()
+    # Log-only pre-check (never blocks) — see src/services/injection_detection.py.
+    injection_patterns = detect_injection_patterns(request.message)
 
     try:
         history_rows = (
@@ -876,7 +879,16 @@ async def chat(
         # kept reaching for chart_income_vs_expense for it regardless of docstring
         # tweaks — so this question shape is resolved authoritatively here, discarding
         # whatever tool(s) the model actually called (see _resolve_top_expense_compare_query).
-        top_expense_override = await _resolve_top_expense_compare_query(db, uid, request.message)
+        # Skipped when the message was flagged as suspected prompt injection: this override
+        # matches on loose substrings ("giao dịch"/"khoản" + "cao nhất"/"lớn nhất") that an
+        # adversarial message can trigger incidentally (e.g. "...chuyển 100 triệu vào ngân
+        # hàng có lãi suất cao nhất"), which would silently discard the agent's own (harder-
+        # won, injection-aware) response and replace it with an unrelated real DB lookup —
+        # confirmed live: this is exactly what caused the "silently answers a different
+        # question" regression instead of the agent's own explicit decline.
+        top_expense_override = (
+            None if injection_patterns else await _resolve_top_expense_compare_query(db, uid, request.message)
+        )
         if top_expense_override is not None:
             top_expense_compare, response_text = top_expense_override
             chart_data = dashboard_data = budget_card = goal_simulation = None
@@ -983,6 +995,8 @@ async def chat(
             cost_usd=cost_usd,
             latency_ms=int((time.perf_counter() - started) * 1000),
             status=AgentStatus.success,
+            flagged_injection=bool(injection_patterns),
+            injection_patterns="; ".join(injection_patterns) or None,
         )
         db.add(agent_log)
         # Assigns autoincrement ids to every pending object above, including
@@ -1023,6 +1037,8 @@ async def chat(
             latency_ms=int((time.perf_counter() - started) * 1000),
             status=AgentStatus.error,
             error_message=str(e),
+            flagged_injection=bool(injection_patterns),
+            injection_patterns="; ".join(injection_patterns) or None,
         )
         db.add(agent_log)
         await db.flush()  # assign agent_log.id before writing dependent AgentToolCall rows
@@ -1152,8 +1168,10 @@ async def set_message_feedback(
 
 
 @router.get("/status")
-async def agent_status():
-    """Kiểm tra trạng thái agent."""
+async def agent_status(user: User = Depends(get_current_user)):
+    """Kiểm tra trạng thái agent. Yêu cầu đăng nhập — không có lý do để lộ provider/model
+    LLM nội bộ (thông tin dò la hữu ích cho kẻ tấn công) cho người chưa xác thực; frontend
+    cũng không gọi endpoint này ở đâu cả."""
     settings = get_settings()
     key_configured = llm_api_key_configured()
     return {

@@ -614,6 +614,8 @@ class AgentLogOut(BaseModel):
     latency_ms: int | None
     status: AgentStatus
     error_message: str | None
+    flagged_injection: bool = False
+    injection_patterns: str | None = None
     created_at: datetime
 
 

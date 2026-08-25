@@ -868,10 +868,14 @@ async def list_audit_logs(approval: ApprovalStatus | None = None, db: AsyncSessi
 
 
 @router.get("/agent-logs", response_model=list[AgentLogOut])
-async def list_agent_logs(status: AgentStatus | None = None, db: AsyncSession = Depends(get_db)):
+async def list_agent_logs(
+    status: AgentStatus | None = None, flagged_injection: bool | None = None, db: AsyncSession = Depends(get_db)
+):
     stmt = select(AgentLog)
     if status is not None:
         stmt = stmt.where(AgentLog.status == status)
+    if flagged_injection is not None:
+        stmt = stmt.where(AgentLog.flagged_injection == flagged_injection)
     stmt = stmt.order_by(AgentLog.created_at.desc()).limit(200)
     result = await db.execute(stmt)
     return result.scalars().all()

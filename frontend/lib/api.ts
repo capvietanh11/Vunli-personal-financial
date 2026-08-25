@@ -39,7 +39,7 @@ async function uploadFile<T>(path: string, formData: FormData): Promise<T> {
   return res.json();
 }
 
-function toQueryString(params: Record<string, string | number | undefined>): string {
+function toQueryString(params: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== '') search.set(key, String(value));
@@ -787,11 +787,13 @@ export interface AgentLog {
   latency_ms: number | null;
   status: AgentLogStatus;
   error_message: string | null;
+  flagged_injection: boolean;
+  injection_patterns: string | null;
   created_at: string;
 }
 
-export async function adminListAgentLogs(status?: AgentLogStatus): Promise<AgentLog[]> {
-  return request(`/api/v1/admin/agent-logs${toQueryString({ status })}`);
+export async function adminListAgentLogs(status?: AgentLogStatus, flaggedInjection?: boolean): Promise<AgentLog[]> {
+  return request(`/api/v1/admin/agent-logs${toQueryString({ status, flagged_injection: flaggedInjection })}`);
 }
 
 export interface AgentToolCallDetail {
