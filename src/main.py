@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
 import logging
+import os
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -35,6 +37,21 @@ from src.services.request_context import RequestIdLogFilter, new_request_id, req
 from src.services.scheduler import spending_pattern_scheduler_loop
 
 settings = get_settings()
+
+# LangChain's tracing bootstrap reads these directly from os.environ, not through
+# Settings — loading .env via pydantic-settings doesn't populate the real process
+# environment the way Railway's injected env vars already do, so this is required
+# for local dev to trace (a no-op in production, where the vars are already real
+# env vars pydantic-settings just also happened to read). Guarded against pytest:
+# this module is imported by the test suite too (conftest.py fixtures), and without
+# this guard every test run would silently send real traces (tool-call unit tests
+# invoke @tool-decorated functions directly, which LangChain traces the same as a
+# real chat turn) to whatever real project the developer's own .env points at.
+if settings.langchain_tracing_v2 and settings.langchain_api_key and "pytest" not in sys.modules:
+    os.environ["LANGCHAIN_TRACING_V2"] = "true"
+    os.environ["LANGCHAIN_API_KEY"] = settings.langchain_api_key
+    os.environ["LANGCHAIN_PROJECT"] = settings.langchain_project
+
 logging.basicConfig(
     level=getattr(logging, settings.log_level),
     format="%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s",

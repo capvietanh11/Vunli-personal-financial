@@ -60,6 +60,15 @@ class Settings(BaseSettings):
     web_cache_ttl_hours: int = Field(default=24, ge=1, le=720)
     web_cache_relevance_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
 
+    # LangSmith tracing — field names mirror the env vars exactly (LangChain's own
+    # tracing bootstrap reads these from os.environ directly, not through this Settings
+    # object) so no Field(alias=...) is needed; main.py exports them into os.environ at
+    # startup when configured, since loading .env via pydantic-settings does not itself
+    # populate os.environ the way a real process env var (e.g. on Railway) would.
+    langchain_tracing_v2: bool = False
+    langchain_api_key: str = ""
+    langchain_project: str = "vunli-agent"
+
     # Database — PostgreSQL everywhere (see docker-compose.yml's postgres service).
     # SQLite is still supported (async driver swap is just this URL, e.g.
     # sqlite+aiosqlite:///./data/app.db) and is what tests run on for speed/isolation
