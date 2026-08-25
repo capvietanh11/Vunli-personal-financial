@@ -478,7 +478,7 @@ export default function Transactions() {
           </button>
           <button onClick={() => router.push('/user/import-csv')} className="flex items-center gap-2 px-4 py-2 rounded-xl text-slate-600 text-sm font-semibold bg-white border border-slate-200 hover:border-slate-300 hover:text-slate-900 hover:bg-slate-50 transition-fast">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Import CSV
+            Import sao kê
           </button>
         </div>
       </div>

@@ -410,7 +410,7 @@ export default function Dashboard() {
         </button>
         <button onClick={() => router.push('/user/import-csv')}
           className="h-[38px] px-4 rounded-[10px] bg-white border border-slate-200 text-slate-700 text-[12.5px] font-semibold flex items-center gap-2 hover:border-slate-300 transition-colors">
-          <ImportIcon /> Import CSV
+          <ImportIcon /> Import sao kê
         </button>
         <button onClick={() => router.push('/user/reports')}
           className="h-[38px] px-4 rounded-[10px] bg-rhythm-900 text-white text-[12.5px] font-semibold flex items-center gap-2 hover:bg-rhythm-900/85 transition-all">

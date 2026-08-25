@@ -21,7 +21,7 @@ const SOURCE_LABEL: Record<string, string> = {
   sepay: 'Đồng bộ ngân hàng (SePay)',
   ai_agent: 'Chat AI',
   manual: 'Nhập tay',
-  csv_import: 'Import CSV',
+  csv_import: 'Import sao kê',
   ocr: 'OCR hóa đơn',
 };
 

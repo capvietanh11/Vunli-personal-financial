@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, Bot, Camera, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type ChatMessageOut, type ChatSessionOut,
@@ -82,6 +82,15 @@ const TIER_BADGE_CLASS: Record<WebCitation['source_tier'], string> = {
 
 // A document/reference glyph — reused from the same fallback icon below it so the
 // collapsed rail reads as "citations", not the magnifying glass "search" affordance.
+function AiAvatar({ className }: { className?: string }) {
+  return (
+    <div className={`rounded-lg overflow-hidden flex-shrink-0 ${className ?? ''}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/vunli.png" alt="Vunli AI" className="w-full h-full object-cover" />
+    </div>
+  );
+}
+
 const CitationIcon = ({ className }: { className?: string }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" />
@@ -482,7 +491,7 @@ function MiniTransactionList({ data, onPick }: { data: TransactionListData; onPi
   );
 }
 
-const TX_SOURCE_LABEL: Record<string, string> = { manual: 'Nhập tay', csv_import: 'Import CSV', ocr: 'OCR hóa đơn', ai_agent: 'AI agent' };
+const TX_SOURCE_LABEL: Record<string, string> = { manual: 'Nhập tay', csv_import: 'Import sao kê', ocr: 'OCR hóa đơn', ai_agent: 'AI agent' };
 
 function MiniTransactionDetail({ data }: { data: TransactionDetail }) {
   const isIncome = data.type === 'thu';
@@ -501,7 +510,7 @@ function MiniTransactionDetail({ data }: { data: TransactionDetail }) {
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
         <div className="rounded-xl bg-slate-50 p-2.5">
           <p className="text-[10px] text-slate-500 font-medium mb-0.5">Ngày</p>
-          <p className="font-semibold text-slate-900">{data.tx_date}</p>
+          <p className="font-semibold text-slate-900">{fmtFullDate(data.tx_date)}</p>
         </div>
         <div className="rounded-xl bg-slate-50 p-2.5">
           <p className="text-[10px] text-slate-500 font-medium mb-0.5">Danh mục</p>
@@ -960,7 +969,7 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
       <div className="bg-white rounded-2xl w-full max-w-md border border-slate-100 shadow-xl">
         <div className="px-6 py-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
+            <AiAvatar className="w-8 h-8" />
             <h3 className="font-semibold text-slate-900">Xác nhận đề xuất của Vunli AI</h3>
           </div>
         </div>
@@ -1562,7 +1571,7 @@ export default function AiChat() {
     <div className="flex h-full bg-slate-50 relative overflow-hidden">
     <div className="flex flex-col flex-1 min-w-0">
       <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
-        <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-5 h-5 text-emerald-600" /></div>
+        <AiAvatar className="w-9 h-9" />
         <div className="flex-1">
           <h2 className="font-semibold text-slate-900">Vunli AI</h2>
           <p className="text-xs text-emerald-600 font-mono uppercase tracking-wide">● Đang hoạt động</p>
@@ -1594,7 +1603,7 @@ export default function AiChat() {
         {!historyLoading && messages.map(msg => (
           <div key={msg.id} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {msg.role === 'ai' && (
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0 mt-0.5"><Bot className="w-4 h-4 text-emerald-600" /></div>
+              <AiAvatar className="w-8 h-8 mt-0.5" />
             )}
             <div className={`max-w-2xl ${msg.role === 'user' ? 'max-w-md' : ''}`}>
               <div className={`px-4 py-3 rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-200 shadow-sm rounded-tl-md'}`}>
@@ -1695,7 +1704,7 @@ export default function AiChat() {
         })()}
         {loading && (
           <div className="flex gap-3 justify-start">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center"><Bot className="w-4 h-4 text-emerald-600" /></div>
+            <AiAvatar className="w-8 h-8" />
             <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-md px-4 py-3 flex items-center gap-2.5">
               <span className="text-sm text-slate-500">
                 Vunli AI đang chuẩn bị câu trả lời{userFirstName ? ` cho ${userFirstName}` : ''}, bạn chờ tí nhé
