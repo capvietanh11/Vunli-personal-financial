@@ -1,36 +1,27 @@
 import pytest
 
 from src.config import get_settings
-from src.services.web_research import _extract_grounded_response, research_finance_web
+from src.services.web_research import _citations_from_results, research_finance_web
 
 
-def _text_response(text: str, url: str = "https://example.gov.vn/finance") -> dict:
-    return {
-        "output": [
-            {
-                "type": "message",
-                "content": [
-                    {
-                        "type": "output_text",
-                        "text": text,
-                        "annotations": [
-                            {
-                                "type": "url_citation",
-                                "url": url,
-                                "title": "Finance authority",
-                                "start_index": 0,
-                                "end_index": len(text),
-                            }
-                        ],
-                    }
-                ],
-            }
-        ]
-    }
+def _tavily_result(url: str = "https://example.gov.vn/finance", title: str = "Finance authority", content: str = "Lai suat 7.8%/nam.") -> dict:
+    return {"url": url, "title": title, "content": content, "score": 0.9}
 
 
-def _no_citation_response(text: str) -> dict:
-    return {"output": [{"type": "message", "content": [{"type": "output_text", "text": text, "annotations": []}]}]}
+class _FakeAIMessage:
+    def __init__(self, content: str):
+        self.content = content
+
+
+class _FakeLLM:
+    def __init__(self, answer: str):
+        self._answer = answer
+
+    def bind(self, **kwargs):
+        return self
+
+    async def ainvoke(self, messages):
+        return _FakeAIMessage(self._answer)
 
 
 @pytest.fixture(autouse=True)
@@ -40,181 +31,137 @@ def clear_settings_cache():
     get_settings.cache_clear()
 
 
-@pytest.mark.asyncio
-async def test_research_finance_web_forces_tool_choice_on_every_attempt(monkeypatch):
-    """This tool is only ever invoked for time-sensitive facts the model shouldn't
-    answer from its own training data (per the agent's system prompt), so tool_choice
-    is forced on every attempt — an unforced first attempt would just risk a plain
-    untrusted answer with no citations, at the cost of a wasted ~8s round-trip."""
-    monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-
-    calls: list[dict] = []
-
-    class FakeResponses:
-        async def create(self, **kwargs):
-            calls.append(kwargs)
-            if len(calls) == 1:
-                return _no_citation_response("Cau tra loi khong co trich dan.")
-            return _text_response("Lai suat cao nhat la 7.8%/nam.")
-
-    class FakeClient:
-        def __init__(self, api_key: str):
-            self.responses = FakeResponses()
-
+def _patch_no_cache(monkeypatch):
     async def _no_cache(query: str) -> None:
         return None
 
     async def _no_op_cache(result) -> None:
         return None
 
-    monkeypatch.setattr("openai.AsyncOpenAI", FakeClient)
     monkeypatch.setattr("src.services.web_research._find_fresh_cache", _no_cache)
     monkeypatch.setattr("src.services.web_research._cache_result", _no_op_cache)
+
+
+@pytest.mark.asyncio
+async def test_research_finance_web_searches_then_synthesizes(monkeypatch):
+    monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    _patch_no_cache(monkeypatch)
+
+    search_calls: list[dict] = []
+
+    async def _fake_search(query, api_key, depth, max_results=5):
+        search_calls.append({"query": query, "api_key": api_key, "depth": depth})
+        return [
+            _tavily_result("https://bank-a.example/rates", content="Lai suat A la 7.8%/nam."),
+            _tavily_result("https://bank-b.example/rates", content="Lai suat B la 8.1%/nam."),
+        ]
+
+    monkeypatch.setattr("src.services.web_research._tavily_search", _fake_search)
+    monkeypatch.setattr(
+        "src.services.web_research.get_llm", lambda model=None: _FakeLLM("Lai suat cao nhat khoang 7.8-8.1%/nam.")
+    )
 
     result = await research_finance_web("lai suat ngan hang nao cao nhat", force_live=True)
 
     assert result.usable
-    assert result.answer == "Lai suat cao nhat la 7.8%/nam."
-    assert len(calls) == 2  # web_search_max_attempts default — single citation still usable
-    assert calls[0]["tool_choice"] == {"type": "web_search_preview"}
-    assert calls[1]["tool_choice"] == {"type": "web_search_preview"}
-    assert calls[0]["tools"][0]["search_context_size"] == "medium"
+    assert result.answer == "Lai suat cao nhat khoang 7.8-8.1%/nam."
+    assert len(search_calls) == 1  # 2 sources on first try — no retry needed
+    assert search_calls[0]["api_key"] == "tvly-test"
+    assert {c.url for c in result.citations} == {"https://bank-a.example/rates", "https://bank-b.example/rates"}
+
+
+@pytest.mark.asyncio
+async def test_research_finance_web_retries_when_undersourced(monkeypatch):
+    monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    _patch_no_cache(monkeypatch)
+
+    call_count = 0
+
+    async def _fake_search(query, api_key, depth, max_results=5):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return [_tavily_result("https://bank-a.example/rates")]  # only 1 source
+        return [
+            _tavily_result("https://bank-a.example/rates"),
+            _tavily_result("https://bank-b.example/rates"),
+        ]
+
+    monkeypatch.setattr("src.services.web_research._tavily_search", _fake_search)
+    monkeypatch.setattr("src.services.web_research.get_llm", lambda model=None: _FakeLLM("Tong hop tu 2 nguon."))
+
+    result = await research_finance_web("lai suat ngan hang nao cao nhat", force_live=True)
+
+    assert result.usable
+    assert call_count == 2  # default web_search_max_attempts
 
 
 @pytest.mark.asyncio
 async def test_research_finance_web_respects_configured_max_attempts(monkeypatch):
-    """web_search_max_attempts is a latency/depth tuning knob — lowering it should cap
-    the number of OpenAI round-trips even when the result stays under-sourced."""
     monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
     monkeypatch.setenv("WEB_SEARCH_MAX_ATTEMPTS", "1")
+    _patch_no_cache(monkeypatch)
 
-    calls: list[dict] = []
+    call_count = 0
 
-    class FakeResponses:
-        async def create(self, **kwargs):
-            calls.append(kwargs)
-            return _text_response("Lai suat cao nhat la 7.8%/nam.")
+    async def _fake_search(query, api_key, depth, max_results=5):
+        nonlocal call_count
+        call_count += 1
+        return [_tavily_result()]  # always under-sourced (1 result)
 
-    class FakeClient:
-        def __init__(self, api_key: str):
-            self.responses = FakeResponses()
-
-    async def _no_cache(query: str) -> None:
-        return None
-
-    async def _no_op_cache(result) -> None:
-        return None
-
-    monkeypatch.setattr("openai.AsyncOpenAI", FakeClient)
-    monkeypatch.setattr("src.services.web_research._find_fresh_cache", _no_cache)
-    monkeypatch.setattr("src.services.web_research._cache_result", _no_op_cache)
+    monkeypatch.setattr("src.services.web_research._tavily_search", _fake_search)
+    monkeypatch.setattr("src.services.web_research.get_llm", lambda model=None: _FakeLLM("Mot nguon duy nhat."))
 
     result = await research_finance_web("lai suat ngan hang nao cao nhat", force_live=True)
 
-    assert result.usable
-    assert len(calls) == 1  # capped even though only 1 citation was ever gathered
+    assert call_count == 1  # capped even though still under-sourced
+    assert result.usable  # 1 citation is still usable, just not ideal
 
 
 @pytest.mark.asyncio
-async def test_research_finance_web_merges_citations_across_retries(monkeypatch):
-    """A single call often grounds its answer in just one page even after browsing
-    several. Citations from separate attempts should be merged (deduped by URL) so the
-    final result reflects multiple independent sources instead of discarding earlier ones."""
+async def test_research_finance_web_no_results_is_a_miss(monkeypatch):
     monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    _patch_no_cache(monkeypatch)
 
-    calls: list[dict] = []
-    responses = [
-        _text_response("Lai suat A la 7.8%/nam.", url="https://bank-a.example/rates"),
-        _text_response("Lai suat B la 8.1%/nam.", url="https://bank-b.example/rates"),
-    ]
+    async def _fake_search(query, api_key, depth, max_results=5):
+        return []
 
-    class FakeResponses:
-        async def create(self, **kwargs):
-            calls.append(kwargs)
-            return responses[len(calls) - 1]
+    monkeypatch.setattr("src.services.web_research._tavily_search", _fake_search)
 
-    class FakeClient:
-        def __init__(self, api_key: str):
-            self.responses = FakeResponses()
+    result = await research_finance_web("cau hoi khong co nguon nao", force_live=True)
 
-    async def _no_cache(query: str) -> None:
-        return None
-
-    async def _no_op_cache(result) -> None:
-        return None
-
-    monkeypatch.setattr("openai.AsyncOpenAI", FakeClient)
-    monkeypatch.setattr("src.services.web_research._find_fresh_cache", _no_cache)
-    monkeypatch.setattr("src.services.web_research._cache_result", _no_op_cache)
-
-    result = await research_finance_web("lai suat ngan hang nao cao nhat", force_live=True)
-
-    assert result.usable
-    assert len(calls) == 2  # stops as soon as 2 distinct sources are gathered
-    assert {c.url for c in result.citations} == {"https://bank-a.example/rates", "https://bank-b.example/rates"}
+    assert not result.usable
+    assert result.error is not None
 
 
-def test_extract_grounded_response_returns_citations_and_queries():
-    response = {
-        "output": [
-            {"type": "web_search_call", "action": {"type": "search", "query": "quy du phong khan cap viet nam"}},
-            {
-                "type": "message",
-                "content": [
-                    {
-                        "type": "output_text",
-                        "text": "Quy du phong can uu tien chi phi thiet yeu.",
-                        "annotations": [
-                            {
-                                "type": "url_citation",
-                                "url": "https://example.gov.vn/finance",
-                                "title": "Finance authority",
-                                "start_index": 0,
-                                "end_index": 14,
-                            }
-                        ],
-                    }
-                ],
-            },
-        ]
-    }
+@pytest.mark.asyncio
+async def test_research_finance_web_requires_tavily_key(monkeypatch):
+    monkeypatch.setenv("WEB_SEARCH_ENABLED", "true")
+    monkeypatch.setenv("TAVILY_API_KEY", "")
 
-    answer, citations, queries = _extract_grounded_response(response)
+    result = await research_finance_web("lai suat ngan hang nao cao nhat")
 
-    assert answer == "Quy du phong can uu tien chi phi thiet yeu."
-    assert queries == ["quy du phong khan cap viet nam"]
-    assert len(citations) == 1
-    assert citations[0].url == "https://example.gov.vn/finance"
-    assert citations[0].source_tier == "official"
+    assert not result.usable
+    assert result.cache_status == "disabled"
 
 
-def test_extract_grounded_response_drops_unsafe_citation_urls():
-    response = {
-        "output": [
-            {
-                "type": "message",
-                "content": [
-                    {
-                        "type": "output_text",
-                        "text": "Untrusted social content.",
-                        "annotations": [
-                            {
-                                "type": "url_citation",
-                                "url": "https://www.reddit.com/r/finance",
-                                "title": "Reddit",
-                                "start_index": 0,
-                                "end_index": 10,
-                            }
-                        ],
-                    }
-                ],
-            }
-        ]
-    }
+def test_citations_from_results_drops_unsafe_hosts():
+    results = [_tavily_result("https://www.reddit.com/r/finance", title="Reddit")]
 
-    _, citations, _ = _extract_grounded_response(response)
+    citations = _citations_from_results(results)
 
     assert citations == []
+
+
+def test_citations_from_results_classifies_source_tier():
+    results = [_tavily_result("https://example.gov.vn/finance")]
+
+    citations = _citations_from_results(results)
+
+    assert len(citations) == 1
+    assert citations[0].source_tier == "official"
+    assert citations[0].cited_text == "Lai suat 7.8%/nam."

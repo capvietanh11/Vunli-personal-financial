@@ -47,13 +47,17 @@ class Settings(BaseSettings):
     # queries top out ~0.40-0.45 — 0.48 sits with margin on both sides.
     knowledge_base_relevance_threshold: float = Field(default=0.48, ge=0.0, le=1.0)
 
-    # Web-grounded research via OpenAI's web_search_preview tool, intentionally
-    # separate from the normal chat model so it can be disabled or pointed at
-    # another OpenAI model that supports web search. This tool alone averages ~8.75s
-    # per call in production (every other agent tool is local DB/RAG, <100ms) — it's
-    # the dominant driver of P95 latency, so its cost knobs are tunable without a
-    # code change: fewer/cheaper attempts trades citation depth for speed.
+    # Web-grounded research: Tavily does the actual search (fast, purpose-built for
+    # agent use — one HTTP call returns several pre-summarized, cross-checkable
+    # results), then web_research_model (decoupled from the main chat model, see
+    # get_llm()) writes the grounded Vietnamese answer from those results. Was OpenAI's
+    # web_search_preview tool end-to-end (search + writing in one built-in-tool call) —
+    # averaged ~8.75s/call, the dominant driver of P95 latency, because every attempt
+    # paid for a full model completion loop around the search itself, not just the
+    # search. Splitting search (Tavily, ~1-2s) from writing (a plain non-search chat
+    # completion) removes that overhead.
     web_search_enabled: bool = True
+    tavily_api_key: str = ""
     web_research_model: str = "gpt-4o-mini"
     web_search_context_size: Literal["low", "medium", "high"] = "medium"
     web_search_max_attempts: int = Field(default=2, ge=1, le=3)

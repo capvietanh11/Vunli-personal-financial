@@ -21,14 +21,19 @@ def resolved_llm_model_name() -> str:
     return settings.model_name
 
 
-def get_llm() -> BaseChatModel:
+def get_llm(model: str | None = None) -> BaseChatModel:
+    """model overrides the resolved chat model for this one client — e.g. web_research
+    uses settings.web_research_model (a cheaper/faster model) for search-result
+    synthesis, decoupled from whatever model the main chat agent uses. Same provider
+    (llm_provider) and credentials either way; only the model id changes."""
     settings = get_settings()
+    resolved_model = model or resolved_llm_model_name()
 
     if settings.llm_provider == "google":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         return ChatGoogleGenerativeAI(
-            model=resolved_llm_model_name(),
+            model=resolved_model,
             google_api_key=settings.google_api_key,
             temperature=settings.llm_temperature,
         )
@@ -37,14 +42,14 @@ def get_llm() -> BaseChatModel:
 
     if settings.llm_provider == "openai_compatible":
         return ChatOpenAI(
-            model=resolved_llm_model_name(),
+            model=resolved_model,
             api_key=settings.openai_compatible_api_key,
             base_url=settings.openai_compatible_base_url,
             temperature=settings.llm_temperature,
         )
 
     return ChatOpenAI(
-        model=resolved_llm_model_name(),
+        model=resolved_model,
         api_key=settings.openai_api_key,
         temperature=settings.llm_temperature,
     )

@@ -5,7 +5,7 @@ from src.services.web_research import research_finance_web
 
 @tool(response_format="content_and_artifact")
 async def research_web(query: str, force_live: bool = False) -> tuple[str, dict]:
-    """Research the public web with OpenAI web search for general financial advice
+    """Research the public web with Tavily search for general financial advice
     or facts that can change over time. Use this before answering about regulations,
     tax, interest rates, financial products, current events, or general advice.
 

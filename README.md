@@ -38,7 +38,7 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 
 | Layer | Technology |
 |-------|-----------|
-| AI Agent | LangGraph (`create_react_agent`) + LLM provider chọn qua `LLM_PROVIDER` (`openai`/`google`/`openai_compatible`) — production đang chạy OpenAI `gpt-4o-mini`; embeddings cho RAG luôn dùng Gemini bất kể provider chat nào; `research_web` luôn dùng OpenAI Responses API (`web_search_preview`) độc lập với `LLM_PROVIDER` |
+| AI Agent | LangGraph (`create_react_agent`) + LLM provider chọn qua `LLM_PROVIDER` (`openai`/`google`/`openai_compatible`) — production đang chạy OpenAI `gpt-4o-mini`; embeddings cho RAG luôn dùng Gemini bất kể provider chat nào; `research_web` dùng Tavily để tìm kiếm (nhanh, ~1-2s) rồi `WEB_RESEARCH_MODEL` viết câu trả lời từ kết quả tìm được |
 | Backend | FastAPI + Python 3.11, async SQLAlchemy 2.0 + Alembic |
 | Frontend | Next.js 15 + React 19 + TypeScript + Tailwind v4 |
 | Database | PostgreSQL (qua `docker compose up`, xem `docker-compose.yml`) — SQLite vẫn dùng được (chỉ đổi `DATABASE_URL`) nhưng không còn là mặc định |
@@ -148,7 +148,7 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 | "Tháng này tôi chi nhiều nhất vào đâu?" | `get_spending_summary` | Tổng hợp SQL theo danh mục, không phải AI ước lượng |
 | "Nếu tôi giảm chi ăn uống 300k mỗi tháng thì bao lâu đạt mục tiêu tiết kiệm?" | `simulate_scenario` | Widget mô phỏng what-if với biểu đồ dự phóng từng tháng cho mỗi mục tiêu |
 | "Tôi nên để dành bao nhiêu tiền cho quỹ dự phòng khẩn cấp?" | `search_knowledge` | Trả lời trích dẫn tài liệu nội bộ thật, hiện trong bảng "Nguồn tham khảo" |
-| "Lãi suất gửi tiết kiệm ngân hàng nào cao nhất hiện nay?" | `research_web` | Câu hỏi có thông tin đổi theo thời gian → agent tự chuyển sang tìm kiếm web thật (OpenAI Responses API), trích dẫn nguồn có URL |
+| "Lãi suất gửi tiết kiệm ngân hàng nào cao nhất hiện nay?" | `research_web` | Câu hỏi có thông tin đổi theo thời gian → agent tự chuyển sang tìm kiếm web thật (Tavily), trích dẫn nguồn có URL |
 | "Tôi vừa chi 50k ăn trưa" | `propose_create_transaction` | Tạo đề xuất chờ phê duyệt (HITL) — không tự ghi thẳng vào DB |
 | "Tôi muốn để dành 2 triệu đi du lịch" | `request_user_input` → `propose_create_goal` | Hỏi ngày hoàn thành trước, chờ người dùng chọn, rồi mới tạo đề xuất mục tiêu |
 | "Ngân sách ăn uống của tôi còn bao nhiêu?" | `request_budget_card` | Thẻ ngân sách một danh mục, có % đã dùng và số ngày còn lại |
