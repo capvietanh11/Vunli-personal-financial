@@ -151,6 +151,7 @@ async def register(payload: RegisterRequest, response: Response, db: AsyncSessio
 
 @router.post("/login", response_model=AuthUserOut)
 async def login(payload: LoginRequest, response: Response, db: AsyncSession = Depends(get_db)):
+    settings = get_settings()
     email = payload.email.strip().lower()
     user = await db.scalar(select(User).where(User.email == email))
     if user is not None and user.auth_provider == AuthProvider.google:
@@ -158,11 +159,24 @@ async def login(payload: LoginRequest, response: Response, db: AsyncSession = De
             status_code=401,
             detail='Tài khoản này được đăng ký bằng Google. Vui lòng sử dụng nút “Đăng nhập bằng Google”.',
         )
+    # Checked before verifying THIS attempt's password — once locked out, even the
+    # correct password won't get through; only a password reset clears the counter.
+    if user is not None and user.failed_login_attempts >= settings.login_lockout_threshold:
+        raise HTTPException(
+            status_code=429,
+            detail="Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng dùng “Quên mật khẩu” để đặt lại mật khẩu.",
+        )
     if user is None or not verify_password(payload.password, user.password_hash):
+        if user is not None:
+            user.failed_login_attempts += 1
+            await db.commit()
         raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không đúng")
     if user.status == AccountStatus.locked:
         raise HTTPException(status_code=403, detail="Tài khoản đã bị khóa")
 
+    if user.failed_login_attempts > 0:
+        user.failed_login_attempts = 0
+        await db.commit()
     _set_session_cookie(response, user.id, user.role.value)
     return user
 
@@ -348,6 +362,7 @@ async def reset_forgotten_password(payload: ResetPasswordRequest, db: AsyncSessi
         raise HTTPException(status_code=400, detail="Tài khoản không còn tồn tại")
 
     user.password_hash = hash_password(payload.new_password)
+    user.failed_login_attempts = 0
     challenge.consumed_at = now
     await db.commit()
 
@@ -394,4 +409,5 @@ async def change_password(
     if not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(status_code=401, detail="Mật khẩu hiện tại không đúng")
     user.password_hash = hash_password(payload.new_password)
+    user.failed_login_attempts = 0
     await db.commit()

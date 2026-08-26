@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
-import { loginWithGoogle } from "@/lib/api";
+import { ApiError, loginWithGoogle } from "@/lib/api";
 import type { Role } from "@/lib/types";
 import GoogleIdentityButton from "@/components/GoogleIdentityButton";
 
@@ -205,10 +205,15 @@ export default function LoginPage() {
   const [showDemo, setShowDemo] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Set when the backend refuses login outright (429) after too many wrong passwords —
+  // further attempts are pointless until the password is reset, so the form nudges the
+  // user straight to "Quên mật khẩu" instead of just showing another error string.
+  const [lockedOut, setLockedOut] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
+    setLockedOut(false);
 
     if (!identifier.trim() || !password) {
       setError("Vui lòng nhập đầy đủ email và mật khẩu.");
@@ -220,6 +225,7 @@ export default function LoginPage() {
       const role: Role = await login(identifier.trim(), password);
       router.push(role === "admin" ? "/admin/dashboard" : "/user/dashboard");
     } catch (err) {
+      if (err instanceof ApiError && err.status === 429) setLockedOut(true);
       setError(err instanceof Error ? err.message : "Thông tin đăng nhập không đúng.");
       setLoading(false);
     }
@@ -300,7 +306,7 @@ export default function LoginPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label htmlFor="identifier" className="mb-1.5 block text-sm font-medium text-slate-800">Email</label>
-                <input id="identifier" type="email" autoComplete="email" value={identifier} onChange={(event) => setIdentifier(event.target.value)}
+                <input id="identifier" type="email" autoComplete="email" value={identifier} onChange={(event) => { setIdentifier(event.target.value); setLockedOut(false); }}
                   className="h-12 w-full rounded-xl border border-slate-200 px-4 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   placeholder="ten@email.com" />
               </div>
@@ -325,9 +331,19 @@ export default function LoginPage() {
                 <button type="button" onClick={() => router.push('/forgot-password')} className="text-sm font-medium text-emerald-600 hover:text-emerald-700">Quên mật khẩu?</button>
               </div>
 
-              {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
+              {lockedOut ? (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  <p className="font-medium">{error}</p>
+                  <button type="button" onClick={() => router.push('/forgot-password')}
+                    className="mt-2.5 h-10 w-full rounded-lg bg-amber-600 font-semibold text-white text-sm transition hover:bg-amber-700">
+                    Đặt lại mật khẩu ngay
+                  </button>
+                </div>
+              ) : (
+                error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>
+              )}
 
-              <button type="submit" disabled={loading} className="h-[46px] w-full rounded-xl bg-emerald-600 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="submit" disabled={loading || lockedOut} className="h-[46px] w-full rounded-xl bg-emerald-600 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">
                 {loading ? "Đang đăng nhập..." : "Đăng nhập"}
               </button>
             </form>
@@ -351,7 +367,7 @@ export default function LoginPage() {
             {showDemo && (
               <div className="mt-4 grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
                 {demoAccounts.map((account) => (
-                  <button key={account.email} type="button" onClick={() => { setIdentifier(account.email); setPassword(account.password); setShowDemo(false); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 hover:border-emerald-300 hover:text-emerald-700 hover-lift transition-fast">
+                  <button key={account.email} type="button" onClick={() => { setIdentifier(account.email); setPassword(account.password); setShowDemo(false); setLockedOut(false); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 hover:border-emerald-300 hover:text-emerald-700 hover-lift transition-fast">
                     <span className="block font-semibold">{account.label}</span>
                     {account.email}
                   </button>

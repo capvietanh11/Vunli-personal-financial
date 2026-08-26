@@ -85,6 +85,15 @@ class Settings(BaseSettings):
     chroma_persist_dir: str = "./data/chroma"
     knowledge_base_dir: str = "./knowledge_base"
 
+    # Voice mode TTS (src/services/tts.py) — server-side synthesis via OpenAI, replacing
+    # the browser's Web Speech API, whose Vietnamese voice quality depends entirely on
+    # whatever the client OS has installed (often nothing, falling back to a
+    # foreign-accented default that users found hard to understand).
+    tts_enabled: bool = True
+    tts_model: str = "gpt-4o-mini-tts"
+    tts_voice: str = "shimmer"
+    tts_max_chars: int = Field(default=600, ge=1, le=4096)
+
     # Calendar-triggered background checks (src/services/scheduler.py) — not
     # write-triggered, so they run on their own interval for as long as the app lives.
     spending_pattern_check_interval_minutes: int = Field(default=60, ge=1)
@@ -166,6 +175,12 @@ class Settings(BaseSettings):
     # enforce distributed limits at the gateway/Redis layer.
     auth_rate_limit_per_minute: int = Field(default=10, ge=1)
     chat_rate_limit_per_minute: int = Field(default=30, ge=1)
+    tts_rate_limit_per_minute: int = Field(default=20, ge=1)
+    # Per-ACCOUNT wrong-password counter (User.failed_login_attempts) — distinct from
+    # auth_rate_limit_per_minute above, which is per-IP and resets every minute. This one
+    # persists across IPs/time and, once hit, blocks login outright (even with the right
+    # password) until the user resets it via "Quên mật khẩu" — see src/api/auth.py.
+    login_lockout_threshold: int = Field(default=5, ge=1)
 
     # SePay Bank Hub (src/services/bankhub_client.py, src/api/bankhub.py) — lets each
     # FinMate user self-link THEIR OWN bank account via a hosted iframe flow (fill

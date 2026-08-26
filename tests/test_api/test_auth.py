@@ -47,6 +47,76 @@ async def test_login_success_and_wrong_password(auth_client):
 
 
 @pytest.mark.asyncio
+async def test_login_locks_out_after_threshold_wrong_passwords(auth_client, monkeypatch):
+    from src.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "login_lockout_threshold", 3)
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(full_name="Demo", email="lockout@finmate.vn", password_hash=hash_password("realpass123"), role=Role.user))
+        await session.commit()
+
+    for _ in range(3):
+        r = await client.post("/api/v1/auth/login", json={"email": "lockout@finmate.vn", "password": "wrong"})
+        assert r.status_code == 401
+
+    # 4th attempt is refused outright — even with the CORRECT password.
+    r = await client.post("/api/v1/auth/login", json={"email": "lockout@finmate.vn", "password": "realpass123"})
+    assert r.status_code == 429
+    assert "Quên mật khẩu" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_successful_login_resets_failed_attempts(auth_client, monkeypatch):
+    from src.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "login_lockout_threshold", 3)
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(full_name="Demo", email="reset@finmate.vn", password_hash=hash_password("realpass123"), role=Role.user))
+        await session.commit()
+
+    await client.post("/api/v1/auth/login", json={"email": "reset@finmate.vn", "password": "wrong"})
+    await client.post("/api/v1/auth/login", json={"email": "reset@finmate.vn", "password": "wrong"})
+    r = await client.post("/api/v1/auth/login", json={"email": "reset@finmate.vn", "password": "realpass123"})
+    assert r.status_code == 200  # 2 wrong (below threshold 3) then correct — still lets them in
+
+    # Counter reset by the successful login — 2 more wrong attempts still shouldn't lock.
+    await client.post("/api/v1/auth/logout")
+    await client.post("/api/v1/auth/login", json={"email": "reset@finmate.vn", "password": "wrong"})
+    r = await client.post("/api/v1/auth/login", json={"email": "reset@finmate.vn", "password": "wrong"})
+    assert r.status_code == 401  # still just "wrong password", not locked out yet
+
+
+@pytest.mark.asyncio
+async def test_password_reset_clears_lockout(auth_client, monkeypatch):
+    from src.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "login_lockout_threshold", 2)
+    client, session_factory = auth_client
+    async with session_factory() as session:
+        session.add(User(full_name="Demo", email="unlock@finmate.vn", password_hash=hash_password("oldpass123"), role=Role.user))
+        await session.commit()
+
+    await client.post("/api/v1/auth/login", json={"email": "unlock@finmate.vn", "password": "wrong"})
+    await client.post("/api/v1/auth/login", json={"email": "unlock@finmate.vn", "password": "wrong"})
+    locked = await client.post("/api/v1/auth/login", json={"email": "unlock@finmate.vn", "password": "oldpass123"})
+    assert locked.status_code == 429
+
+    challenge = (
+        await client.post("/api/v1/auth/forgot-password/request-otp", json={"identifier": "unlock@finmate.vn"})
+    ).json()
+    reset = await client.post(
+        "/api/v1/auth/forgot-password/reset",
+        json={"challenge_id": challenge["challenge_id"], "code": challenge["debug_otp"], "new_password": "newpass123"},
+    )
+    assert reset.status_code == 204
+
+    r = await client.post("/api/v1/auth/login", json={"email": "unlock@finmate.vn", "password": "newpass123"})
+    assert r.status_code == 200  # no longer locked out
+
+
+@pytest.mark.asyncio
 async def test_password_login_guides_google_account_to_google_button(auth_client):
     client, session_factory = auth_client
     async with session_factory() as session:
