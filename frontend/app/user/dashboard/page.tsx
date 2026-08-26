@@ -13,13 +13,6 @@ import {
 } from '@/lib/analytics';
 
 const fmt = (n: number) => (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('vi-VN') + 'đ';
-const fmtCompact = (n: number) => {
-  const abs = Math.abs(n);
-  const sign = n < 0 ? '-' : '';
-  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2)}tr`;
-  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}k`;
-  return `${sign}${abs}đ`;
-};
 const monthLabel = (ym: string) => {
   const [y, m] = ym.split('-');
   return `Tháng ${Number(m)}/${y}`;
@@ -435,17 +428,17 @@ export default function Dashboard() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
           <div>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500 mb-1"><span className="w-2 h-2 rounded-full bg-rhythm-900" />Thiết yếu</div>
-            <p className="text-[15px] font-bold text-slate-900">{fmtCompact(cashFlow.essential)}</p>
+            <p className="text-[15px] font-bold text-slate-900">{fmt(cashFlow.essential)}</p>
             <p className="text-[10.5px] text-slate-400">Hóa đơn định kỳ đã xác nhận</p>
           </div>
           <div>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500 mb-1"><span className="w-2 h-2 rounded-full bg-rhythm-400" />Mục tiêu</div>
-            <p className="text-[15px] font-bold text-slate-900">{fmtCompact(cashFlow.goalTarget)}</p>
+            <p className="text-[15px] font-bold text-slate-900">{fmt(cashFlow.goalTarget)}</p>
             <p className="text-[10.5px] text-slate-400">Nhịp cần để đạt hạn mục tiêu</p>
           </div>
           <div>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500 mb-1"><span className="w-2 h-2 rounded-full bg-amber-400" />Linh hoạt</div>
-            <p className="text-[15px] font-bold text-slate-900">{fmtCompact(cashFlow.flexible)}</p>
+            <p className="text-[15px] font-bold text-slate-900">{fmt(cashFlow.flexible)}</p>
             <p className="text-[10.5px] text-slate-400">
               {topFlexibleCategories.length > 0 ? topFlexibleCategories.map(c => c.name).join(', ') : 'Chi tiêu ngoài hóa đơn cố định'}
             </p>
@@ -581,7 +574,7 @@ export default function Dashboard() {
                   ))}
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-[15px] font-extrabold tracking-tight text-slate-900">{fmtCompact(totalExpense)}</span>
+                  <span className="text-[15px] font-extrabold tracking-tight text-slate-900">{fmt(totalExpense)}</span>
                   <span className="text-[9.5px] text-slate-400 uppercase tracking-wide mt-0.5">Tổng chi</span>
                 </div>
               </div>
