@@ -26,6 +26,7 @@ from src.api.recurring import router as recurring_router
 from src.api.routes import router
 from src.api.sepay import router as sepay_router
 from src.api.transactions import router as transactions_router
+from src.api.tts import router as tts_router
 from src.api.usage import router as usage_router
 from src.api.wallet import router as wallet_router
 from src.config import get_settings, validate_production_settings
@@ -142,6 +143,7 @@ app.include_router(admin_router, prefix="/api/v1", tags=["admin"])
 app.include_router(bank_accounts_router, prefix="/api/v1", tags=["bank-accounts"])
 app.include_router(sepay_router, prefix="/api/v1", tags=["sepay"])
 app.include_router(bankhub_router, prefix="/api/v1", tags=["bankhub"])
+app.include_router(tts_router, prefix="/api/v1", tags=["tts"])
 
 
 @app.get("/health")

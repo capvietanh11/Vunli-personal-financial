@@ -50,6 +50,9 @@ def rate_limit_rule(request: Request, settings: Settings) -> tuple[str, int] | N
     elif path == "/api/v1/chat":
         bucket = "chat"
         limit = settings.chat_rate_limit_per_minute
+    elif path == "/api/v1/tts":
+        bucket = "tts"
+        limit = settings.tts_rate_limit_per_minute
     else:
         return None
     client_ip = request.client.host if request.client else "unknown"
