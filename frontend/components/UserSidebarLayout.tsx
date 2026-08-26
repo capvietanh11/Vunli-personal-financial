@@ -20,7 +20,7 @@ const navItems = [
   { href: '/user/reports', label: 'Báo cáo', icon: <ChartIcon /> },
   { href: '/user/goals', label: 'Mục tiêu', icon: <GoalIcon /> },
   { href: '/user/wallet', label: 'Ví điện tử', icon: <WalletNavIcon /> },
-  { href: '/user/ai-chat', label: 'Vunli AI', icon: <AiIcon />, badge: 'AI' },
+  { href: '/user/ai-chat', label: 'Vunli AI', icon: <AiIcon />, badge: 'AI', highlight: true },
   { href: '/user/usage', label: 'Mức sử dụng', icon: <UsageIcon /> },
   { href: '/user/settings', label: 'Cài đặt', icon: <SettingsIcon /> },
 ] as const;
@@ -254,14 +254,26 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto sidebar-scroll">
           {navItems.map(item => {
             const active = pathname === item.href;
+            const isHighlight = 'highlight' in item && item.highlight;
+
+            if (isHighlight) {
+              return (
+                <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined}
+                  className={`w-full flex items-center rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-emerald-500 to-emerald-600 shadow-md shadow-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/40 hover:from-emerald-500 hover:to-emerald-700 transition-all my-1 ${active ? 'ring-2 ring-emerald-300 ring-offset-2 ring-offset-white' : ''} ${collapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3 py-2.5' : 'gap-3 px-3 py-2.5'}`}>
+                  <span className="text-white">{item.icon}</span>
+                  <span className={`flex-1 text-left ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                  {'badge' in item && item.badge && (
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold text-emerald-700 bg-white ${collapsed ? 'lg:hidden' : ''}`}>{item.badge}</span>
+                  )}
+                </Link>
+              );
+            }
+
             return (
               <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined}
                 className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${collapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3 py-2.5' : 'gap-3 px-3 py-2.5'} ${active ? 'text-rhythm-900 bg-rhythm-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>
                 <span className={active ? 'text-rhythm-400' : 'text-slate-400'}>{item.icon}</span>
                 <span className={`flex-1 text-left ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
-                {'badge' in item && item.badge && (
-                  <span className={`text-xs px-1.5 py-0.5 rounded-md font-semibold text-rhythm-900 bg-rhythm-200 ${collapsed ? 'lg:hidden' : ''}`}>{item.badge}</span>
-                )}
                 {active && <div className={`w-1 h-4 rounded-full bg-rhythm-400 -mr-0.5 ${collapsed ? 'lg:hidden' : ''}`} />}
               </Link>
             );
