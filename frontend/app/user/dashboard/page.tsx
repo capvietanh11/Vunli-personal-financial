@@ -11,6 +11,7 @@ import {
   type Insight, buildInsights, computeCashFlow, computeSafeToSpend, estimateNextPayday,
   groupByMonth, groupExpensesByCategory, monthShortLabel,
 } from '@/lib/analytics';
+import { askVunliAi } from '@/lib/chatHandoff';
 
 const fmt = (n: number) => (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('vi-VN') + 'đ';
 const monthLabel = (ym: string) => {
@@ -367,10 +368,17 @@ export default function Dashboard() {
               <div key={insight.id} className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5 hover-lift transition-fast">
                 <p className="text-[12.5px] font-semibold text-slate-900">{insight.message}</p>
                 <p className="text-[11.5px] text-slate-500 mt-1 leading-relaxed">{insight.evidence}</p>
-                <button onClick={() => router.push(insight.action.href)}
-                  className="mt-2.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-rhythm-900 hover:underline">
-                  {insight.action.label} <ArrowRightIcon />
-                </button>
+                <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => askVunliAi(router, `${insight.message} (${insight.evidence}). Tôi nên làm gì?`)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold text-white bg-gradient-to-r from-emerald-500 to-emerald-600 shadow-sm shadow-emerald-500/30 hover:shadow-md hover:shadow-emerald-500/40 hover:from-emerald-500 hover:to-emerald-700 transition-all">
+                    <ChatIcon /> Hỏi Vunli AI
+                  </button>
+                  <button onClick={() => router.push(insight.action.href)}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-rhythm-900 hover:underline">
+                    {insight.action.label} <ArrowRightIcon />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

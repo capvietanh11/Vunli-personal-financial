@@ -1,11 +1,12 @@
 "use client";
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { Menu, PanelLeft } from 'lucide-react';
+import { MessageCircle, Menu, PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
+import { askVunliAi } from '@/lib/chatHandoff';
 import { BackToTop } from './BackToTop';
 
 interface Props {
@@ -91,6 +92,7 @@ function NotificationBell({
 }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
 
   useEffect(() => {
     if (!open) return;
@@ -137,8 +139,7 @@ function NotificationBell({
           ) : (
             <div className="divide-y divide-slate-50">
               {notifications.map(n => (
-                <Link key={n.id} href={NOTIF_REF_HREF[n.ref_type] ?? '#'} onClick={() => { handleMarkRead(n); setOpen(false); }}
-                  className={`block px-4 py-3 hover:bg-slate-50 transition-colors ${!n.read_at ? 'bg-rhythm-50/70' : ''}`}>
+                <div key={n.id} className={`px-4 py-3 transition-colors ${!n.read_at ? 'bg-rhythm-50/70' : ''}`}>
                   <div className="flex items-start gap-2.5">
                     <span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                       n.severity === 'danger' ? 'bg-red-500' : n.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
@@ -147,9 +148,20 @@ function NotificationBell({
                       <p className="text-xs font-semibold text-slate-900">{n.title}</p>
                       <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{n.body}</p>
                       <p className="text-[11px] text-slate-400 mt-1">{timeAgo(n.created_at)}</p>
+                      <div className="mt-2 flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => { handleMarkRead(n); setOpen(false); askVunliAi(router, `${n.title}: ${n.body} Bạn giúp tôi xử lý việc này được không?`); }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-gradient-to-r from-emerald-500 to-emerald-600 shadow-sm shadow-emerald-500/30 hover:shadow-md hover:shadow-emerald-500/40 hover:from-emerald-500 hover:to-emerald-700 transition-all">
+                          <MessageCircle className="w-3 h-3" /> Hỏi Vunli AI
+                        </button>
+                        <Link href={NOTIF_REF_HREF[n.ref_type] ?? '#'} onClick={() => { handleMarkRead(n); setOpen(false); }}
+                          className="text-[11px] font-semibold text-rhythm-900 hover:underline">
+                          Xem chi tiết
+                        </Link>
+                      </div>
                     </div>
                   </div>
-                </Link>
+                </div>
               ))}
             </div>
           )}

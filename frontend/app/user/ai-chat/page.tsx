@@ -15,6 +15,7 @@ import {
   previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
+import { CHAT_DRAFT_STORAGE_KEY } from '@/lib/chatHandoff';
 
 // Web Speech API isn't in TypeScript's default DOM lib — minimal shape for what we
 // actually use (Chrome/Edge only; feature-detected at runtime, never assumed present).
@@ -1182,8 +1183,6 @@ const WELCOME_MESSAGE: Message = {
   role: 'ai',
   text: 'Xin chào! Tôi là **Vunli AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n🎤 Bạn có thể **nói chuyện trực tiếp** với mình — mình nghe và đọc câu trả lời lại.\n📷 Hoặc **chụp ảnh hóa đơn**, mình tự đọc bằng OCR và điền sẵn giao dịch cho bạn xác nhận.',
 };
-
-const CHAT_DRAFT_STORAGE_KEY = 'finmate:chatDraft';
 
 function messageFromRow(r: ChatMessageOut): Message {
   return {
