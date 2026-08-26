@@ -6,7 +6,7 @@ import { Banknote, Landmark, Wallet as WalletIcon } from 'lucide-react';
 import {
   type BankAccount, type SepayAvailableAccount, type Wallet,
   getWallet, linkBankAccount, listBankAccounts, lookupSepayAccount,
-  topupWallet, unlinkBankAccount, updateCashAccount,
+  transferWalletMock, unlinkBankAccount, updateCashAccount,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -109,6 +109,8 @@ export default function WalletPage() {
   const [showLinkBank, setShowLinkBank] = useState(false);
 
   const [topupAmount, setTopupAmount] = useState('');
+  const [topupDirection, setTopupDirection] = useState<'in' | 'out'>('in');
+  const [topupNote, setTopupNote] = useState('');
   const [topupBusy, setTopupBusy] = useState(false);
 
   const [editingCash, setEditingCash] = useState(false);
@@ -152,16 +154,17 @@ export default function WalletPage() {
 
   const handleTopup = async () => {
     const amount = parseAmount(topupAmount);
-    if (!amount || amount <= 0) { setError('Vui lòng nhập số tiền nạp hợp lệ.'); return; }
+    if (!amount || amount <= 0) { setError('Vui lòng nhập số tiền hợp lệ.'); return; }
     setTopupBusy(true);
     setError('');
     try {
-      const w = await topupWallet(amount);
+      const w = await transferWalletMock(amount, topupDirection, topupNote.trim());
       setWallet(w);
       setTopupAmount('');
-      setNotice(`Đã nạp ${fmt(amount)} vào ví (mock).`);
+      setTopupNote('');
+      setNotice(topupDirection === 'in' ? `Đã nạp ${fmt(amount)} vào ví (mock).` : `Đã rút ${fmt(amount)} khỏi ví (mock).`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể nạp tiền vào ví.');
+      setError(err instanceof Error ? err.message : 'Không thể thực hiện giao dịch mock này.');
     } finally {
       setTopupBusy(false);
     }
@@ -192,7 +195,7 @@ export default function WalletPage() {
     <div className="p-6 space-y-5 max-w-4xl">
       <div>
         <h2 className="text-xl font-semibold text-slate-900">Ví điện tử</h2>
-        <p className="text-sm text-slate-500">Theo dõi số dư tiền mặt và ngân hàng riêng biệt, liên kết ngân hàng để tự động đồng bộ giao dịch, hoặc nạp tiền mock bên dưới để thử các tính năng khác.</p>
+        <p className="text-sm text-slate-500">Theo dõi số dư tiền mặt và ngân hàng riêng biệt, liên kết ngân hàng để tự động đồng bộ giao dịch, hoặc nạp/rút tiền mock bên dưới để thử các tính năng khác.</p>
       </div>
 
       {error && <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>}
@@ -306,23 +309,33 @@ export default function WalletPage() {
         )}
       </div>
 
-      {/* Top up */}
+      {/* Top up / withdraw */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 max-w-sm hover-lift transition-fast">
         <div className="flex items-center gap-2 mb-1">
-          <h3 className="font-semibold text-slate-900 text-sm">Nạp tiền (mock)</h3>
+          <h3 className="font-semibold text-slate-900 text-sm">Nạp / Rút tiền (mock)</h3>
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold uppercase tracking-wide">Mock</span>
         </div>
-        <p className="text-xs text-slate-400 mb-3">Mô phỏng tiền vào ví — không liên quan tài khoản ngân hàng đã liên kết ở trên.</p>
+        <p className="text-xs text-slate-400 mb-3">Mô phỏng tiền vào/ra ví — không liên quan tài khoản ngân hàng đã liên kết ở trên.</p>
+        <div className="flex gap-1 p-1 bg-slate-100 rounded-lg mb-3">
+          {(['in', 'out'] as const).map(d => (
+            <button key={d} onClick={() => setTopupDirection(d)}
+              className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-fast ${topupDirection === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+              {d === 'in' ? 'Nạp tiền' : 'Rút tiền'}
+            </button>
+          ))}
+        </div>
         <input type="text" value={topupAmount} onChange={e => setTopupAmount(e.target.value)} placeholder="VD: 1.000.000"
           className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+        <input type="text" value={topupNote} onChange={e => setTopupNote(e.target.value)} placeholder="Nội dung chuyển khoản (tùy chọn)"
+          className="mt-2 w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
         <button onClick={handleTopup} disabled={topupBusy}
           className="mt-3 w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-          {topupBusy ? 'Đang nạp...' : 'Nạp tiền'}
+          {topupBusy ? 'Đang xử lý...' : topupDirection === 'in' ? 'Nạp tiền' : 'Rút tiền'}
         </button>
       </div>
 
       <p className="text-center text-[11.5px] text-slate-400">
-        Mọi khoản nạp/giao dịch ngân hàng đồng bộ đều được ghi nhận là giao dịch — <button onClick={() => router.push('/user/transactions')} className="text-emerald-600 hover:underline">xem lịch sử giao dịch</button>
+        Mọi khoản nạp/rút/giao dịch ngân hàng đồng bộ đều được ghi nhận là giao dịch — <button onClick={() => router.push('/user/transactions')} className="text-emerald-600 hover:underline">xem lịch sử giao dịch</button>
       </p>
 
       {showLinkBank && (

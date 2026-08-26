@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
 from src.db.models import Transaction, TxSource, TxType, User
-from src.models.schemas import CashAccountOut, CashAccountUpdate, WalletOut, WalletTopupRequest
+from src.models.schemas import CashAccountOut, CashAccountUpdate, WalletOut, WalletTransferRequest
 from src.services.auth import get_current_user
 from src.services.wallet import get_cash_balance, get_or_create_cash_account, get_wallet_balance
 
@@ -41,21 +41,24 @@ async def update_cash_account(
     return await _wallet_out(db, user.id)
 
 
-@router.post("/wallet/topup", response_model=WalletOut)
-async def topup_wallet(
-    payload: WalletTopupRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+@router.post("/wallet/transfer", response_model=WalletOut)
+async def transfer_wallet_mock(
+    payload: WalletTransferRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    """MOCK deposit — simulates money arriving into the wallet from outside the app
-    (no real payment provider is involved). Recorded as an ordinary income transaction,
-    so it shows up in the dashboard/reports exactly like any other income — there's no
-    separate "wallet money" that the rest of the app can't see."""
+    """MOCK top-up/withdraw — simulates money moving into or out of the wallet from
+    outside the app (no real payment provider is involved). Recorded as an ordinary
+    income (direction="in") or expense (direction="out") transaction, so it shows up in
+    the dashboard/reports exactly like any other transaction — there's no separate
+    "wallet money" that the rest of the app can't see."""
+    is_deposit = payload.direction == "in"
     db.add(
         Transaction(
             user_id=user.id,
             tx_date=date.today(),
-            description="Nạp tiền vào ví (mock)",
-            type=TxType.thu,
-            amount=payload.amount,
+            description="Nạp tiền vào ví (mock)" if is_deposit else "Rút tiền khỏi ví (mock)",
+            type=TxType.thu if is_deposit else TxType.chi,
+            amount=payload.amount if is_deposit else -payload.amount,
+            note=payload.note,
             source=TxSource.manual,
         )
     )

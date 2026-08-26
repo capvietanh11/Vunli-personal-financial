@@ -14,19 +14,50 @@ async def test_get_wallet_has_zero_balance_with_no_transactions(client_with_db):
 @pytest.mark.asyncio
 async def test_topup_wallet_increases_balance(client_with_db):
     client, _ = client_with_db
-    r = await client.post("/api/v1/wallet/topup", json={"amount": 1_000_000})
+    r = await client.post("/api/v1/wallet/transfer", json={"amount": 1_000_000, "direction": "in"})
     assert r.status_code == 200
     assert r.json()["balance"] == 1_000_000
 
-    r2 = await client.post("/api/v1/wallet/topup", json={"amount": 500_000})
+    r2 = await client.post("/api/v1/wallet/transfer", json={"amount": 500_000, "direction": "in"})
     assert r2.status_code == 200
     assert r2.json()["balance"] == 1_500_000
 
 
 @pytest.mark.asyncio
+async def test_topup_wallet_defaults_to_deposit_direction(client_with_db):
+    client, _ = client_with_db
+    r = await client.post("/api/v1/wallet/transfer", json={"amount": 1_000_000})
+    assert r.status_code == 200
+    assert r.json()["balance"] == 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_withdraw_wallet_decreases_balance(client_with_db):
+    client, _ = client_with_db
+    await client.post("/api/v1/wallet/transfer", json={"amount": 1_000_000, "direction": "in"})
+    r = await client.post("/api/v1/wallet/transfer", json={"amount": 300_000, "direction": "out"})
+    assert r.status_code == 200
+    assert r.json()["balance"] == 700_000
+
+
+@pytest.mark.asyncio
+async def test_wallet_transfer_persists_note_on_the_transaction(client_with_db):
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/wallet/transfer", json={"amount": 200_000, "direction": "out", "note": "CK Nguyen Van A"}
+    )
+    assert r.status_code == 200
+
+    r = await client.get("/api/v1/transactions")
+    tx = next(t for t in r.json() if t["description"] == "Rút tiền khỏi ví (mock)")
+    assert tx["note"] == "CK Nguyen Van A"
+    assert tx["amount"] == -200_000
+
+
+@pytest.mark.asyncio
 async def test_topup_wallet_rejects_non_positive_amount(client_with_db):
     client, _ = client_with_db
-    r = await client.post("/api/v1/wallet/topup", json={"amount": 0})
+    r = await client.post("/api/v1/wallet/transfer", json={"amount": 0})
     assert r.status_code == 422
 
 
