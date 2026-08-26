@@ -22,7 +22,7 @@ needs the same row/column shape as a CSV to be parsed.
 
 import csv
 import io
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from openpyxl import load_workbook
 from sqlalchemy import or_, select
@@ -55,6 +55,23 @@ def _parse_date(raw: str) -> date | None:
     for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
         try:
             return datetime.strptime(date_part, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_time(raw: str) -> time | None:
+    """The time-of-day real bank exports append after the date in the same cell (e.g.
+    "07/11/2025 09:24:04") — captured for spending-pattern analysis (time-of-day signals
+    like late-night spending), discarded silently before this. None for the app's own
+    simple template, which is date-only."""
+    raw = raw.strip()
+    if " " not in raw:
+        return None
+    time_part = raw.split(" ", 1)[1].strip()
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            return datetime.strptime(time_part, fmt).time()
         except ValueError:
             continue
     return None
@@ -198,6 +215,7 @@ async def parse_csv_preview(db: AsyncSession, content: bytes, user_id: int, file
         category_name = _cell(raw_row, column_map, "category") or None
         note = _cell(raw_row, column_map, "note") or None
         tx_date = _parse_date(date_raw)
+        tx_time = _parse_time(date_raw)
 
         if has_debit_credit:
             debit = _parse_amount(_cell(raw_row, column_map, "debit"))
@@ -237,6 +255,7 @@ async def parse_csv_preview(db: AsyncSession, content: bytes, user_id: int, file
             CsvImportRow(
                 row_number=row_number,
                 tx_date=tx_date,
+                tx_time=tx_time,
                 description=description,
                 type=tx_type,
                 amount=amount,

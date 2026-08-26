@@ -104,6 +104,7 @@ export default function ImportCSV() {
     try {
       const rows = validRows.map(r => ({
         tx_date: r.tx_date!,
+        tx_time: r.tx_time,
         description: r.description!,
         type: r.type!,
         amount: r.amount!,

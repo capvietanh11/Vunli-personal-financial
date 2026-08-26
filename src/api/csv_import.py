@@ -63,6 +63,7 @@ async def confirm_csv_import(
                 user_id=user.id,
                 category_id=category_id,
                 tx_date=row.tx_date,
+                tx_time=row.tx_time,
                 description=row.description,
                 type=row.type,
                 amount=signed_amount,

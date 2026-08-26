@@ -106,6 +106,19 @@ class TestSepayWebhook:
             assert tx.amount == -50000
             assert tx.external_transaction_id == "100001"
             assert tx.reference_code == "FT-DEMO-001"
+            assert str(tx.tx_time) == "10:30:00"  # from "transactionDate": "2026-08-15 10:30:00"
+
+    async def test_missing_transaction_date_leaves_tx_time_null(self, client_with_db, monkeypatch):
+        ac, session_factory = client_with_db
+        _mock_classification(monkeypatch, None, 0.0)
+        await _seed_bank_account(session_factory, user_id=1, account_number="0123456789", sepay_id="bank_demo_001")
+
+        res = await _post_webhook(ac, _payload(transactionDate=""))
+        assert res.status_code == 200
+
+        async with session_factory() as session:
+            tx = (await session.scalars(select(Transaction).where(Transaction.source == TxSource.sepay))).one()
+            assert tx.tx_time is None
 
     async def test_income_transaction(self, client_with_db, monkeypatch):
         ac, session_factory = client_with_db

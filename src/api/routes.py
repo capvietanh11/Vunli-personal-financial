@@ -38,6 +38,7 @@ from src.models.schemas import (
     ChatSessionOut,
     DashboardSummary,
     GoalSimulation,
+    SpendingPersonality,
     TopExpenseCompare,
     TransactionDetail,
     TransactionListData,
@@ -180,6 +181,16 @@ def _extract_transaction_detail(messages: list) -> TransactionDetail | None:
     return None
 
 
+def _extract_spending_personality(messages: list) -> SpendingPersonality | None:
+    """If the agent called analyze_spending_personality this turn, read the numbers off
+    the ToolMessage's artifact — computed server-side straight from the DB, same as
+    charts."""
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "analyze_spending_personality" and m.artifact:
+            return SpendingPersonality(**m.artifact)
+    return None
+
+
 def _pick_single_widget(
     transaction_detail: TransactionDetail | None,
     transaction_list: TransactionListData | None,
@@ -187,9 +198,10 @@ def _pick_single_widget(
     chart_data: ChartData | None,
     goal_simulation: GoalSimulation | None,
     dashboard_data: DashboardSummary | None,
+    spending_personality: SpendingPersonality | None,
 ) -> tuple[
     TransactionDetail | None, TransactionListData | None, BudgetCard | None,
-    ChartData | None, GoalSimulation | None, DashboardSummary | None,
+    ChartData | None, GoalSimulation | None, DashboardSummary | None, SpendingPersonality | None,
 ]:
     """A single ReAct turn can legally call more than one visualization tool (e.g. an
     ambiguous 'so sánh' question triggering both `request_chart` and
@@ -198,7 +210,10 @@ def _pick_single_widget(
     message bubble, which reads as a rendering bug ("2 kết quả cùng lúc"). Keep only the
     most specific one, in priority order, and drop the rest before they ever reach the
     frontend — this is the single source of truth for "at most one widget per turn"."""
-    widgets = (transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data)
+    widgets = (
+        transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data,
+        spending_personality,
+    )
     keep = next((w for w in widgets if w is not None), None)
     return tuple(w if w is keep else None for w in widgets)  # type: ignore[return-value]
 
@@ -214,6 +229,7 @@ _WIDGET_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
     "transaction_list": TransactionListData,
     "transaction_detail": TransactionDetail,
     "top_expense_compare": TopExpenseCompare,
+    "spending_personality": SpendingPersonality,
 }
 
 
@@ -225,6 +241,7 @@ def _serialize_widget(
     transaction_list: TransactionListData | None,
     transaction_detail: TransactionDetail | None,
     top_expense_compare: TopExpenseCompare | None,
+    spending_personality: SpendingPersonality | None,
 ) -> str | None:
     """Encode whichever ONE widget this turn produced (see _pick_single_widget) as
     ChatMessage.widget_json, so reloading chat history can show it again instead of
@@ -238,6 +255,7 @@ def _serialize_widget(
         "goal_simulation": goal_simulation,
         "transaction_list": transaction_list,
         "transaction_detail": transaction_detail,
+        "spending_personality": spending_personality,
     }
     for kind, value in widgets.items():
         if value is not None:
@@ -892,7 +910,7 @@ async def chat(
         if top_expense_override is not None:
             top_expense_compare, response_text = top_expense_override
             chart_data = dashboard_data = budget_card = goal_simulation = None
-            transaction_list = transaction_detail = None
+            transaction_list = transaction_detail = spending_personality = None
             suggested_replies: list[str] = []
             citations: list[WebCitation] = []
         else:
@@ -903,14 +921,18 @@ async def chat(
             goal_simulation = _extract_goal_simulation(messages)
             transaction_list = _extract_transaction_list(messages)
             transaction_detail = _extract_transaction_detail(messages)
-            transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data = (
-                _pick_single_widget(
-                    transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data
-                )
+            spending_personality = _extract_spending_personality(messages)
+            (
+                transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data,
+                spending_personality,
+            ) = _pick_single_widget(
+                transaction_detail, transaction_list, budget_card, chart_data, goal_simulation, dashboard_data,
+                spending_personality,
             )
             transaction_list = _correct_transaction_list_range(transaction_list, request.message)
             has_other_widget = any(
-                w is not None for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_detail)
+                w is not None
+                for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_detail, spending_personality)
             )
             transaction_list = await _ensure_transaction_list_for_day_range_query(
                 db, uid, transaction_list, has_other_widget, request.message
@@ -942,7 +964,10 @@ async def chat(
                     response_text = _strip_generic_closing_question(response_text)
             has_widget = any(
                 w is not None
-                for w in (chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail)
+                for w in (
+                    chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail,
+                    spending_personality,
+                )
             )
             # An advice-seeking question ("... tôi nên làm gì để tối ưu hơn?") can still
             # end up with a widget this turn (the model calling a chart tool on its own
@@ -976,7 +1001,7 @@ async def chat(
             proposal_id=proposal_ids[0] if proposal_ids else None,
             widget_json=_serialize_widget(
                 chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail,
-                top_expense_compare,
+                top_expense_compare, spending_personality,
             ),
             citations_json=json.dumps([c.model_dump(mode="json") for c in citations]) if citations else None,
         )
@@ -1021,6 +1046,7 @@ async def chat(
             transaction_list=transaction_list,
             transaction_detail=transaction_detail,
             top_expense_compare=top_expense_compare,
+            spending_personality=spending_personality,
             suggested_replies=suggested_replies,
             citations=citations,
         )

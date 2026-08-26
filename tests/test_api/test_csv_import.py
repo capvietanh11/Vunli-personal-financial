@@ -351,3 +351,42 @@ async def test_confirm_triggers_budget_notification(client_with_db):
     r = await client.get("/api/v1/notifications")
     assert len(r.json()) == 1
     assert r.json()[0]["type"] == "budget_exceeded"
+
+
+@pytest.mark.asyncio
+async def test_preview_extracts_time_when_bank_export_appends_it(client_with_db):
+    """Real bank exports append a time after the date in the same cell (e.g. MB Bank's
+    "07/11/2025 09:24:04") — must be captured, not just silently dropped like the date
+    parser already discarded it before this."""
+    client, _ = client_with_db
+    csv_content = (
+        "date,description,type,amount\n"
+        "01/08/2025 23:47:10,Trà sữa lúc nửa đêm,chi,45000\n"
+        "01/08/2025,Lương tháng 8 (không kèm giờ),thu,15000000\n"
+    )
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file(csv_content))
+    assert r.status_code == 200
+    rows = r.json()["rows"]
+    assert rows[0]["tx_date"] == "2025-08-01"
+    assert rows[0]["tx_time"] == "23:47:10"
+    assert rows[1]["tx_time"] is None
+
+
+@pytest.mark.asyncio
+async def test_confirm_persists_tx_time(client_with_db):
+    client, session_factory = client_with_db
+    r = await client.post(
+        "/api/v1/transactions/import-csv/confirm",
+        json={"rows": [
+            {"tx_date": "2025-08-01", "tx_time": "23:47:10", "description": "Trà sữa", "type": "chi", "amount": 45000},
+            {"tx_date": "2025-08-01", "description": "Lương", "type": "thu", "amount": 15000000},
+        ]},
+    )
+    assert r.status_code == 201
+
+    async with session_factory() as session:
+        rows = (
+            await session.execute(select(Transaction).where(Transaction.source == TxSource.csv_import).order_by(Transaction.id))
+        ).scalars().all()
+        assert str(rows[0].tx_time) == "23:47:10"
+        assert rows[1].tx_time is None

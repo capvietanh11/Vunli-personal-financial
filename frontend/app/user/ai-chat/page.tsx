@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, Camera, Check, Mic, Paperclip, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Mic, Paperclip, Sparkles, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type ChatMessageOut, type ChatSessionOut,
   type CsvImportConfirmRow, type CsvImportPreview,
   type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal,
+  type SpendingPersonality,
   type TopExpenseCompare, type TransactionDetail, type TransactionListData, type TransactionListItem,
   type UserInputRequest,
   type WebCitation, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
   deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions,
-  previewCsvImport, previewOcrScan, rejectProposal, sendChatMessage, setMessageFeedback,
+  previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 
@@ -48,6 +49,7 @@ interface Message {
   transactionList?: TransactionListData;
   transactionDetail?: TransactionDetail;
   topExpenseCompare?: TopExpenseCompare;
+  spendingPersonality?: SpendingPersonality;
   suggestedReplies?: string[];
   citations?: WebCitation[];
   ocrResult?: OcrScanResult;
@@ -578,6 +580,50 @@ function MiniTopExpenseCompare({ data, onPick }: { data: TopExpenseCompare; onPi
   );
 }
 
+function MiniSpendingPersonality({ data }: { data: SpendingPersonality }) {
+  const pct = (v: number | null) => v !== null ? `${v}%` : '—';
+  const showLateNight = data.late_night_pct !== null;
+
+  return (
+    <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
+      <div className="flex items-center gap-1.5 mb-3">
+        <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+        <p className="text-xs font-semibold text-slate-900">Chân dung chi tiêu · {data.period_label}</p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5 truncate">Danh mục chủ đạo</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{pct(data.top_category_pct)}</p>
+          {data.top_category_name && <p className="text-[10px] text-slate-400 truncate mt-0.5">{data.top_category_name}</p>}
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Chi cuối tuần</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{pct(data.weekend_pct)}</p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Biến động theo tháng</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{pct(data.volatility_pct)}</p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Tỉ lệ tiết kiệm</p>
+          <p className="text-sm font-bold text-slate-900 font-mono">{pct(data.savings_rate)}</p>
+        </div>
+        {showLateNight && (
+          <div className="rounded-xl bg-slate-50 p-2.5 col-span-2">
+            <p className="text-[10px] text-slate-500 font-medium mb-0.5">Chi tiêu muộn về đêm (22h–5h)</p>
+            <p className="text-sm font-bold text-slate-900 font-mono">{pct(data.late_night_pct)}</p>
+          </div>
+        )}
+      </div>
+      {!showLateNight && (
+        <p className="mt-2.5 text-[10px] text-slate-400 leading-4">
+          Chưa đủ giao dịch có ghi giờ (chỉ từ sao kê/đồng bộ ngân hàng) để phân tích thói quen theo giờ.
+        </p>
+      )}
+    </div>
+  );
+}
+
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -655,7 +701,7 @@ function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
     setError('');
     try {
       const rows: CsvImportConfirmRow[] = validRows.map(r => ({
-        tx_date: r.tx_date!, description: r.description!, type: r.type!, amount: r.amount!,
+        tx_date: r.tx_date!, tx_time: r.tx_time, description: r.description!, type: r.type!, amount: r.amount!,
         category_id: r.matched_category_id ?? r.suggested_category_id ?? null,
       }));
       const result = await confirmCsvImport(rows);
@@ -1150,6 +1196,7 @@ function messageFromRow(r: ChatMessageOut): Message {
     transactionList: r.transaction_list ?? undefined,
     transactionDetail: r.transaction_detail ?? undefined,
     topExpenseCompare: r.top_expense_compare ?? undefined,
+    spendingPersonality: r.spending_personality ?? undefined,
     citations: r.citations.length > 0 ? r.citations : undefined,
   };
 }
@@ -1215,7 +1262,7 @@ export default function AiChat() {
   const lastTranscriptRef = useRef('');
   const [pendingVoiceSend, setPendingVoiceSend] = useState<string | null>(null);
   const [voiceMode, setVoiceMode] = useState(false);
-  const [ttsSupported, setTtsSupported] = useState(false);
+  const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const { confirm, ConfirmDialog } = useConfirm();
 
   // "Lịch sử hoạt động" — past conversation threads, and which one is currently open.
@@ -1290,25 +1337,21 @@ export default function AiChat() {
     setInput('');
     setListening(true);
     recognition.start();
-    // Speaking to Vunli implies wanting to hear it talk back too — connects voice
-    // input and voice output into one loop instead of 2 separate discoveries. Only
-    // ever turns voice mode ON here; toggleVoiceMode (header button) is still how
-    // it's turned back off.
-    if (!voiceMode) setVoiceMode(true);
   };
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    setTtsSupported(true);
-    // Voices load asynchronously on many mobile browsers — getVoices() returns []
-    // until "voiceschanged" fires. Warming it up here means by the time the user
-    // actually taps to listen, a matching voice is more likely already available.
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.addEventListener('voiceschanged', () => window.speechSynthesis.getVoices());
-  }, []);
+  const stopSpeaking = () => {
+    const audio = currentAudioRef.current;
+    if (!audio) return;
+    audio.pause();
+    URL.revokeObjectURL(audio.src);
+    currentAudioRef.current = null;
+  };
 
-  const speakText = (text: string) => {
-    if (!ttsSupported) return;
+  // Synthesized server-side (OpenAI TTS) instead of the browser's Web Speech API —
+  // window.speechSynthesis only sounds right when the client OS happens to have a
+  // Vietnamese voice installed, which many don't, silently falling back to a
+  // foreign-accented default that users found hard to understand.
+  const speakText = async (text: string) => {
     const clean = text
       .replace(/```[\s\S]*?```/g, '') // code blocks aren't useful spoken aloud
       .replace(/[*_~`#>]/g, '') // markdown emphasis/heading/quote markers
@@ -1316,20 +1359,25 @@ export default function AiChat() {
       .replace(/\n{2,}/g, '. ') // paragraph breaks -> a spoken pause
       .trim();
     if (!clean) return;
-    window.speechSynthesis.cancel(); // don't overlap with a still-speaking previous reply
-    const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = 'vi-VN';
-    // Explicit voice pick — some mobile browsers stay silent if the requested lang
-    // has no matching voice yet resolved, even though .lang alone "looks" set.
-    const viVoice = window.speechSynthesis.getVoices().find(v => v.lang?.toLowerCase().startsWith('vi'));
-    if (viVoice) utterance.voice = viVoice;
-    window.speechSynthesis.speak(utterance);
+    stopSpeaking(); // don't overlap with a still-speaking previous reply
+    try {
+      const blob = await requestTts(clean);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      currentAudioRef.current = audio;
+      audio.addEventListener('ended', () => { URL.revokeObjectURL(url); if (currentAudioRef.current === audio) currentAudioRef.current = null; });
+      await audio.play();
+    } catch {
+      // Voice playback failing shouldn't block the text reply, which is already shown —
+      // no fallback to the browser's own TTS, since that's exactly the bad-sounding
+      // voice this feature replaces.
+    }
   };
 
   const toggleVoiceMode = () => {
     setVoiceMode(v => {
       const next = !v;
-      if (!next) window.speechSynthesis?.cancel();
+      if (!next) stopSpeaking();
       return next;
     });
   };
@@ -1471,7 +1519,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { session_id, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode);
+      const { session_id, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, spending_personality, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode);
       if (activeThreadToken.current !== myThreadToken) return;
       setCurrentSessionId(session_id);
       const aiMsg: Message = {
@@ -1488,6 +1536,7 @@ export default function AiChat() {
         transactionList: transaction_list ?? undefined,
         transactionDetail: transaction_detail ?? undefined,
         topExpenseCompare: top_expense_compare ?? undefined,
+        spendingPersonality: spending_personality ?? undefined,
         suggestedReplies: suggested_replies.length > 0 ? suggested_replies : undefined,
         citations: citations.length > 0 ? citations : undefined,
       };
@@ -1576,13 +1625,11 @@ export default function AiChat() {
           <h2 className="font-semibold text-slate-900">Vunli AI</h2>
           <p className="text-xs text-emerald-600 font-mono uppercase tracking-wide">● Đang hoạt động</p>
         </div>
-        {ttsSupported && (
-          <button onClick={toggleVoiceMode} title={voiceMode ? 'Tắt chế độ giọng nói — AI thôi đọc câu trả lời' : 'Bật chế độ giọng nói — AI tự đọc câu trả lời'}
-            className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${voiceMode ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}>
-            {voiceMode ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            Giọng nói
-          </button>
-        )}
+        <button onClick={toggleVoiceMode} title={voiceMode ? 'Tắt trò chuyện bằng giọng nói — AI thôi đọc câu trả lời' : 'Bật trò chuyện bằng giọng nói — AI tự đọc câu trả lời thành tiếng'}
+          className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${voiceMode ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}>
+          {voiceMode ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          Trò chuyện với AI
+        </button>
         <button onClick={toggleHistoryPanel} title="Lịch sử hoạt động"
           className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${historyPanelOpen ? 'text-emerald-600 bg-emerald-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
@@ -1619,15 +1666,13 @@ export default function AiChat() {
                   Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
                 </p>
               )}
-              {msg.role === 'ai' && (ttsSupported || msg.messageId !== undefined) && (
+              {msg.role === 'ai' && (
                 <div className="flex items-center gap-1 mt-1 px-1">
-                  {ttsSupported && (
-                    <button onClick={() => speakText(msg.text)} aria-label="Nghe câu trả lời này"
-                      title="Nghe câu trả lời này — bấm trực tiếp để trình duyệt cho phép phát âm thanh"
-                      className="p-1 rounded-md transition-fast text-slate-300 hover:text-emerald-600 hover:bg-emerald-50">
-                      <Volume2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button onClick={() => speakText(msg.text)} aria-label="Nghe câu trả lời này"
+                    title="Nghe câu trả lời này"
+                    className="p-1 rounded-md transition-fast text-slate-300 hover:text-emerald-600 hover:bg-emerald-50">
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
                   {msg.messageId !== undefined && (
                     <>
                       <button onClick={() => handleFeedback(msg, 'up')} aria-label="Câu trả lời hữu ích"
@@ -1669,6 +1714,7 @@ export default function AiChat() {
               {msg.transactionList && <MiniTransactionList data={msg.transactionList} onPick={sendMessage} />}
               {msg.transactionDetail && <MiniTransactionDetail data={msg.transactionDetail} />}
               {msg.topExpenseCompare && <MiniTopExpenseCompare data={msg.topExpenseCompare} onPick={sendMessage} />}
+              {msg.spendingPersonality && <MiniSpendingPersonality data={msg.spendingPersonality} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
               {msg.id === 0 && messages.length === 1 && (

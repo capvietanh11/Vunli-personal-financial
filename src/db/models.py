@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import enum
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from sqlalchemy import Enum as SqlEnum
 from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, text
@@ -157,6 +157,11 @@ class User(Base):
     # super_admin for backwards compatibility during rollout.
     admin_role: Mapped[str | None] = mapped_column(String(20), default=None)
     status: Mapped[AccountStatus] = mapped_column(SqlEnum(AccountStatus), default=AccountStatus.active)
+    # Wrong-password counter for /auth/login (password accounts only — Google login
+    # never touches this). Reset to 0 on a successful login or password reset; once it
+    # reaches Settings.login_lockout_threshold, login is refused outright (even with the
+    # correct password) until the user resets their password — see src/api/auth.py.
+    failed_login_attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # User-declared payday, not detected — takes priority over both the confirmed-
     # recurring-income pattern and the estimated-from-history fallback in
     # frontend/lib/analytics.ts's estimateNextPayday. Settable from Settings or by
@@ -322,6 +327,11 @@ class Transaction(Base):
         ForeignKey("cash_accounts.id", ondelete="SET NULL"), index=True, default=None
     )
     tx_date: Mapped[date] = mapped_column(index=True)
+    # Real time-of-day, when the source actually reports one (bank statement CSV
+    # exports and the SePay/BankHub webhooks both carry it — see src/services/
+    # csv_import.py and src/services/bank_sync.py). None for manual/OCR/AI-agent
+    # entries, which have no real transaction time to capture — never guessed.
+    tx_time: Mapped[time | None] = mapped_column(default=None)
     description: Mapped[str] = mapped_column(String(500))
     type: Mapped[TxType] = mapped_column(SqlEnum(TxType))
     amount: Mapped[int] = mapped_column()  # whole VND (đồng); negative = expense, positive = income

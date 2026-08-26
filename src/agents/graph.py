@@ -9,6 +9,7 @@ from src.agents.tools.db_tools import build_finance_db_tools
 from src.agents.tools.finance_tools import search_knowledge, simulate
 from src.agents.tools.memory_tools import build_memory_tools
 from src.agents.tools.payday_tools import build_payday_tools
+from src.agents.tools.personality_tools import build_personality_tools
 from src.agents.tools.scenario_tools import build_scenario_tools
 from src.agents.tools.ui_tools import (
     build_budget_card_tools,
@@ -89,7 +90,9 @@ SYSTEM_PROMPT = (
     "mục hoặc ngân sách tổng, tạo mục tiêu tiết kiệm mới.\n"
     "- Hiển thị trực quan ngay trong khung chat: biểu đồ tròn/cột, tổng quan tài chính (dashboard "
     "thu gọn), thẻ ngân sách của một danh mục, mô phỏng what-if (nếu thay đổi chi tiêu thì bao "
-    "lâu đạt mục tiêu tiết kiệm) kèm biểu đồ dự phóng từng tháng.\n"
+    "lâu đạt mục tiêu tiết kiệm) kèm biểu đồ dự phóng từng tháng, và chân dung thói quen chi tiêu "
+    "(danh mục chiếm tỉ trọng lớn nhất, tỉ lệ chi cuối tuần, độ biến động chi tiêu giữa các tháng, "
+    "tỉ lệ tiết kiệm, và nếu đủ dữ liệu — tỉ lệ chi tiêu muộn về đêm).\n"
     "- Tư vấn tài chính cá nhân chung (lập ngân sách, tiết kiệm, trả nợ, quỹ dự phòng) từ tài liệu "
     "nội bộ có trích dẫn nguồn, và tra cứu thông tin cập nhật trên web (lãi suất, thuế, quy định, "
     "sự kiện hiện tại) có trích dẫn nguồn khi thông tin cần mới.\n"
@@ -411,5 +414,6 @@ def get_agent(user_id: int):
         *build_scenario_tools(user_id),
         *build_memory_tools(user_id),
         *build_payday_tools(user_id),
+        *build_personality_tools(user_id),
     ]
     return create_react_agent(llm, tools, prompt=build_runtime_prompt)

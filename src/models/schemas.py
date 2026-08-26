@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,6 +21,10 @@ from src.db.models import (
     TxStatus,
     TxType,
 )
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=5000, description="Văn bản cần đọc thành tiếng")
 
 
 class ChatRequest(BaseModel):
@@ -166,6 +170,22 @@ class GoalSimulation(BaseModel):
     projections: list[GoalProjection]
 
 
+class SpendingPersonality(BaseModel):
+    """Real, DB-computed signals for the "chân dung chi tiêu" card — the model narrates
+    around these numbers in its reply text, never invents its own. late_night_pct/
+    late_night_sample_size are None/0 when too few transactions have a real tx_time
+    (manual/OCR entries never do — only CSV/bank-sync sources capture it)."""
+
+    period_label: str
+    top_category_name: str | None = None
+    top_category_pct: float | None = None
+    weekend_pct: float | None = None
+    volatility_pct: float | None = None
+    savings_rate: float | None = None
+    late_night_pct: float | None = None
+    late_night_sample_size: int = 0
+
+
 class WebCitation(BaseModel):
     title: str
     url: str
@@ -218,6 +238,10 @@ class ChatResponse(BaseModel):
         default=None,
         description="Đặt cho câu hỏi 'khoản/giao dịch nào lớn nhất' — khoản lớn nhất tháng được hỏi, kèm tháng trước để so sánh nếu câu hỏi có ý so sánh, số liệu tính thẳng từ DB",
     )
+    spending_personality: SpendingPersonality | None = Field(
+        default=None,
+        description="Đặt khi agent gọi analyze_spending_personality — chân dung thói quen chi tiêu, số liệu tính thẳng từ DB",
+    )
     suggested_replies: list[str] = Field(
         default_factory=list,
         description="Đặt khi agent gọi suggest_replies — gợi ý câu tiếp theo hiển thị dạng nút bấm",
@@ -243,6 +267,7 @@ class ChatMessageOut(BaseModel):
     transaction_list: TransactionListData | None = None
     transaction_detail: TransactionDetail | None = None
     top_expense_compare: TopExpenseCompare | None = None
+    spending_personality: SpendingPersonality | None = None
     # Deserialized from ChatMessage.citations_json — re-shows the "Nguồn tham khảo"
     # sidebar for this message on history reload, same reasoning as the widget fields.
     citations: list[WebCitation] = Field(default_factory=list)
@@ -429,8 +454,10 @@ class WalletOut(BaseModel):
     cash: CashAccountOut
 
 
-class WalletTopupRequest(BaseModel):
-    amount: int = Field(..., gt=0, description="Số tiền nạp mock vào ví (VND)")
+class WalletTransferRequest(BaseModel):
+    amount: int = Field(..., gt=0, description="Số tiền mock (VND)")
+    direction: Literal["in", "out"] = Field(default="in", description="'in' = nạp tiền vào ví, 'out' = rút tiền khỏi ví")
+    note: str | None = Field(default=None, max_length=255, description="Nội dung chuyển khoản (tùy chọn)")
 
 
 class AuditLogOut(BaseModel):
@@ -987,6 +1014,7 @@ class NotificationOut(BaseModel):
 class CsvImportRow(BaseModel):
     row_number: int
     tx_date: date | None
+    tx_time: time | None = Field(default=None, description="Giờ giao dịch thật nếu file nguồn có ghi — None nếu chỉ có ngày")
     description: str | None
     type: TxType | None
     amount: int | None
@@ -1009,6 +1037,7 @@ class CsvImportPreview(BaseModel):
 
 class CsvImportConfirmRow(BaseModel):
     tx_date: date
+    tx_time: time | None = None
     description: str = Field(..., min_length=1, max_length=500)
     type: TxType
     amount: int

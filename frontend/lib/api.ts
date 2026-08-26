@@ -4,6 +4,18 @@
 // silently block regardless of SameSite=None/Secure being set correctly.
 const API_BASE_URL = '';
 
+// Still `instanceof Error`, so every existing `err instanceof Error ? err.message : ...`
+// call site keeps working unchanged — `.status` is there for callers that need to branch
+// on a specific HTTP status (e.g. 429 login-lockout) instead of string-matching the message.
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function parseErrorDetail(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
   try {
@@ -22,9 +34,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
 
-  if (!res.ok) throw new Error(await parseErrorDetail(res));
+  if (!res.ok) throw new ApiError(await parseErrorDetail(res), res.status);
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+// Returns raw audio bytes, not JSON — can't reuse request()'s res.json().
+export async function requestTts(text: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new ApiError(await parseErrorDetail(res), res.status);
+  return res.blob();
 }
 
 // No Content-Type header here — the browser sets the multipart boundary automatically for FormData.
@@ -35,7 +59,7 @@ async function uploadFile<T>(path: string, formData: FormData): Promise<T> {
     body: formData,
   });
 
-  if (!res.ok) throw new Error(await parseErrorDetail(res));
+  if (!res.ok) throw new ApiError(await parseErrorDetail(res), res.status);
   return res.json();
 }
 
@@ -245,6 +269,17 @@ export interface TopExpenseCompare {
   pct_change: number | null;
 }
 
+export interface SpendingPersonality {
+  period_label: string;
+  top_category_name: string | null;
+  top_category_pct: number | null;
+  weekend_pct: number | null;
+  volatility_pct: number | null;
+  savings_rate: number | null;
+  late_night_pct: number | null;
+  late_night_sample_size: number;
+}
+
 export interface ChatResponse {
   session_id: number;
   response: string;
@@ -259,6 +294,7 @@ export interface ChatResponse {
   transaction_list: TransactionListData | null;
   transaction_detail: TransactionDetail | null;
   top_expense_compare: TopExpenseCompare | null;
+  spending_personality: SpendingPersonality | null;
   suggested_replies: string[];
   citations: WebCitation[];
 }
@@ -288,6 +324,7 @@ export interface ChatMessageOut {
   transaction_list: TransactionListData | null;
   transaction_detail: TransactionDetail | null;
   top_expense_compare: TopExpenseCompare | null;
+  spending_personality: SpendingPersonality | null;
   // Persisted so the "Nguồn tham khảo" sidebar re-shows this message's sources on
   // history reload instead of going empty.
   citations: WebCitation[];
@@ -1012,6 +1049,7 @@ export async function getUsageSummary(): Promise<UsageSummary> {
 export interface CsvImportRow {
   row_number: number;
   tx_date: string | null;
+  tx_time: string | null;
   description: string | null;
   type: TxType | null;
   amount: number | null;
@@ -1041,6 +1079,7 @@ export async function previewCsvImport(file: File): Promise<CsvImportPreview> {
 
 export interface CsvImportConfirmRow {
   tx_date: string;
+  tx_time?: string | null;
   description: string;
   type: TxType;
   amount: number;
@@ -1114,8 +1153,10 @@ export async function updateCashAccount(openingBalance: number): Promise<Wallet>
   });
 }
 
-export async function topupWallet(amount: number): Promise<Wallet> {
-  return request('/api/v1/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) });
+export async function transferWalletMock(amount: number, direction: 'in' | 'out', note?: string): Promise<Wallet> {
+  return request('/api/v1/wallet/transfer', {
+    method: 'POST', body: JSON.stringify({ amount, direction, note: note || null }),
+  });
 }
 
 // ---- OCR receipt scan ----

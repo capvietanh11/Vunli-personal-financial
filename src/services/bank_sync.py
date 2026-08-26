@@ -12,7 +12,7 @@ import hmac
 import json
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,6 +52,7 @@ def mask_account_number(account_number: str) -> str:
 class NormalizedSepayTransaction:
     external_id: str
     tx_date: date
+    tx_time: time | None
     account_number: str
     bank_account_xid: str | None
     description: str
@@ -95,9 +96,12 @@ def normalize_sepay_payload(payload: dict) -> NormalizedSepayTransaction:
         raise ValueError(f"Unknown transferType: {transfer_type_raw!r}")
 
     if tx_date_raw:
-        tx_date = datetime.strptime(str(tx_date_raw)[:19], "%Y-%m-%d %H:%M:%S").date()
+        tx_datetime = datetime.strptime(str(tx_date_raw)[:19], "%Y-%m-%d %H:%M:%S")
+        tx_date = tx_datetime.date()
+        tx_time = tx_datetime.time()
     else:
         tx_date = date.today()
+        tx_time = None
 
     accumulated = None
     if accumulated_raw is not None:
@@ -109,6 +113,7 @@ def normalize_sepay_payload(payload: dict) -> NormalizedSepayTransaction:
     return NormalizedSepayTransaction(
         external_id=str(external_id),
         tx_date=tx_date,
+        tx_time=tx_time,
         account_number=str(account_number),
         bank_account_xid=_first(payload, "bank_account_xid"),
         description=str(_first(payload, "content", "description") or ""),
@@ -144,9 +149,12 @@ def normalize_bankhub_payload(payload: dict) -> NormalizedSepayTransaction:
         raise ValueError(f"Unknown transfer_type: {transfer_type_raw!r}")
 
     if tx_date_raw:
-        tx_date = datetime.strptime(str(tx_date_raw)[:19], "%Y-%m-%d %H:%M:%S").date()
+        tx_datetime = datetime.strptime(str(tx_date_raw)[:19], "%Y-%m-%d %H:%M:%S")
+        tx_date = tx_datetime.date()
+        tx_time = tx_datetime.time()
     else:
         tx_date = date.today()
+        tx_time = None
 
     accumulated = None
     if accumulated_raw is not None:
@@ -158,6 +166,7 @@ def normalize_bankhub_payload(payload: dict) -> NormalizedSepayTransaction:
     return NormalizedSepayTransaction(
         external_id=str(external_id),
         tx_date=tx_date,
+        tx_time=tx_time,
         account_number=str(account_number),
         bank_account_xid=payload.get("bank_account_xid"),
         description=str(payload.get("content") or ""),
@@ -281,6 +290,7 @@ async def _process_normalized_transaction(
         category_id=category_id,
         bank_account_id=bank_account.id,
         tx_date=tx.tx_date,
+        tx_time=tx.tx_time,
         description=tx.description or (tx.gateway or "Giao dịch SePay"),
         type=tx.tx_type,
         amount=tx.signed_amount,
