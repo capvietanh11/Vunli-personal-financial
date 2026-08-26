@@ -1030,16 +1030,26 @@ function HITLModal({ proposalId, onClose, onResolved }: HITLModalProps) {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-center">
-              <p className="text-xs text-slate-400 mb-1">Giá trị hiện tại</p>
-              <p className="font-semibold text-red-500">{proposal.old_value ?? '—'}</p>
+          {proposal.old_value !== null ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-center">
+                <p className="text-xs text-slate-400 mb-1">Giá trị hiện tại</p>
+                <p className="font-semibold text-red-500">{proposal.old_value}</p>
+              </div>
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+                <p className="text-xs text-slate-400 mb-1">Giá trị đề xuất</p>
+                <p className="font-semibold text-emerald-600">{proposal.new_value ?? '—'}</p>
+              </div>
             </div>
+          ) : (
+            // No old_value at all means this proposal creates something new (category/
+            // transaction/goal) rather than changing an existing one — a "current value"
+            // card showing "—" would just be empty space, not useful before/after context.
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
               <p className="text-xs text-slate-400 mb-1">Giá trị đề xuất</p>
               <p className="font-semibold text-emerald-600">{proposal.new_value ?? '—'}</p>
             </div>
-          </div>
+          )}
 
           {error && <p className="text-red-500 text-xs">{error}</p>}
 
