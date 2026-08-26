@@ -42,7 +42,7 @@ See [`docs/architecture_diagram.md`](docs/architecture_diagram.md) for the agent
 
 ### 1. Frontend (Next.js 15 + React 19)
 - **Purpose:** Chat interface with the agent, transaction/budget/goal CRUD pages, reports, admin observability portal.
-- **Key Features:** Real-time widgets rendered from tool artifacts (pie/bar charts, dashboard summary card, budget card, goal-simulation projection chart), inline OCR/CSV attach with confirm forms, voice input (Web Speech API), thumbs up/down feedback, a right-side "Nguồn tham khảo" sources panel with favicons for web/RAG citations.
+- **Key Features:** Real-time widgets rendered from tool artifacts (pie/bar charts, dashboard summary card, budget card, goal-simulation projection chart), inline OCR/CSV attach with confirm forms, voice input (Web Speech API) with server-side voice output (OpenAI TTS — the browser's own speech synthesis depends on whatever voice happens to be installed on the client, often falling back to a foreign-accented default for Vietnamese), thumbs up/down feedback, a right-side "Nguồn tham khảo" sources panel with favicons for web/RAG citations.
 - **State Management:** Local React state (`useState`/`useEffect`) per page — no global store; server is the source of truth, fetched on mount via `frontend/lib/api.ts`.
 
 ### 2. Backend (FastAPI)

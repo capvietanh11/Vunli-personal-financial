@@ -1,16 +1,20 @@
 import logging
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import Category, Transaction, TxSource, TxType, User
+from src.db.models import AgentLog, AgentStatus, Category, Transaction, TxSource, TxType, User
 from src.models.schemas import OcrConfirmRequest, OcrScanResult, TransactionOut
 from src.services.auth import get_current_user
 from src.services.categories import resolve_owned_category_id
+from src.services.cost import compute_cost_usd
+from src.services.llm import resolved_llm_model_name
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 from src.services.ocr import scan_receipt
+from src.services.request_context import request_id_var
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,11 +39,43 @@ async def preview_ocr_scan(
     categories = list(
         (await db.scalars(select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user.id)))).all()
     )
+    model_name = resolved_llm_model_name()
+    started = time.perf_counter()
     try:
-        extraction = await scan_receipt(content, file.content_type, categories)
+        result = await scan_receipt(content, file.content_type, categories)
     except Exception:
         logger.warning("OCR extraction failed", exc_info=True)
+        db.add(
+            AgentLog(
+                request_id=request_id_var.get(),
+                user_id=user.id,
+                request_type="ocr",
+                model=model_name,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                status=AgentStatus.error,
+                error_message="OCR extraction failed",
+            )
+        )
+        await db.commit()
         raise HTTPException(status_code=502, detail="Không thể nhận dạng hóa đơn. Vui lòng thử lại hoặc nhập tay.")
+
+    extraction = result.extraction
+    prompt_tokens, completion_tokens = result.prompt_tokens, result.completion_tokens
+    db.add(
+        AgentLog(
+            request_id=request_id_var.get(),
+            user_id=user.id,
+            request_type="ocr",
+            model=model_name,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            tokens=(prompt_tokens or 0) + (completion_tokens or 0) or None,
+            cost_usd=compute_cost_usd(model_name, prompt_tokens, completion_tokens),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status=AgentStatus.success,
+        )
+    )
+    await db.commit()
 
     category = next((c for c in categories if c.id == extraction.category_id), None)
     return OcrScanResult(

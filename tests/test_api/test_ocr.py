@@ -42,16 +42,20 @@ async def test_preview_rejects_empty_file(client_with_db):
 async def test_preview_returns_extraction_with_matched_category(client_with_db, monkeypatch):
     client, _ = client_with_db
     from src.api import ocr as ocr_module
-    from src.services.ocr import ReceiptExtraction
+    from src.services.ocr import ReceiptExtraction, ReceiptScanResult
 
     async def _fake_scan(image_bytes, mime_type, categories):
-        return ReceiptExtraction(
-            is_receipt=True,
-            merchant="Bún Bò Huế Mẹ Tươi",
-            tx_date="2025-08-01",
-            amount=95000,
-            category_id=1,
-            confidence=0.94,
+        return ReceiptScanResult(
+            extraction=ReceiptExtraction(
+                is_receipt=True,
+                merchant="Bún Bò Huế Mẹ Tươi",
+                tx_date="2025-08-01",
+                amount=95000,
+                category_id=1,
+                confidence=0.94,
+            ),
+            prompt_tokens=500,
+            completion_tokens=50,
         )
 
     monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
@@ -73,11 +77,15 @@ async def test_preview_returns_extraction_with_matched_category(client_with_db, 
 async def test_preview_drops_category_id_not_in_db(client_with_db, monkeypatch):
     client, _ = client_with_db
     from src.api import ocr as ocr_module
-    from src.services.ocr import ReceiptExtraction
+    from src.services.ocr import ReceiptExtraction, ReceiptScanResult
 
     async def _fake_scan(image_bytes, mime_type, categories):
-        return ReceiptExtraction(
-            is_receipt=True, merchant="Unknown Shop", tx_date=None, amount=None, category_id=999, confidence=0.2
+        return ReceiptScanResult(
+            extraction=ReceiptExtraction(
+                is_receipt=True, merchant="Unknown Shop", tx_date=None, amount=None, category_id=999, confidence=0.2
+            ),
+            prompt_tokens=None,
+            completion_tokens=None,
         )
 
     monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
@@ -93,10 +101,16 @@ async def test_preview_drops_category_id_not_in_db(client_with_db, monkeypatch):
 async def test_preview_flags_non_receipt_image(client_with_db, monkeypatch):
     client, _ = client_with_db
     from src.api import ocr as ocr_module
-    from src.services.ocr import ReceiptExtraction
+    from src.services.ocr import ReceiptExtraction, ReceiptScanResult
 
     async def _fake_scan(image_bytes, mime_type, categories):
-        return ReceiptExtraction(is_receipt=False, merchant="", tx_date=None, amount=None, category_id=None, confidence=0.1)
+        return ReceiptScanResult(
+            extraction=ReceiptExtraction(
+                is_receipt=False, merchant="", tx_date=None, amount=None, category_id=None, confidence=0.1
+            ),
+            prompt_tokens=400,
+            completion_tokens=20,
+        )
 
     monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
 
@@ -117,6 +131,58 @@ async def test_preview_returns_502_when_extraction_fails(client_with_db, monkeyp
 
     r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
     assert r.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_preview_logs_agent_log_with_cost_on_success(client_with_db, monkeypatch):
+    client, session_factory = client_with_db
+    from src.api import ocr as ocr_module
+    from src.db.models import AgentLog, AgentStatus
+    from src.services.ocr import ReceiptExtraction, ReceiptScanResult
+
+    async def _fake_scan(image_bytes, mime_type, categories):
+        return ReceiptScanResult(
+            extraction=ReceiptExtraction(
+                is_receipt=True, merchant="Circle K", tx_date="2025-08-01", amount=45000, category_id=1, confidence=0.9
+            ),
+            prompt_tokens=1000,
+            completion_tokens=100,
+        )
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
+    monkeypatch.setattr(ocr_module, "resolved_llm_model_name", lambda: "gpt-4o-mini")
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        rows = (await session.execute(select(AgentLog).where(AgentLog.request_type == "ocr"))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].status == AgentStatus.success
+    assert rows[0].prompt_tokens == 1000
+    assert rows[0].completion_tokens == 100
+    assert rows[0].tokens == 1100
+    assert rows[0].cost_usd == pytest.approx((1000 / 1_000_000) * 0.15 + (100 / 1_000_000) * 0.60)
+
+
+@pytest.mark.asyncio
+async def test_preview_logs_agent_log_on_failure(client_with_db, monkeypatch):
+    client, session_factory = client_with_db
+    from src.api import ocr as ocr_module
+    from src.db.models import AgentLog, AgentStatus
+
+    async def _fail(image_bytes, mime_type, categories):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fail)
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 502
+
+    async with session_factory() as session:
+        rows = (await session.execute(select(AgentLog).where(AgentLog.request_type == "ocr"))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].status == AgentStatus.error
 
 
 @pytest.mark.asyncio

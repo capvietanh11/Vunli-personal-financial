@@ -5,6 +5,7 @@ review/edit, and only a subsequent explicit confirm creates the transaction."""
 
 import base64
 import logging
+from dataclasses import dataclass
 from datetime import date
 
 from langchain_core.messages import HumanMessage
@@ -47,7 +48,16 @@ def _build_prompt(categories: list[Category]) -> str:
     )
 
 
-async def scan_receipt(image_bytes: bytes, mime_type: str, categories: list[Category]) -> ReceiptExtraction:
+@dataclass
+class ReceiptScanResult:
+    extraction: ReceiptExtraction
+    # Token usage off the underlying model call, for cost tracking (src/api/ocr.py logs
+    # an AgentLog row from these) — None when the provider doesn't report usage_metadata.
+    prompt_tokens: int | None
+    completion_tokens: int | None
+
+
+async def scan_receipt(image_bytes: bytes, mime_type: str, categories: list[Category]) -> ReceiptScanResult:
     b64 = base64.b64encode(image_bytes).decode()
     message = HumanMessage(
         content=[
@@ -55,5 +65,17 @@ async def scan_receipt(image_bytes: bytes, mime_type: str, categories: list[Cate
             {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
         ]
     )
-    structured_llm = get_llm().with_structured_output(ReceiptExtraction)
-    return await structured_llm.ainvoke([message])
+    # include_raw=True to also get the raw AIMessage (and its usage_metadata) alongside
+    # the parsed extraction — with the default include_raw=False, token usage is thrown
+    # away with no way to recover it, which is exactly the cost-tracking gap this fixes.
+    structured_llm = get_llm().with_structured_output(ReceiptExtraction, include_raw=True)
+    result = await structured_llm.ainvoke([message])
+    if result["parsed"] is None:
+        raise ValueError(f"OCR structured output parsing failed: {result.get('parsing_error')}")
+
+    usage = getattr(result["raw"], "usage_metadata", None) or {}
+    return ReceiptScanResult(
+        extraction=result["parsed"],
+        prompt_tokens=usage.get("input_tokens"),
+        completion_tokens=usage.get("output_tokens"),
+    )
