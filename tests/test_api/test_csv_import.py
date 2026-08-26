@@ -90,8 +90,15 @@ async def test_preview_flags_invalid_rows(client_with_db):
 
 
 @pytest.mark.asyncio
-async def test_preview_missing_required_columns(client_with_db):
+async def test_preview_missing_required_columns(client_with_db, monkeypatch):
     client, _ = client_with_db
+    from src.services import csv_import as csv_import_module
+
+    async def _no_llm_fallback(grid):
+        return None
+
+    monkeypatch.setattr(csv_import_module, "_llm_detect_header", _no_llm_fallback)
+
     r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file("foo,bar\n1,2\n"))
     assert r.status_code == 200
     body = r.json()
@@ -124,8 +131,15 @@ async def test_preview_accepts_xlsx_file(client_with_db):
 
 
 @pytest.mark.asyncio
-async def test_preview_xlsx_missing_required_columns(client_with_db):
+async def test_preview_xlsx_missing_required_columns(client_with_db, monkeypatch):
     client, _ = client_with_db
+    from src.services import csv_import as csv_import_module
+
+    async def _no_llm_fallback(grid):
+        return None
+
+    monkeypatch.setattr(csv_import_module, "_llm_detect_header", _no_llm_fallback)
+
     r = await client.post(
         "/api/v1/transactions/import-csv/preview",
         files=_xlsx_file([["foo", "bar"], [1, 2]]),
@@ -207,8 +221,15 @@ async def test_preview_accepts_txt_semicolon_delimited(client_with_db):
 
 
 @pytest.mark.asyncio
-async def test_preview_txt_missing_required_columns(client_with_db):
+async def test_preview_txt_missing_required_columns(client_with_db, monkeypatch):
     client, _ = client_with_db
+    from src.services import csv_import as csv_import_module
+
+    async def _no_llm_fallback(grid):
+        return None
+
+    monkeypatch.setattr(csv_import_module, "_llm_detect_header", _no_llm_fallback)
+
     r = await client.post(
         "/api/v1/transactions/import-csv/preview",
         files=_csv_file("foo,bar\n1,2\n", filename="sao_ke.txt"),
@@ -390,3 +411,94 @@ async def test_confirm_persists_tx_time(client_with_db):
         ).scalars().all()
         assert str(rows[0].tx_time) == "23:47:10"
         assert rows[1].tx_time is None
+
+
+class _FakeStructuredLLM:
+    def __init__(self, response):
+        self._response = response
+
+    async def ainvoke(self, prompt):
+        return self._response
+
+
+class _FakeLLM:
+    def __init__(self, response):
+        self._response = response
+
+    def with_structured_output(self, schema):
+        return _FakeStructuredLLM(self._response)
+
+
+@pytest.mark.asyncio
+async def test_preview_uses_llm_fallback_for_unrecognized_column_names(client_with_db, monkeypatch):
+    """A bank export using column wording _COLUMN_ALIASES doesn't know (e.g. "THOI GIAN"
+    instead of any recognized date alias) fails the deterministic match — the LLM
+    fallback should still locate the real header and parse the row correctly."""
+    client, _ = client_with_db
+    from src.services import csv_import as csv_import_module
+    from src.services.csv_import import _HeaderDetection
+
+    csv_content = (
+        "SAO KE NGAN HANG XYZ\n"
+        "THOI GIAN,DIEN GIAI GIAO DICH,GHI NO,GHI CO\n"
+        "01/08/2025,An trua quan com,65000,\n"
+    )
+
+    detection = _HeaderDetection(
+        found=True, header_row_index=1, date_column=0, description_column=1, amount_column=None,
+        debit_column=2, credit_column=3, type_column=None, category_column=None, note_column=None,
+    )
+    monkeypatch.setattr(csv_import_module, "llm_api_key_configured", lambda: True)
+    monkeypatch.setattr(csv_import_module, "get_llm", lambda: _FakeLLM(detection))
+
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file(csv_content))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["invalid_count"] == 0
+    assert body["rows"][0]["tx_date"] == "2025-08-01"
+    assert body["rows"][0]["description"] == "An trua quan com"
+    assert body["rows"][0]["amount"] == 65000
+    assert body["rows"][0]["type"] == "chi"
+
+
+@pytest.mark.asyncio
+async def test_llm_header_fallback_rejects_incomplete_detection(client_with_db, monkeypatch):
+    """found=true but missing a required field (e.g. no amount/debit-credit source at
+    all) must not be trusted — falls through to the same 'thieu cot bat buoc' error as
+    a fully failed detection, not a half-parsed row."""
+    client, _ = client_with_db
+    from src.services import csv_import as csv_import_module
+    from src.services.csv_import import _HeaderDetection
+
+    csv_content = "THOI GIAN,DIEN GIAI\n01/08/2025,Something\n"
+
+    detection = _HeaderDetection(
+        found=True, header_row_index=0, date_column=0, description_column=1,
+        amount_column=None, debit_column=None, credit_column=None,
+        type_column=None, category_column=None, note_column=None,
+    )
+    monkeypatch.setattr(csv_import_module, "llm_api_key_configured", lambda: True)
+    monkeypatch.setattr(csv_import_module, "get_llm", lambda: _FakeLLM(detection))
+
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file(csv_content))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["invalid_count"] == 1
+    assert "Thiếu cột bắt buộc" in body["rows"][0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_llm_header_fallback_skipped_without_api_key(client_with_db, monkeypatch):
+    client, _ = client_with_db
+    from src.services import csv_import as csv_import_module
+
+    monkeypatch.setattr(csv_import_module, "llm_api_key_configured", lambda: False)
+
+    def _fail_if_called():
+        raise AssertionError("get_llm should not be called when no API key is configured")
+
+    monkeypatch.setattr(csv_import_module, "get_llm", _fail_if_called)
+
+    r = await client.post("/api/v1/transactions/import-csv/preview", files=_csv_file("foo,bar\n1,2\n"))
+    assert r.status_code == 200
+    assert "Thiếu cột bắt buộc" in r.json()["rows"][0]["error"]

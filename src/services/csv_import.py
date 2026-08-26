@@ -22,14 +22,20 @@ needs the same row/column shape as a CSV to be parsed.
 
 import csv
 import io
+import logging
 from datetime import date, datetime, time
 
 from openpyxl import load_workbook
+from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Category, TxType
 from src.models.schemas import CsvImportRow
+from src.services.llm import get_llm, llm_api_key_configured
+from src.services.pii import mask_pii
+
+logger = logging.getLogger(__name__)
 
 # How many leading rows to scan for a real header — real bank exports pad a handful
 # of title/customer-info rows before the actual table.
@@ -150,6 +156,77 @@ def _match_header(cells: list[str]) -> dict[str, int] | None:
     return None
 
 
+class _HeaderDetection(BaseModel):
+    found: bool = Field(
+        description="true nếu tìm thấy dòng header thật chứa đủ ít nhất ngày giao dịch, "
+        "nội dung, VÀ (số tiền HOẶC cả hai cột nợ+có)"
+    )
+    header_row_index: int | None = Field(default=None, description="Chỉ số dòng (0-based) là header thật, null nếu found=false")
+    date_column: int | None = Field(default=None, description="Chỉ số cột (0-based) chứa ngày giao dịch")
+    description_column: int | None = Field(default=None, description="Chỉ số cột chứa nội dung/diễn giải giao dịch")
+    amount_column: int | None = Field(
+        default=None, description="Chỉ số cột số tiền có dấu (nếu file dùng 1 cột chung), null nếu dùng 2 cột Nợ/Có riêng"
+    )
+    debit_column: int | None = Field(default=None, description="Chỉ số cột 'Nợ'/ghi nợ (tiền ra), null nếu dùng 1 cột amount chung")
+    credit_column: int | None = Field(default=None, description="Chỉ số cột 'Có'/ghi có (tiền vào), null nếu dùng 1 cột amount chung")
+    type_column: int | None = Field(default=None, description="Chỉ số cột loại giao dịch (thu/chi), null nếu không có")
+    category_column: int | None = Field(default=None, description="Chỉ số cột danh mục, null nếu không có")
+    note_column: int | None = Field(default=None, description="Chỉ số cột ghi chú, null nếu không có")
+
+
+async def _llm_detect_header(grid: list[list[str]]) -> tuple[dict[str, int], int] | None:
+    """Fallback when the deterministic alias match (_find_header) can't recognize the
+    header row — e.g. a bank statement export using column wording not covered by
+    _COLUMN_ALIASES. Asks the LLM to locate the header row and map its columns to the
+    fields the rest of the pipeline needs, instead of maintaining an ever-growing
+    hardcoded alias list per bank.
+
+    Fails soft: no API key, a network/parsing error, or an answer that doesn't actually
+    cover the required fields all return None — same as a failed deterministic match,
+    so the caller falls back to the same "thiếu cột bắt buộc" error either way."""
+    if not llm_api_key_configured():
+        return None
+
+    sample_rows = grid[:HEADER_SEARCH_ROWS]
+    rows_text = "\n".join(
+        f"Dòng {i}: " + " | ".join(f"[{j}]={mask_pii(cell)!r}" for j, cell in enumerate(row))
+        for i, row in enumerate(sample_rows)
+    )
+    prompt = (
+        "Đây là các dòng đầu của một file sao kê giao dịch ngân hàng, đã đọc thành lưới ô "
+        "(mỗi dòng nhiều ô, cột đánh số 0-based). Một số dòng đầu có thể là tiêu đề/thông "
+        "tin khách hàng, không phải bảng dữ liệu thật — không phải lúc nào dòng 0 cũng là "
+        "header.\n\n"
+        f"{rows_text}\n\n"
+        "Xác định dòng nào là dòng HEADER THẬT của bảng giao dịch (chứa tên các cột như "
+        "ngày, nội dung, số tiền...), và chỉ số cột tương ứng với từng trường. Nếu không "
+        "tìm được dòng header hợp lệ chứa đủ ngày giao dịch, nội dung, VÀ (số tiền HOẶC cả "
+        "hai cột nợ+có), đặt found=false — đừng đoán bừa cột không chắc chắn."
+    )
+    try:
+        structured_llm = get_llm().with_structured_output(_HeaderDetection)
+        result = await structured_llm.ainvoke(prompt)
+    except Exception:
+        logger.warning("LLM header detection failed", exc_info=True)
+        return None
+
+    if not result.found or result.header_row_index is None or not (0 <= result.header_row_index < len(grid)):
+        return None
+    has_amount_source = result.amount_column is not None or (
+        result.debit_column is not None and result.credit_column is not None
+    )
+    if result.date_column is None or result.description_column is None or not has_amount_source:
+        return None
+
+    column_map: dict[str, int] = {"date": result.date_column, "description": result.description_column}
+    optional_fields = {
+        "amount": result.amount_column, "debit": result.debit_column, "credit": result.credit_column,
+        "type": result.type_column, "category": result.category_column, "note": result.note_column,
+    }
+    column_map.update({field: idx for field, idx in optional_fields.items() if idx is not None})
+    return column_map, result.header_row_index
+
+
 def _find_header(grid: list[list[str]]) -> tuple[dict[str, int], int] | None:
     for i, row in enumerate(grid[:HEADER_SEARCH_ROWS]):
         mapping = _match_header(row)
@@ -184,6 +261,8 @@ async def parse_csv_preview(db: AsyncSession, content: bytes, user_id: int, file
         ]
 
     header = _find_header(grid)
+    if header is None:
+        header = await _llm_detect_header(grid)
     if header is None:
         return [
             CsvImportRow(
