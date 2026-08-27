@@ -1033,6 +1033,8 @@ export interface UsageSummary {
   model_name: string;
   calls_this_month: number;
   tokens_this_month: number;
+  prompt_tokens_this_month: number;
+  cached_tokens_this_month: number;
   calls_total: number;
   tokens_total: number;
   success_rate_this_month: number;

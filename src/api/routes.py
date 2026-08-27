@@ -985,8 +985,15 @@ async def chat(
         tokens = sum(m.usage_metadata.get("total_tokens", 0) for m in ai_messages_with_usage)
         prompt_tokens = sum(m.usage_metadata.get("input_tokens", 0) for m in ai_messages_with_usage) or None
         completion_tokens = sum(m.usage_metadata.get("output_tokens", 0) for m in ai_messages_with_usage) or None
+        # Prompt-cache-hit tokens (OpenAI's automatic caching on the system prompt + tool
+        # schemas, which are identical across every turn) — reported per-call under
+        # input_token_details.cache_read; None when the provider doesn't report it.
+        cached_tokens = sum(
+            (m.usage_metadata.get("input_token_details") or {}).get("cache_read", 0)
+            for m in ai_messages_with_usage
+        ) or None
         model_name = resolved_llm_model_name()
-        cost_usd = compute_cost_usd(model_name, prompt_tokens, completion_tokens)
+        cost_usd = compute_cost_usd(model_name, prompt_tokens, completion_tokens, cached_tokens)
 
         if session_obj.title is None:
             session_obj.title = request.message.strip()[:120]
@@ -1017,6 +1024,7 @@ async def chat(
             tokens=tokens or None,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
+            cached_tokens=cached_tokens,
             cost_usd=cost_usd,
             latency_ms=int((time.perf_counter() - started) * 1000),
             status=AgentStatus.success,

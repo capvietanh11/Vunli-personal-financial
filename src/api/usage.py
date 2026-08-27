@@ -37,6 +37,8 @@ async def get_usage_summary(db: AsyncSession = Depends(get_db), user: User = Dep
 
     calls_this_month = len(month_logs)
     tokens_this_month = sum(log.tokens or 0 for log in month_logs)
+    prompt_tokens_this_month = sum(log.prompt_tokens or 0 for log in month_logs)
+    cached_tokens_this_month = sum(log.cached_tokens or 0 for log in month_logs)
     success_this_month = sum(1 for log in month_logs if log.status == AgentStatus.success)
     latencies = [log.latency_ms for log in month_logs if log.latency_ms is not None]
 
@@ -56,6 +58,8 @@ async def get_usage_summary(db: AsyncSession = Depends(get_db), user: User = Dep
         model_name=settings.model_name,
         calls_this_month=calls_this_month,
         tokens_this_month=tokens_this_month,
+        prompt_tokens_this_month=prompt_tokens_this_month,
+        cached_tokens_this_month=cached_tokens_this_month,
         calls_total=calls_total,
         tokens_total=tokens_total,
         success_rate_this_month=round((success_this_month / calls_this_month) * 100, 1) if calls_this_month else 0.0,

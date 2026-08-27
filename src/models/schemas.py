@@ -1113,6 +1113,8 @@ class UsageSummaryOut(BaseModel):
     model_name: str
     calls_this_month: int
     tokens_this_month: int
+    prompt_tokens_this_month: int
+    cached_tokens_this_month: int
     calls_total: int
     tokens_total: int
     success_rate_this_month: float

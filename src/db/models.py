@@ -502,8 +502,12 @@ class AgentLog(Base):
     tokens: Mapped[int | None] = mapped_column(default=None)
     prompt_tokens: Mapped[int | None] = mapped_column(default=None)
     completion_tokens: Mapped[int | None] = mapped_column(default=None)
-    # USD, computed from prompt/completion tokens against a static per-model price table
-    # (src/services/cost.py) — None when the model isn't in that table, never guessed.
+    # Prompt-cache-hit portion of prompt_tokens, as reported by the provider (OpenAI's
+    # automatic prompt caching on the system prompt + tool schemas) — None when the
+    # provider doesn't report it. Lets cost_usd below reflect the real discounted price.
+    cached_tokens: Mapped[int | None] = mapped_column(default=None)
+    # USD, computed from prompt/completion/cached tokens against a static per-model price
+    # table (src/services/cost.py) — None when the model isn't in that table, never guessed.
     cost_usd: Mapped[float | None] = mapped_column(default=None)
     latency_ms: Mapped[int | None] = mapped_column(default=None)
     status: Mapped[AgentStatus] = mapped_column(SqlEnum(AgentStatus), default=AgentStatus.success)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Bot, CheckCircle2, Clock, CreditCard, Hash, type LucideIcon } from 'lucide-react';
+import { Bot, CheckCircle2, Clock, CreditCard, Hash, Zap, type LucideIcon } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { type UsageSummary, getUsageSummary } from '@/lib/api';
 
@@ -39,6 +39,10 @@ export default function Usage() {
     );
   }
 
+  const cacheHitRate = usage.prompt_tokens_this_month > 0
+    ? Math.round((usage.cached_tokens_this_month / usage.prompt_tokens_this_month) * 100)
+    : null;
+
   const statCards: { label: string; value: string; icon: LucideIcon; color: string }[] = [
     { label: `Lượt gọi AI · ${monthLabel(usage.period)}`, value: fmtInt(usage.calls_this_month), icon: Bot, color: '#10b981' },
     { label: `Token đã dùng · ${monthLabel(usage.period)}`, value: fmtInt(usage.tokens_this_month), icon: Hash, color: '#8b5cf6' },
@@ -52,6 +56,7 @@ export default function Usage() {
           : `${usage.avg_latency_ms_this_month}ms`,
       icon: Clock, color: '#f59e0b',
     },
+    { label: 'Token đọc từ cache', value: cacheHitRate === null ? '—' : `${cacheHitRate}%`, icon: Zap, color: '#0ea5e9' },
   ];
 
   const chartData = usage.by_day.map(d => ({ day: dayLabel(d.day), calls: d.calls, tokens: d.tokens }));
@@ -62,10 +67,11 @@ export default function Usage() {
       <div>
         <h2 className="text-xl font-semibold text-slate-900">Mức sử dụng AI</h2>
         <p className="text-sm text-slate-500 mt-0.5">Theo dõi số lượt gọi và token Vunli AI đã dùng cho tài khoản của bạn — model đang dùng: <span className="font-mono text-slate-700">{usage.model_name}</span></p>
+        <p className="text-xs text-slate-400 mt-1">Mỗi lượt gọi có một phần token cố định (system prompt + danh sách công cụ) không đổi giữa các lượt, nên được nhà cung cấp tự động đọc từ cache và tính phí rẻ hơn — xem tỉ lệ ở thẻ &quot;Token đọc từ cache&quot; bên dưới.</p>
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {statCards.map(c => (
           <div key={c.label} className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm hover-lift transition-fast">
             <div className="w-9 h-9 rounded-lg flex items-center justify-center mb-3" style={{ background: `${c.color}1a` }}>

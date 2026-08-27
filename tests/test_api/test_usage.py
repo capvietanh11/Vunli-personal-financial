@@ -88,3 +88,19 @@ async def test_usage_summary_requires_auth(auth_client):
     client, _ = auth_client
     r = await client.get("/api/v1/usage/summary")
     assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_reports_cached_tokens(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(AgentLog(
+            user_id=1, request_type="chat", model="gpt-4o-mini", status=AgentStatus.success,
+            tokens=18000, prompt_tokens=17950, completion_tokens=50, cached_tokens=17800,
+        ))
+        await session.commit()
+
+    r = await client.get("/api/v1/usage/summary")
+    body = r.json()
+    assert body["prompt_tokens_this_month"] == 17950
+    assert body["cached_tokens_this_month"] == 17800
