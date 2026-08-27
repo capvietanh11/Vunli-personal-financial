@@ -33,6 +33,29 @@ async def test_login_success_and_wrong_password(auth_client):
 
 
 @pytest.mark.asyncio
+async def test_login_hashes_even_when_email_does_not_exist(auth_client, monkeypatch):
+    """Timing-attack guard: a nonexistent email must not short-circuit before bcrypt
+    runs, or response time leaks which emails have accounts (see _DUMMY_PASSWORD_HASH
+    in src/services/auth.py)."""
+    import src.api.auth as auth_module
+
+    calls = []
+    original = auth_module.verify_password
+
+    def spy(password, password_hash):
+        calls.append(password_hash)
+        return original(password, password_hash)
+
+    monkeypatch.setattr(auth_module, "verify_password", spy)
+
+    client, _ = auth_client
+    r = await client.post("/api/v1/auth/login", json={"email": "nobody@nowhere.test", "password": "whatever123"})
+    assert r.status_code == 401
+    assert len(calls) == 1
+    assert calls[0] == auth_module._DUMMY_PASSWORD_HASH
+
+
+@pytest.mark.asyncio
 async def test_login_locks_out_after_threshold_wrong_passwords(auth_client, monkeypatch):
     from src.config import get_settings
 

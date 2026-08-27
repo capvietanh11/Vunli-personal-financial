@@ -111,6 +111,22 @@ async def enforce_rate_limits(request: Request, call_next):
 
 
 @app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Baseline hardening headers absent from FastAPI's defaults. Strict-Transport-
+    Security is safe to send unconditionally — browsers only honor it on a response
+    actually delivered over HTTPS, so it's a no-op over local plain-HTTP dev. A real
+    Content-Security-Policy is deliberately NOT included here: it needs every script/
+    style/font/API origin the frontend actually uses enumerated first, or it silently
+    breaks the app — a separate, frontend-asset-audit task, not a drop-in header."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+    return response
+
+
+@app.middleware("http")
 async def add_correlation_id(request: Request, call_next):
     """Stamps every request with a correlation id — reused from an incoming
     X-Request-ID header if the caller already has one (e.g. chained from the

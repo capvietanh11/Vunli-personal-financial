@@ -11,6 +11,14 @@ from src.db.models import AccountStatus, AdminRole, Role, User
 
 JWT_ALGORITHM = "HS256"
 
+# Not a real user's hash — a fixed, valid bcrypt hash to compare against when no
+# account exists for the given email, so bcrypt.checkpw always runs (see login() in
+# src/api/auth.py). Without this, a nonexistent-email login short-circuits before
+# ever hashing, and the ~50-200ms bcrypt cost that DOES run for a real email becomes a
+# timing side-channel an attacker can use to enumerate which emails have accounts,
+# even though the error message itself is identical either way.
+_DUMMY_PASSWORD_HASH = "$2b$12$rfb6tFnaNS2Swr31ZyyRSOjJsrYfASTnAbjuAtKQnQedMqEyhuBGq"
+
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()

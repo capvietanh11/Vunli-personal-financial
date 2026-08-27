@@ -21,7 +21,7 @@ from src.models.schemas import (
     ResetPasswordRequest,
     UpdateProfileRequest,
 )
-from src.services.auth import create_access_token, get_current_user, hash_password, verify_password
+from src.services.auth import _DUMMY_PASSWORD_HASH, create_access_token, get_current_user, hash_password, verify_password
 from src.services.otp import deliver_otp, generate_otp, hash_otp, mask_destination, verify_otp
 
 router = APIRouter(prefix="/auth")
@@ -145,7 +145,12 @@ async def login(payload: LoginRequest, response: Response, db: AsyncSession = De
             status_code=429,
             detail="Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng dùng “Quên mật khẩu” để đặt lại mật khẩu.",
         )
-    if user is None or not verify_password(payload.password, user.password_hash):
+    # Always run bcrypt, even when the email doesn't exist — comparing against a fixed
+    # dummy hash in that case, instead of short-circuiting on `user is None` — so
+    # response time doesn't leak whether the account exists (see _DUMMY_PASSWORD_HASH).
+    password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+    password_ok = verify_password(payload.password, password_hash)
+    if user is None or not password_ok:
         if user is not None:
             user.failed_login_attempts += 1
             await db.commit()
