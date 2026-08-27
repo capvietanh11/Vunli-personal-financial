@@ -51,36 +51,29 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
     async def get_transactions(
         period: str = "", tx_type: str = "", limit: int = 20, start_date: str = "", end_date: str = ""
     ) -> tuple[str, dict]:
-        """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ gần đây của người dùng — dùng khi người dùng
-        muốn xem/tìm từng giao dịch cụ thể (ví dụ "liệt kê giao dịch tháng này"), VÀ đây cũng là
-        lựa chọn MẶC ĐỊNH cho câu hỏi tổng quan chi tiêu trong một khoảng ngày cụ thể khi người
-        dùng KHÔNG nói rõ muốn xem biểu đồ/trực quan (ví dụ "chi tiêu từ ngày 1 đến 15 thế nào",
-        "từ ngày 1 đến 15 tôi đã có những chi tiêu nào") — kết quả hiển thị thành bảng có phân
-        trang, dễ xem hơn ép vào biểu đồ. Chỉ dùng request_chart(chart_type="daily_spending")
-        thay vào đây khi người dùng nói rõ muốn xem biểu đồ/trực quan. KHÔNG dùng công cụ này để
-        tính tổng/trung bình/so sánh (dùng get_spending_summary).
+        """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ gần đây của người dùng — dùng khi muốn xem/tìm
+        từng giao dịch cụ thể (ví dụ "liệt kê giao dịch tháng này"), và cũng là lựa chọn MẶC ĐỊNH
+        cho câu hỏi tổng quan chi tiêu trong một khoảng ngày cụ thể khi không nói rõ muốn xem biểu
+        đồ (ví dụ "chi tiêu từ ngày 1 đến 15 thế nào") — kết quả hiển thị thành bảng có phân trang,
+        dễ xem hơn ép vào biểu đồ. Chỉ dùng `chart_spending_by_day` thay vào đây khi người dùng nói
+        rõ muốn xem biểu đồ/trực quan. KHÔNG dùng công cụ này để tính tổng/trung bình/so sánh (dùng
+        get_spending_summary).
 
-        Mỗi giao dịch trả về kèm một mã (ví dụ "GD42") — hệ thống tự hiển thị danh sách này
-        thành widget có mã bấm được VÀ đã hiển thị đầy đủ ngày/danh mục/số tiền của từng dòng —
-        TUYỆT ĐỐI KHÔNG tự liệt kê lại từng giao dịch bằng văn bản (không viết lại theo từng
-        ngày/gạch đầu dòng), chỉ nhận xét ngắn gọn (ví dụ tổng số dòng, khoảng thời gian) sau khi
-        gọi. Khi người dùng bấm vào một mã, họ sẽ hỏi lại "xem chi tiết giao dịch <mã>", lúc đó
-        PHẢI gọi get_transaction_detail với đúng mã đó.
+        Mỗi giao dịch trả về kèm một mã (ví dụ "GD42") — hệ thống tự hiển thị danh sách này thành
+        widget có mã bấm được VÀ đã hiển thị đầy đủ ngày/danh mục/số tiền của từng dòng — TUYỆT ĐỐI
+        KHÔNG tự liệt kê lại từng giao dịch bằng văn bản, chỉ nhận xét ngắn gọn (ví dụ tổng số
+        dòng, khoảng thời gian) sau khi gọi. Khi người dùng bấm vào một mã, họ sẽ hỏi lại "xem chi
+        tiết giao dịch <mã>", lúc đó PHẢI gọi get_transaction_detail với đúng mã đó.
 
         Args:
             period: Tháng cần lọc, định dạng "YYYY-MM". Để trống để lấy giao dịch gần đây nhất
                 không phân biệt tháng. Bỏ qua nếu đã dùng start_date/end_date.
-            tx_type: BẮT BUỘC truyền "chi" khi người dùng chỉ hỏi về CHI TIÊU/khoản chi (ví dụ
-                "tôi đã chi những gì", "chi tiêu từ ngày 1 đến 15 thế nào") — không để trống, vì
-                để trống sẽ trả về CẢ khoản thu (lương, thưởng...) lẫn khoản chi, gây nhiễu khi
-                người dùng chỉ hỏi riêng về chi tiêu. Tương tự, truyền "thu" khi chỉ hỏi về thu
-                nhập. Chỉ để trống khi người dùng hỏi chung chung về "giao dịch" (không phân biệt
-                thu/chi).
+            tx_type: BẮT BUỘC truyền "chi" khi chỉ hỏi về CHI TIÊU (không để trống, vì để trống sẽ
+                trả về cả thu lẫn chi, gây nhiễu). Tương tự truyền "thu" khi chỉ hỏi về thu nhập.
+                Chỉ để trống khi hỏi chung chung về "giao dịch" (không phân biệt thu/chi).
             limit: Số lượng giao dịch tối đa trả về (mặc định 20, tối đa 30).
-            start_date, end_date: Dùng khi người dùng hỏi một khoảng NGÀY cụ thể không khớp
-                trọn tháng (ví dụ "liệt kê giao dịch từ ngày 1 đến 15 tháng này") — định dạng
-                "YYYY-MM-DD", cả hai phải được điền cùng lúc, và khi đó ghi đè hoàn toàn
-                `period`. Để trống cho các câu hỏi theo trọn tháng hoặc không chỉ định.
+            start_date, end_date: Dùng khi hỏi một khoảng NGÀY cụ thể không khớp trọn tháng — định
+                dạng "YYYY-MM-DD", cả hai phải điền cùng lúc, và khi đó ghi đè hoàn toàn `period`.
         """
         capped_limit = max(1, min(limit, MAX_TRANSACTIONS_LIMIT))
         async with AsyncSessionLocal() as session:

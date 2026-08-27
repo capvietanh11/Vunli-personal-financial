@@ -27,24 +27,21 @@ _MIN_TRANSACTIONS = 5
 def build_personality_tools(user_id: int) -> list[BaseTool]:
     @tool(response_format="content_and_artifact")
     async def analyze_spending_personality(months: int = 3) -> tuple[str, dict]:
-        """Phân tích thói quen chi tiêu thành một thẻ "chân dung chi tiêu" trong khung chat:
-        danh mục chiếm tỉ trọng lớn nhất, tỉ lệ chi cuối tuần, độ biến động chi tiêu giữa các
-        tháng, tỉ lệ tiết kiệm, và (nếu đủ dữ liệu có giờ) tỉ lệ chi tiêu muộn về đêm.
+        """Phân tích thói quen chi tiêu thành một thẻ "chân dung chi tiêu" trong khung chat: danh
+        mục chiếm tỉ trọng lớn nhất, tỉ lệ chi cuối tuần, độ biến động chi tiêu giữa các tháng, tỉ
+        lệ tiết kiệm, và (nếu đủ dữ liệu có giờ) tỉ lệ chi tiêu muộn về đêm.
 
-        Dùng công cụ này khi người dùng hỏi kiểu "tôi là người chi tiêu như thế nào", "phân
-        tích tính cách chi tiêu của tôi", "thói quen tài chính của tôi ra sao" — không phải câu
-        hỏi về một con số cụ thể (dùng `chart_*`/`request_dashboard_summary` cho việc đó).
+        Dùng khi người dùng hỏi kiểu "tôi là người chi tiêu như thế nào", "phân tích tính cách chi
+        tiêu của tôi" — không phải câu hỏi về một con số cụ thể (dùng `chart_*`/
+        `request_dashboard_summary` cho việc đó).
 
-        QUAN TRỌNG khi trả lời sau khi gọi: CHỈ dùng đúng số liệu trong artifact để nhận xét —
-        TUYỆT ĐỐI KHÔNG tự bịa thêm đặc điểm tính cách không có trong số liệu (ví dụ không được
-        tự suy ra "bạn là người hào phóng" nếu không có số liệu nào chứng minh). Nếu
-        `late_night_pct` là null, đừng nhắc gì tới thói quen chi tiêu ban đêm — nghĩa là chưa đủ
-        giao dịch có ghi giờ thật (chỉ giao dịch từ sao kê/đồng bộ ngân hàng mới có giờ, giao
-        dịch nhập tay hoặc OCR thì không). Widget đã hiển thị đầy đủ từng con số — câu trả lời
-        CHỈ viết 1-2 câu văn liền mạch nhận xét tổng quan (ví dụ xu hướng nổi bật nhất), TUYỆT
-        ĐỐI KHÔNG liệt kê lại từng chỉ số dạng gạch đầu dòng/đánh số — làm vậy sẽ bị cắt bỏ khỏi
-        câu trả lời, khiến câu mở đầu đứng một mình trông như bị lỗi. KHÔNG kết câu mở đầu bằng
-        dấu hai chấm (":") như thể sắp liệt kê tiếp — viết câu hoàn chỉnh có nhận xét thật sự.
+        QUAN TRỌNG khi trả lời sau khi gọi: CHỈ dùng đúng số liệu trong artifact — TUYỆT ĐỐI KHÔNG
+        tự bịa thêm đặc điểm tính cách không có trong số liệu. Nếu `late_night_pct` là null, đừng
+        nhắc gì tới thói quen ban đêm (chưa đủ giao dịch có ghi giờ thật — chỉ CSV/đồng bộ ngân
+        hàng mới có, nhập tay/OCR thì không). Widget đã hiển thị đủ từng con số — câu trả lời CHỈ
+        viết 1-2 câu nhận xét tổng quan, TUYỆT ĐỐI KHÔNG liệt kê lại từng chỉ số (sẽ bị cắt bỏ khỏi
+        câu trả lời, khiến câu mở đầu đứng một mình trông như lỗi) và KHÔNG kết câu mở đầu bằng dấu
+        hai chấm như thể sắp liệt kê tiếp.
 
         Args:
             months: Số tháng gần nhất để phân tích, mặc định 3.

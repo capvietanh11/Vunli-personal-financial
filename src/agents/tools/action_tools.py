@@ -299,7 +299,7 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
         signed_amount = amount if tx_type == "thu" else -amount
 
         async with AsyncSessionLocal() as session:
-            # Matched in Python for the same reason as propose_budget_update: SQLite's
+            # Matched in Python for the same reason as create_or_update_budget: SQLite's
             # LOWER() is ASCII-only and mangles Vietnamese diacritics.
             same_type_categories = (
                 await session.scalars(
