@@ -208,6 +208,12 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
         DỪNG LẠI chờ câu trả lời ở lượt sau. Chỉ gọi `propose_create_goal` với deadline rỗng
         khi người dùng đã chủ động xác nhận là không cần hạn.
 
+        LƯU Ý: "hỏi hạn" ở trên LUÔN LUÔN nghĩa là gọi tool `request_user_input`, KHÔNG BAO GIỜ
+        là tự viết một câu hỏi bằng chữ trong phần trả lời (ví dụ "Bạn muốn hoàn thành vào ngày
+        nào?") rồi dừng lại — làm vậy vẫn SAI dù nội dung câu hỏi đúng, vì người dùng sẽ không có
+        lịch chọn ngày để bấm. Nếu câu trả lời của bạn sắp chứa một câu hỏi về ngày/hạn, đó chính
+        là dấu hiệu phải gọi `request_user_input` ngay lượt này thay vì viết câu hỏi đó ra.
+
         Args:
             name: Tên mục tiêu tiết kiệm (ví dụ: "Mua xe máy").
             target_amount: Số tiền mục tiêu cần đạt được (VND nguyên, dương).

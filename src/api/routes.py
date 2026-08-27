@@ -666,6 +666,41 @@ def _strip_generic_closing_question(text: str) -> str:
     return _GENERIC_CLOSING_QUESTION_RE.sub("", text).rstrip()
 
 
+# gpt-4o-mini reliably asks the savings-goal deadline as a plain-text question instead
+# of calling request_user_input(input_type="date") — confirmed live (8/8 fails across
+# two rounds of docstring reinforcement in graph.py + action_tools.py, while the same
+# tool works fine for input_type="choice" elsewhere), so this is a narrow compliance gap
+# with this one input_type, not a prompt-clarity problem worth more prompt tuning. The
+# turn otherwise degrades gracefully (a free-typed date on the next turn still creates
+# the goal correctly), so this only upgrades the missing date-picker into the real
+# widget — deliberately narrow (all three words + a question mark, and only when no tool
+# ran at all this turn) to avoid mistaking an unrelated informational answer for this.
+# Matches each individual "?"-terminated sentence rather than scanning the whole
+# response — an informational answer (e.g. "how do goals work") can legitimately mention
+# "mục tiêu"/"hoàn thành"/"hạn" in an earlier descriptive sentence and end with an
+# unrelated closing question ("Bạn có muốn tạo mục tiêu mới không?"); checking per-
+# sentence keeps the match anchored to the actual question being asked, confirmed live
+# against exactly that case (see _maybe_goal_deadline_date_request).
+_QUESTION_SENTENCE_RE = re.compile(r"[^.!?\n]*\?")
+
+
+def _maybe_goal_deadline_date_request(response_text: str, tool_trace: list[str]) -> UserInputRequest | None:
+    if tool_trace or not response_text:
+        return None
+    for sentence in _QUESTION_SENTENCE_RE.findall(response_text):
+        lowered = sentence.lower()
+        if "mục tiêu" not in lowered or "hoàn thành" not in lowered:
+            continue
+        # "đã hoàn thành" (past tense) is a goal-completed notice, not a deadline
+        # question — e.g. "...bạn đã hoàn thành mục tiêu này chưa?"
+        if "đã hoàn thành" in lowered:
+            continue
+        if "ngày" not in lowered and "hạn" not in lowered:
+            continue
+        return UserInputRequest(input_type="date", prompt="Bạn muốn hoàn thành mục tiêu này vào ngày nào?")
+    return None
+
+
 # A citation dropped inline as "([thebank.vn](https://...))" — the shape OpenAI's own
 # web-search tool tends to produce — or a bare "[label](url)" markdown link anywhere
 # else in the text. The system prompt already tells the model never to write source
@@ -891,7 +926,9 @@ async def chat(
         )
         tool_trace = [f"{m.name}: {_extract_text(m.content)}" for m in messages if isinstance(m, ToolMessage)]
         proposal_ids = _extract_proposal_ids(tool_trace)
-        user_input_request = _extract_user_input_request(messages)
+        user_input_request = _extract_user_input_request(messages) or _maybe_goal_deadline_date_request(
+            response_text, tool_trace
+        )
 
         # "chi tiêu nào lớn nhất" always has exactly one correct answer, and the model
         # kept reaching for chart_income_vs_expense for it regardless of docstring

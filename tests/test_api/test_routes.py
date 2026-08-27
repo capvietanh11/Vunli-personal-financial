@@ -1789,6 +1789,51 @@ async def test_chat_surfaces_web_citations(client, monkeypatch):
     ]
 
 
+def test_maybe_goal_deadline_date_request():
+    from src.api.routes import _maybe_goal_deadline_date_request
+
+    # Positive: model asked the deadline as a plain-text question instead of calling
+    # request_user_input — the exact regression confirmed live against gpt-4o-mini.
+    positive_texts = [
+        "Bạn muốn hoàn thành mục tiêu này vào ngày nào?",
+        "Bạn có muốn cho biết hạn hoàn thành cụ thể cho mục tiêu này không?",
+        "Bạn muốn để dành 3 triệu cho mục tiêu mua laptop mới. Bạn có muốn đặt một hạn "
+        "hoàn thành cho mục tiêu này không? Nếu có, hãy cho mình biết ngày bạn dự định "
+        "hoàn thành!",
+    ]
+    for text in positive_texts:
+        result = _maybe_goal_deadline_date_request(text, tool_trace=[])
+        assert result is not None, text
+        assert result.input_type == "date"
+
+    # Negative: a tool actually ran this turn (e.g. propose_create_goal or
+    # request_user_input already handled it for real) — never override a real tool call.
+    assert _maybe_goal_deadline_date_request(
+        "Bạn muốn hoàn thành mục tiêu này vào ngày nào?", tool_trace=["propose_create_goal: ..."]
+    ) is None
+
+    # Negative: purely informational answer about how goals work in general — mentions
+    # the same words in an earlier descriptive sentence, but the actual closing question
+    # doesn't ask about a date (confirmed live false-positive before per-sentence scoping).
+    assert _maybe_goal_deadline_date_request(
+        "Mục tiêu tiết kiệm trong app cho phép bạn đặt ra các khoản tiền cần tiết kiệm. "
+        "Bạn có thể xác định số tiền cần tiết kiệm và hạn hoàn thành cho mỗi mục tiêu. "
+        "Bạn có muốn tạo một mục tiêu tiết kiệm mới không?",
+        tool_trace=[],
+    ) is None
+
+    # Negative: goal-completed congratulation, not a deadline question.
+    assert _maybe_goal_deadline_date_request(
+        "Chúc mừng bạn đã hoàn thành mục tiêu trước hạn! Bạn có muốn đặt mục tiêu mới không?",
+        tool_trace=[],
+    ) is None
+
+    # Negative: no question mark at all.
+    assert _maybe_goal_deadline_date_request(
+        "Mục tiêu này đã có hạn hoàn thành rồi.", tool_trace=[]
+    ) is None
+
+
 def test_strip_inline_citation_links():
     from src.api.routes import _strip_inline_citation_links
 
