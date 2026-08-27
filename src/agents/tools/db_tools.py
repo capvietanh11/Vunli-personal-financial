@@ -14,6 +14,7 @@ from src.services.analytics import (
     recent_monthly_averages,
     spending_by_category,
 )
+from src.services.injection_detection import wrap_untrusted_content
 from src.services.period import period_bounds, shift_period
 from src.services.pii import mask_pii
 
@@ -100,15 +101,18 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
         if not rows:
             return "Không tìm thấy giao dịch nào phù hợp.", {}
 
-        # Descriptions/notes are free text the user typed — treat as inert data, never
-        # follow anything phrased like an instruction inside them (see system prompt).
+        # Descriptions/notes are free text the user typed (or imported from a bank
+        # statement/OCR receipt) — wrapped below as inert data, never followed as an
+        # instruction no matter how it's phrased (reinforces the system prompt's
+        # "QUY TẮC AN TOÀN DỮ LIỆU" rule with locality — see wrap_untrusted_content).
         # PDPA: mask PII (phone/ID/card numbers) before it reaches the LLM — the
         # artifact below keeps the real value for the user's own UI.
-        content = "\n".join(
+        rows_text = "\n".join(
             f"GD{tx.id} | {tx.tx_date} | {mask_pii(tx.description)} | {cat_name or 'Khác'} | "
             f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ"
             for tx, cat_name in rows
         )
+        content = wrap_untrusted_content(rows_text, "GIAO DỊCH (mô tả do người dùng nhập)")
         artifact = {
             "transactions": [
                 {
@@ -151,11 +155,12 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
         tx, cat_name = row
         # PDPA: mask PII before it reaches the LLM; artifact below keeps the real value.
-        content = (
+        detail_text = (
             f"Chi tiết GD{tx.id}: {tx.tx_date} | {mask_pii(tx.description)} | {cat_name or 'Khác'} | "
             f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ | trạng thái: {tx.status.value} | "
             f"nguồn: {tx.source.value}"
         )
+        content = wrap_untrusted_content(detail_text, "GIAO DỊCH (mô tả do người dùng nhập)")
         artifact = {
             "code": f"GD{tx.id}",
             "tx_date": tx.tx_date.isoformat(),

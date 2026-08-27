@@ -74,7 +74,8 @@ async def test_get_transactions_limit_is_capped_regardless_of_request(seeded_ses
 
     tools = build_finance_db_tools(user_id=1)
     result = await _tool(tools, "get_transactions").ainvoke({"limit": 9999})
-    assert len(result.splitlines()) == 2
+    tx_lines = [line for line in result.splitlines() if line.startswith("GD")]
+    assert len(tx_lines) == 2
 
 
 @pytest.mark.asyncio
