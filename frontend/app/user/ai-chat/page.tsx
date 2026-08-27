@@ -38,6 +38,7 @@ interface Message {
   id: number;
   role: 'user' | 'ai';
   text: string;
+  imageUrl?: string;
   messageId?: number;
   feedback?: 'up' | 'down';
   proposalId?: number;
@@ -1590,7 +1591,13 @@ export default function AiChat() {
       return;
     }
 
-    setMessages(m => [...m, { id: nextMessageId(), role: 'user', text: `Đã đính kèm: ${file.name}` }]);
+    setMessages(m => [...m, {
+      id: nextMessageId(), role: 'user', text: file.name,
+      // Local preview only — this file never round-trips through the backend as an
+      // image, so the object URL is the only place the actual picture exists (it never
+      // survives a reload, same as the rest of this OCR/CSV preview-before-confirm flow).
+      imageUrl: isImage ? URL.createObjectURL(file) : undefined,
+    }]);
     setLoading(true);
     const myThreadToken = activeThreadToken.current;
     try {
@@ -1662,9 +1669,15 @@ export default function AiChat() {
               <AiAvatar className="w-8 h-8 mt-0.5" />
             )}
             <div className={`max-w-2xl ${msg.role === 'user' ? 'max-w-md' : ''}`}>
-              <div className={`px-4 py-3 rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-200 shadow-sm rounded-tl-md'}`}>
+              <div className={`${msg.imageUrl ? 'p-1.5' : 'px-4 py-3'} rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-200 shadow-sm rounded-tl-md'}`}>
                 {msg.role === 'ai' ? (
                   <div className="space-y-1">{renderAiText(msg.text)}</div>
+                ) : msg.imageUrl ? (
+                  <div>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={msg.imageUrl} alt={msg.text} className="max-w-full max-h-64 rounded-xl object-contain" />
+                    <p className="text-xs text-emerald-50 px-1.5 pt-1.5 truncate">{msg.text}</p>
+                  </div>
                 ) : (
                   <p className="text-sm text-white">{msg.text}</p>
                 )}

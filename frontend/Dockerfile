@@ -18,8 +18,12 @@ COPY . .
 # runtime — they must be passed as build args, not just env_file at container start.
 ARG NEXT_PUBLIC_API_URL=http://localhost:8000
 ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID=""
+# Server-side-only counterpart of NEXT_PUBLIC_API_URL — see next.config.ts. Under
+# docker-compose this must be the backend's internal service name, not localhost.
+ARG INTERNAL_API_URL=http://localhost:8000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID
+ENV INTERNAL_API_URL=$INTERNAL_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build

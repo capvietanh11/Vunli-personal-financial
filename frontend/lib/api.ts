@@ -1035,6 +1035,8 @@ export interface UsageSummary {
   tokens_this_month: number;
   calls_total: number;
   tokens_total: number;
+  cost_usd_this_month: number | null;
+  cost_usd_total: number | null;
   success_rate_this_month: number;
   avg_latency_ms_this_month: number | null;
   by_day: UsageByDay[];

@@ -1115,6 +1115,10 @@ class UsageSummaryOut(BaseModel):
     tokens_this_month: int
     calls_total: int
     tokens_total: int
+    # None only when cost isn't computable for every log this period (e.g. an unpriced
+    # model) — never a guessed/partial sum silently passed off as the real total.
+    cost_usd_this_month: float | None
+    cost_usd_total: float | None
     success_rate_this_month: float
     avg_latency_ms_this_month: float | None
     by_day: list[UsageByDay] = Field(..., description="Từng ngày trong tháng, từ ngày 1 tới hôm nay")
