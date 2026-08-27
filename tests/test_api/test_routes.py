@@ -337,7 +337,7 @@ async def test_chat_enabled_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
@@ -354,7 +354,7 @@ async def test_chat_blocked_when_kill_switch_disabled(client_with_db, monkeypatc
         await session.commit()
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 503
@@ -379,7 +379,7 @@ async def test_chat_persists_user_and_ai_messages(client, monkeypatch):
     from src.api import routes as routes_module
 
     fake = _FakeAgent(reply="Bạn đã chi 100.000đ hôm nay.")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     r = await client.post("/api/v1/chat", json={"message": "Tôi chi bao nhiêu hôm nay?"})
     assert r.status_code == 200
@@ -409,7 +409,7 @@ async def test_chat_history_persists_and_replays_widget(client, monkeypatch):
     vanished on refresh even though the text still referenced it."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeChartAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Vẽ biểu đồ chi tiêu theo danh mục"})
     assert r.status_code == 200
@@ -433,7 +433,7 @@ async def test_chat_history_persists_and_replays_citations(client, monkeypatch):
     was refreshed."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeWebResearchAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeWebResearchAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Lãi suất hiện nay thế nào?"})
     assert r.status_code == 200
@@ -474,7 +474,7 @@ async def test_chat_feeds_prior_history_back_into_agent(client, monkeypatch):
     from src.api import routes as routes_module
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     await client.post("/api/v1/chat", json={"message": "Câu hỏi 1"})
     await client.post("/api/v1/chat", json={"message": "Câu hỏi 2"})
@@ -495,7 +495,7 @@ async def test_chat_feeds_stored_memory_into_agent(client_with_db, monkeypatch):
         await session.commit()
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
@@ -511,7 +511,7 @@ async def test_chat_omits_memory_message_when_user_has_none(client, monkeypatch)
     from src.api import routes as routes_module
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     await client.post("/api/v1/chat", json={"message": "Xin chào"})
 
@@ -523,7 +523,7 @@ async def test_chat_history_capped_at_max_messages(client, monkeypatch):
     from src.api import routes as routes_module
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
     monkeypatch.setattr(routes_module, "MAX_HISTORY_MESSAGES", 2)
 
     await client.post("/api/v1/chat", json={"message": "Câu 1"})
@@ -538,7 +538,7 @@ async def test_chat_history_capped_at_max_messages(client, monkeypatch):
 async def test_clear_chat_history(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
     await client.post("/api/v1/chat", json={"message": "Xin chào"})
 
     r = await client.delete("/api/v1/chat/history")
@@ -559,7 +559,7 @@ async def test_chat_history_requires_auth(auth_client):
 async def test_chat_without_session_id_resumes_most_recent_session(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
 
     r1 = await client.post("/api/v1/chat", json={"message": "Câu hỏi 1"})
     r2 = await client.post("/api/v1/chat", json={"message": "Câu hỏi 2"})
@@ -574,7 +574,7 @@ async def test_new_chat_session_starts_a_fresh_thread_without_prior_history(clie
     from src.api import routes as routes_module
 
     fake = _FakeAgent(reply="OK")
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: fake)
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": fake)
 
     await client.post("/api/v1/chat", json={"message": "Chuyện cũ"})
 
@@ -599,7 +599,7 @@ async def test_chat_with_unknown_session_id_is_404(client):
 async def test_list_chat_sessions_excludes_empty_and_orders_by_recent_activity(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
 
     r1 = await client.post("/api/v1/chat", json={"message": "Đầu tiên"})
     session1 = r1.json()["session_id"]
@@ -623,7 +623,7 @@ async def test_list_chat_sessions_excludes_empty_and_orders_by_recent_activity(c
 async def test_get_chat_session_messages_scoped_to_that_session(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
 
     r1 = await client.post("/api/v1/chat", json={"message": "Phiên 1"})
     session1 = r1.json()["session_id"]
@@ -645,7 +645,7 @@ async def test_get_chat_session_messages_for_foreign_or_missing_session_is_404(c
 async def test_delete_chat_session_removes_it_from_the_list(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
 
     r1 = await client.post("/api/v1/chat", json={"message": "Xóa cái này"})
     session1 = r1.json()["session_id"]
@@ -667,7 +667,7 @@ async def test_delete_chat_session_requires_ownership(client):
 async def test_chat_surfaces_user_input_request(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeUserInputRequestAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeUserInputRequestAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Tôi muốn tạo mục tiêu tiết kiệm mua xe"})
     assert r.status_code == 200
@@ -682,7 +682,7 @@ async def test_chat_surfaces_user_input_request(client, monkeypatch):
 async def test_chat_no_user_input_request_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
@@ -716,7 +716,7 @@ async def test_chat_surfaces_choice_input_request_with_options(client, monkeypat
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChoiceAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeChoiceAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "cho tôi chọn danh mục"})
     assert r.status_code == 200
@@ -731,7 +731,7 @@ async def test_chat_surfaces_choice_input_request_with_options(client, monkeypat
 async def test_chat_surfaces_chart_data(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeChartAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Vẽ biểu đồ chi tiêu theo danh mục"})
     assert r.status_code == 200
@@ -744,7 +744,7 @@ async def test_chat_surfaces_chart_data(client, monkeypatch):
 async def test_chat_surfaces_transaction_list(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeTransactionListAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Liệt kê giao dịch tháng này"})
     assert r.status_code == 200
@@ -770,7 +770,7 @@ async def test_chat_strips_transaction_list_restatement_prose(client, monkeypatc
     widget already shows the real rows, so the duplicate prose must not survive."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListRestatementAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeTransactionListRestatementAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     # Explicit "liệt kê giao dịch" wording keeps this on the list-widget path (a bare
@@ -823,7 +823,7 @@ async def test_chat_strips_plain_numbered_restatement_prose(client, monkeypatch)
     the strip logic must not depend on markdown bold markers being present."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListPlainNumberedRestatementAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeTransactionListPlainNumberedRestatementAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã có những chi tiêu nào?"})
@@ -867,7 +867,7 @@ async def test_chat_corrects_transaction_list_to_the_day_range_asked(client, mon
     narrowed down to the day range the user's own message actually asked for."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListWholeMonthAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeTransactionListWholeMonthAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post(
@@ -902,7 +902,7 @@ async def test_chat_synthesizes_transaction_table_for_bare_day_range_query(clien
             )
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Bạn đã chi tiêu như sau."))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã có những chi tiêu nào?"})
@@ -939,7 +939,7 @@ async def test_chat_synthesizes_transaction_table_for_day_to_end_of_month_query(
             )
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Bạn đã chi tiêu như sau."))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "từ ngày 15 đến hết tháng có những chi tiêu nào thế?"})
@@ -976,7 +976,7 @@ async def test_chat_day_range_table_filters_by_amount_threshold(client_with_db, 
         session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện", type=TxType.chi, amount=-650_000))
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Bạn đã chi tiêu như sau."))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post(
@@ -1003,7 +1003,7 @@ async def test_chat_day_range_table_honors_explicit_month_in_message(client_with
         session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Bạn đã chi tiêu như sau."))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
 
     r = await client.post(
@@ -1037,7 +1037,7 @@ async def test_chat_corrects_transaction_list_by_amount_threshold(client, monkey
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeMixedAmountAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeMixedAmountAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post(
@@ -1064,7 +1064,7 @@ async def test_chat_day_range_table_excludes_income_when_asked_about_spending(cl
         session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Thưởng", type=TxType.thu, amount=1_500_000))
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="Bạn đã chi tiêu như sau."))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Bạn đã chi tiêu như sau."))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã chi tiêu những gì?"})
@@ -1097,7 +1097,7 @@ async def test_chat_corrects_transaction_list_filters_income_and_sorts_ascending
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeMixedTypeUnsortedAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeMixedTypeUnsortedAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến ngày 15 tôi đã chi tiêu những gì?"})
@@ -1112,7 +1112,7 @@ async def test_chat_keeps_explicit_chart_request_for_day_range(client, monkeypat
     override must not clobber it — chart_data stays as the model produced."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeChartAgent())
 
     r = await client.post(
         "/api/v1/chat", json={"message": "vẽ biểu đồ trực quan chi tiêu từ ngày 1 đến ngày 15"}
@@ -1129,7 +1129,7 @@ async def test_chat_keeps_transaction_list_when_no_day_range_in_message(client, 
     phrasing at all — an ordinary transaction-list request should render as-is."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionListAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeTransactionListAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "cho tôi xem giao dịch ăn uống gần đây"})
     assert r.status_code == 200
@@ -1152,7 +1152,7 @@ async def test_chat_synthesizes_comparison_chart_when_model_answers_in_prose(cli
         "- Tháng 7:\n- Tổng thu: 10,600,000đ\n- Tổng chi: 3,979,000đ\n- Số dư: 6,621,000đ\n\n"
         "- Tháng 8:\n- Tổng thu: 11,500,000đ\n- Tổng chi: 4,907,000đ\n- Số dư: 6,593,000đ"
     )
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply=reply))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # "today" frozen to 2025-08-22
 
     r = await client.post("/api/v1/chat", json={"message": "so sánh chi tiêu tháng trước và tháng này cho tôi"})
@@ -1185,7 +1185,7 @@ async def test_chat_skips_comparison_chart_for_advice_seeking_question(client, m
         "- Xem lại các giao dịch Mua sắm tháng này để loại bỏ chi tiêu không cần thiết.\n"
         "- Theo dõi tiến độ ngân sách hàng tuần thay vì cuối tháng mới kiểm tra."
     )
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply=reply))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post(
@@ -1247,7 +1247,7 @@ async def test_chat_keeps_advice_text_even_when_model_calls_a_chart_tool_itself(
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAdviceWithChartAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAdviceWithChartAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post(
@@ -1266,7 +1266,7 @@ async def test_chat_keeps_dashboard_when_no_this_vs_last_month_wording(client, m
     tháng này ... tháng trước' phrasing — an ordinary dashboard request stays as-is."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeDashboardAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeDashboardAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "tình hình tài chính tháng này thế nào?"})
@@ -1335,7 +1335,7 @@ async def test_chat_top_expense_compare_includes_previous_month_with_comparison_
         session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeIncomeVsExpenseChartAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeIncomeVsExpenseChartAgent())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
 
     r = await client.post(
@@ -1373,7 +1373,7 @@ async def test_chat_top_expense_compare_omits_previous_month_without_comparison_
         session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
         await session.commit()
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
 
     r = await client.post("/api/v1/chat", json={"message": "tháng này chi tiêu nào lớn nhất"})
@@ -1410,7 +1410,7 @@ async def test_chat_keeps_single_bold_header_alongside_widget(client, monkeypatc
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgentSingleBoldLine())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgentSingleBoldLine())
     monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
 
     r = await client.post("/api/v1/chat", json={"message": "từ ngày 1 đến 15 chi tiêu gì"})
@@ -1422,7 +1422,7 @@ async def test_chat_keeps_single_bold_header_alongside_widget(client, monkeypatc
 async def test_chat_surfaces_transaction_detail(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeTransactionDetailAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeTransactionDetailAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Xem chi tiết giao dịch GD7"})
     assert r.status_code == 200
@@ -1437,7 +1437,7 @@ async def test_chat_surfaces_transaction_detail(client, monkeypatch):
 async def test_chat_no_chart_data_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
@@ -1448,7 +1448,7 @@ async def test_chat_no_chart_data_by_default(client, monkeypatch):
 async def test_chat_surfaces_dashboard_data(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeDashboardAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeDashboardAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Tình hình tài chính tháng này thế nào?"})
     assert r.status_code == 200
@@ -1464,7 +1464,7 @@ async def test_chat_surfaces_dashboard_data(client, monkeypatch):
 async def test_chat_no_dashboard_data_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
@@ -1519,7 +1519,7 @@ async def test_chat_keeps_only_one_widget_when_agent_calls_two_viz_tools(client,
     the highest-priority widget so the frontend never stacks two result cards."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeChartAndDashboardAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeChartAndDashboardAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "So sánh chi tiêu tháng này với tháng trước"})
     assert r.status_code == 200
@@ -1532,7 +1532,7 @@ async def test_chat_keeps_only_one_widget_when_agent_calls_two_viz_tools(client,
 async def test_chat_surfaces_budget_card_and_suggested_replies(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeBudgetCardAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeBudgetCardAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Ngân sách ăn uống thế nào?"})
     assert r.status_code == 200
@@ -1575,7 +1575,7 @@ async def test_chat_surfaces_budget_card_when_agent_applies_budget_directly(clie
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeApplyBudgetAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeApplyBudgetAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Đặt ngân sách ăn uống 2 triệu tháng 7"})
     assert r.status_code == 200
@@ -1600,7 +1600,7 @@ async def test_chat_falls_back_to_parsing_prose_suggestions(client, monkeypatch)
         "-   Dự báo chi tiêu tháng này\n"
         "-   Ghi thêm giao dịch chi tiêu\n"
     )
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply=reply))
 
     r = await client.post("/api/v1/chat", json={"message": "Tổng quan chi tiêu"})
     assert r.status_code == 200
@@ -1627,7 +1627,7 @@ async def test_chat_falls_back_to_headerless_trailing_bullets(client, monkeypatc
         "* Xem thẻ ngân sách tổng\n"
         "* Thêm giao dịch mới"
     )
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply=reply))
 
     r = await client.post("/api/v1/chat", json={"message": "Cập nhật ngân sách"})
     assert r.status_code == 200
@@ -1649,7 +1649,7 @@ async def test_chat_does_not_strip_long_informational_bullets(client, monkeypatc
         "*   **30% cho Mong muốn cá nhân:** Giải trí, ăn ngoài, mua sắm không thiết yếu, "
         "du lịch, sở thích.\n"
     )
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply=reply))
 
     r = await client.post("/api/v1/chat", json={"message": "Quy tắc 50/30/20 là gì?"})
     assert r.status_code == 200
@@ -1684,7 +1684,7 @@ async def test_chat_strips_generic_closing_question_after_rag_tool(client, monke
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeRagAgentWithGenericQuestion())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeRagAgentWithGenericQuestion())
 
     r = await client.post("/api/v1/chat", json={"message": "Quy tắc 50/30/20 là gì?"})
     assert r.status_code == 200
@@ -1700,7 +1700,7 @@ async def test_chat_keeps_closing_question_without_rag_tool(client, monkeypatch)
     from src.api import routes as routes_module
 
     reply = "Mình đã ghi nhận rồi. Bạn có muốn xem lại giao dịch vừa thêm không?"
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply=reply))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply=reply))
 
     r = await client.post("/api/v1/chat", json={"message": "Ghi 50k ăn trưa"})
     assert r.status_code == 200
@@ -1732,7 +1732,7 @@ async def test_chat_real_tool_call_suggestions_take_priority_over_prose(client, 
                 ]
             }
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgentWithBoth())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgentWithBoth())
 
     r = await client.post("/api/v1/chat", json={"message": "Test"})
     assert r.status_code == 200
@@ -1747,7 +1747,7 @@ async def test_chat_real_tool_call_suggestions_take_priority_over_prose(client, 
 async def test_chat_no_budget_card_or_suggestions_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
     assert r.status_code == 200
@@ -1760,7 +1760,7 @@ async def test_chat_no_budget_card_or_suggestions_by_default(client, monkeypatch
 async def test_chat_surfaces_local_knowledge_citations(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeKnowledgeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeKnowledgeAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Quỹ dự phòng nên để bao nhiêu?"})
 
@@ -1774,7 +1774,7 @@ async def test_chat_surfaces_local_knowledge_citations(client, monkeypatch):
 async def test_chat_surfaces_web_citations(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeWebResearchAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeWebResearchAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Lai suat hien nay nhu the nao?"})
 
@@ -1885,7 +1885,7 @@ async def test_chat_strips_inline_citation_link_from_response_when_citations_exi
     though the same source correctly still shows up in the structured citations field."""
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeWebResearchAgentWithInlineLink())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeWebResearchAgentWithInlineLink())
 
     r = await client.post("/api/v1/chat", json={"message": "Lãi suất hiện nay thế nào?"})
     assert r.status_code == 200
@@ -1898,7 +1898,7 @@ async def test_chat_strips_inline_citation_link_from_response_when_citations_exi
 async def test_chat_persists_proposal_id_on_ai_message(client, monkeypatch):
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeProposalAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeProposalAgent())
 
     r = await client.post("/api/v1/chat", json={"message": "Đặt ngân sách ăn uống 1 triệu"})
     assert r.status_code == 200

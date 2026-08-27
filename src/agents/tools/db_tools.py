@@ -449,9 +449,9 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
         chưa kết thúc) — KHÔNG phải con số tự đoán.
 
         Dùng công cụ này khi người dùng hỏi kiểu "nên đặt ngân sách ăn uống bao nhiêu",
-        "gợi ý ngân sách tổng cho tôi", trước khi gọi `create_or_update_budget` hoặc
-        `create_or_update_overall_budget`. Sau khi có gợi ý, PHẢI hỏi người dùng xác nhận
-        trước khi áp dụng — không tự ý áp dụng gợi ý (hai công cụ đó ghi thẳng, không qua HITL).
+        "gợi ý ngân sách tổng cho tôi", trước khi gọi `create_or_update_budget`. Sau khi có
+        gợi ý, PHẢI hỏi người dùng xác nhận trước khi áp dụng — không tự ý áp dụng gợi ý
+        (công cụ đó ghi thẳng, không qua HITL).
 
         Args:
             category: Tên danh mục chi tiêu cần gợi ý (ví dụ "Ăn uống"). Để trống để gợi ý

@@ -22,6 +22,34 @@ def isolate_test_delivery_settings(monkeypatch):
     monkeypatch.setattr(settings, "otp_debug", True)
 
 
+@pytest.fixture(autouse=True)
+def stub_llm_live_health_check(monkeypatch):
+    """check_llm_status() now makes a real network call to the provider when a key is
+    configured (src/services/health.py) — without this, any test that hits /health or
+    /admin/stats with a real OPENAI_API_KEY in the developer's local .env would make a
+    genuine, slow (multi-second) network call on every run. Tests that want to exercise
+    the real live-check logic (success/failure/caching) monkeypatch this function
+    themselves — see tests/test_services/test_health.py."""
+    from src.services import health as health_module
+
+    async def _fake_online() -> str:
+        return "online"
+
+    monkeypatch.setattr(health_module, "_live_check_openai_family", _fake_online)
+
+
+@pytest.fixture(autouse=True)
+def reset_circuit_breaker_state():
+    """Module-level state (src/services/circuit_breaker.py) gates every POST /chat
+    call — reset around every test so one test's recorded failures can't leak into
+    (and short-circuit) an unrelated later test."""
+    from src.services import circuit_breaker
+
+    circuit_breaker.reset()
+    yield
+    circuit_breaker.reset()
+
+
 def make_test_session_factory():
     """A fresh in-memory SQLite DB with all tables created. StaticPool keeps a single
     connection alive so every session sees the same in-memory database."""

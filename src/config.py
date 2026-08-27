@@ -34,6 +34,23 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     model_name: str = "gpt-4o-mini"
     llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    # Per-request caps on the main chat LLM call — previously unbounded: a stuck/looping
+    # generation had no output limit and a hung provider connection had no timeout,
+    # so either could run indefinitely at real cost. 2000 tokens comfortably covers the
+    # app's normal reply lengths (typically well under 500) with room for longer
+    # advice-seeking answers; web_research.py's own cheaper synthesis call already caps
+    # itself tighter (max_tokens=300) via .bind(), which overrides this default.
+    llm_max_output_tokens: int = Field(default=2000, ge=1)
+    llm_request_timeout_seconds: float = Field(default=30.0, gt=0)
+
+    # Circuit breaker for the LLM provider (src/services/circuit_breaker.py) — distinct
+    # from the cost circuit breaker above, which is deliberately one-directional. This
+    # one opens after this many consecutive provider-classified failures (rate limit,
+    # timeout, provider down/erroring — see classify_llm_error) and short-circuits new
+    # chat requests for cooldown_seconds before auto-probing whether the provider has
+    # recovered.
+    circuit_breaker_failure_threshold: int = Field(default=5, ge=1)
+    circuit_breaker_cooldown_seconds: float = Field(default=60.0, gt=0)
 
     # Embeddings can use a different provider from the chat model. This lets the
     # app keep Gemini for the agent while using OpenAI embeddings when configured.
@@ -107,6 +124,12 @@ class Settings(BaseSettings):
     daily_ai_cost_alert_threshold_usd: float = Field(default=10.0, ge=0.0)
     review_backlog_alert_threshold: int = Field(default=25, ge=1)
     alert_check_interval_minutes: int = Field(default=15, ge=1)
+    # How far back "recent" latency percentiles (admin dashboard + the latency_p95_spike
+    # alert above) look — a fixed time window, not a fixed call count, so the number
+    # means the same thing regardless of traffic volume (a count-based window like
+    # "last 100 calls" can span seconds at peak traffic or days when quiet, so it can't
+    # reliably answer "is latency degraded right now").
+    latency_window_minutes: int = Field(default=30, ge=1)
 
     # Included in every agent trace so a production regression can be tied to the
     # exact prompt/deployment without storing raw prompts or user messages.

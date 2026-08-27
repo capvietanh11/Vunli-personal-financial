@@ -54,6 +54,7 @@ interface Message {
   spendingPersonality?: SpendingPersonality;
   suggestedReplies?: string[];
   citations?: WebCitation[];
+  usedFallbackModel?: string | null;
   ocrResult?: OcrScanResult;
   csvPreview?: CsvImportPreview;
 }
@@ -1529,7 +1530,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { session_id, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, spending_personality, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode);
+      const { session_id, used_fallback_model, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, spending_personality, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode);
       if (activeThreadToken.current !== myThreadToken) return;
       setCurrentSessionId(session_id);
       const aiMsg: Message = {
@@ -1549,6 +1550,7 @@ export default function AiChat() {
         spendingPersonality: spending_personality ?? undefined,
         suggestedReplies: suggested_replies.length > 0 ? suggested_replies : undefined,
         citations: citations.length > 0 ? citations : undefined,
+        usedFallbackModel: used_fallback_model,
       };
       setMessages(m => [...m, aiMsg]);
       // Sources panel reflects this answer only — replace, don't accumulate across turns.
@@ -1669,6 +1671,12 @@ export default function AiChat() {
               <AiAvatar className="w-8 h-8 mt-0.5" />
             )}
             <div className={`max-w-2xl ${msg.role === 'user' ? 'max-w-md' : ''}`}>
+              {msg.role === 'ai' && msg.usedFallbackModel && (
+                <p className="text-[11px] text-amber-600 mb-1 px-1 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+                  Đang dùng model dự phòng do gián đoạn/vượt ngân sách với model chính — chất lượng trả lời có thể khác thường lệ.
+                </p>
+              )}
               <div className={`${msg.imageUrl ? 'p-1.5' : 'px-4 py-3'} rounded-2xl ${msg.role === 'user' ? 'bg-emerald-600 text-white rounded-tr-md' : 'bg-white border border-slate-200 shadow-sm rounded-tl-md'}`}>
                 {msg.role === 'ai' ? (
                   <div className="space-y-1">{renderAiText(msg.text)}</div>

@@ -425,6 +425,36 @@ async def test_approve_transaction_proposal_triggers_overall_budget_notification
         assert notification.ref_type == "overall_budget"
 
 
+@pytest.mark.asyncio
+async def test_approve_transaction_proposal_survives_notification_evaluation_crash(client_with_db, monkeypatch):
+    """The transaction is the business action the user approved — a crash in the
+    secondary budget-notification step (a real DB error, a bug, anything) must not turn
+    into a 500 that implies the whole approval failed when the transaction was, in
+    fact, already committed. Previously this left the approval un-rolled-back but
+    reported as a failure to the caller — the exact "side effect not rolled back,
+    outcome misreported" gap."""
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_transaction_proposal(session_factory, category_id=None)
+
+    from src.api import proposals as proposals_module
+
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("simulated notification evaluation crash")
+
+    monkeypatch.setattr(proposals_module, "evaluate_overall_budget_notification", _boom)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+    assert r.json()["approval"] == "approved"
+
+    async with session_factory() as session:
+        proposal = await session.get(AuditLog, proposal_id)
+        assert proposal.approval == ApprovalStatus.approved
+        assert proposal.result == "success"
+        tx = (await session.execute(select(Transaction).where(Transaction.description == "Ăn trưa"))).scalar_one()
+        assert tx.amount == -50000
+
+
 async def _seed_pending_create_category_proposal(session_factory, **payload_overrides) -> int:
     payload = {"type": "create_category", "name": "Trả nợ/mượn bạn bè", "tx_type": "chi", "icon": "🤝"}
     payload.update(payload_overrides)

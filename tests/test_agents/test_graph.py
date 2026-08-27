@@ -50,3 +50,48 @@ def test_get_agent_requires_api_key(monkeypatch):
 
     get_settings.cache_clear()
     get_agent.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["chào", "Chào", "hi", "Hello", "hey", "alo", "yo", "ê", "chào bạn", "Xin chào Vunli!", "hi vunli", "chào ai"],
+)
+def test_is_pure_smalltalk_true_for_pure_greetings(message):
+    from src.agents.graph import is_pure_smalltalk
+
+    assert is_pure_smalltalk(message, has_history=False) is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # Greeting word present but real financial content follows — the exact false-positive
+        # bug class from the previously-reverted attempt (substring match instead of fullmatch).
+        "chào, sao tôi bị trừ tiền",
+        "chào bạn, tôi muốn xem ngân sách",
+        "hi, tôi chi bao nhiêu tháng này",
+        "alo có ai không, giúp tôi với",
+        # No greeting at all.
+        "tôi muốn xem ngân sách ăn uống",
+        "",
+        "   ",
+    ],
+)
+def test_is_pure_smalltalk_false_when_message_has_real_content(message):
+    from src.agents.graph import is_pure_smalltalk
+
+    assert is_pure_smalltalk(message, has_history=False) is False
+
+
+def test_is_pure_smalltalk_false_when_session_has_history():
+    from src.agents.graph import is_pure_smalltalk
+
+    # Same pure-greeting text that returns True on the first turn must return False once
+    # the session already has history — smalltalk filtering only ever applies turn one.
+    assert is_pure_smalltalk("chào", has_history=True) is False
+
+
+def test_is_pure_smalltalk_false_when_message_too_long():
+    from src.agents.graph import is_pure_smalltalk
+
+    assert is_pure_smalltalk("chào" + "!" * 30, has_history=False) is False

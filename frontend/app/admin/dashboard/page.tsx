@@ -9,6 +9,19 @@ const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const formatWeekday = (iso: string) => WEEKDAY_VI[new Date(`${iso}T00:00:00`).getDay()];
 const formatLatency = (ms: number | null) => ms === null ? '—' : ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 const formatCostUsd = (usd: number | null) => usd === null ? '—' : usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
+// Matches the category names classify_llm_error() (src/services/llm.py) assigns —
+// an unrecognized key (shouldn't happen, but never crash the page over it) falls back
+// to showing the raw category string via the `?? category` in the render below.
+const ERROR_CATEGORY_LABELS: Record<string, string> = {
+  rate_limit: 'Rate limit (429)',
+  timeout: 'Timeout',
+  auth: 'Auth (API key)',
+  provider_unavailable: 'Provider unavailable',
+  provider_error: 'Provider error khác',
+  orchestration_loop: 'Agent lặp vượt giới hạn bước',
+  circuit_open: 'Bị chặn bởi circuit breaker',
+  other: 'Khác (lỗi trong code)',
+};
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -129,6 +142,26 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      {/* Error breakdown */}
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
+        <h3 className="text-slate-900 mb-4 font-semibold text-base">Lỗi Agent hôm nay theo loại</h3>
+        {Object.keys(stats.errors_by_category_today).length === 0 ? (
+          <p className="text-sm text-slate-400">Không có lỗi nào hôm nay.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(stats.errors_by_category_today).map(([category, count]) => (
+              <span
+                key={category}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 border border-red-100 text-xs font-medium text-red-700"
+              >
+                {ERROR_CATEGORY_LABELS[category] ?? category}
+                <span className="font-mono font-bold">{count}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Tool reliability */}
       <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <h3 className="text-slate-900 mb-4 font-semibold text-base">Độ tin cậy theo Tool</h3>
@@ -161,26 +194,38 @@ export default function AdminDashboard() {
       </div>
 
       {/* System health */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
         {[
           {
-            label: 'API Status', status: stats.api_status,
+            label: 'API Status', status: stats.api_status, ok: stats.api_status === 'online',
             desc: stats.api_status === 'online' ? 'Tất cả endpoint hoạt động bình thường' : 'Một dependency (DB/AI) đang gặp sự cố',
           },
           {
-            label: 'AI Model', status: stats.ai_model_status,
-            desc: stats.ai_model_status === 'online' ? `${stats.ai_model_name} sẵn sàng` : 'Chưa cấu hình API key',
+            label: 'AI Model', status: stats.ai_model_status, ok: stats.ai_model_status === 'online',
+            desc: stats.ai_model_status === 'online'
+              ? `${stats.ai_model_name} sẵn sàng`
+              : stats.ai_model_status === 'offline'
+                ? 'Provider không phản hồi — có thể đang gặp sự cố (kiểm tra live check gần nhất)'
+                : 'Chưa cấu hình API key',
           },
           {
-            label: 'Database', status: stats.database_status,
+            label: 'Circuit Breaker', status: stats.circuit_state, ok: stats.circuit_state === 'closed',
+            desc: stats.circuit_state === 'closed'
+              ? 'Bình thường — mọi request được gọi thẳng tới provider'
+              : stats.circuit_state === 'half_open'
+                ? 'Đang thử lại 1 request để kiểm tra provider đã hồi phục chưa'
+                : 'Đang chặn request mới — provider lỗi liên tục gần đây, tự thử lại sau ít phút',
+          },
+          {
+            label: 'Database', status: stats.database_status, ok: stats.database_status === 'online',
             desc: stats.database_status === 'online' ? 'Kết nối SQLite/PostgreSQL bình thường' : 'Không kết nối được cơ sở dữ liệu — kiểm tra ngay',
           },
         ].map(s => (
           <div key={s.label} className="bg-white rounded-2xl border border-slate-100 p-4 flex items-start gap-3 hover-lift transition-fast">
-            <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 animate-pulse ${s.status === 'online' ? 'bg-emerald-500' : 'bg-red-500'}`} />
+            <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 animate-pulse ${s.ok ? 'bg-emerald-500' : 'bg-red-500'}`} />
             <div>
               <p className="text-sm font-semibold text-slate-900">{s.label}</p>
-              <p className={`text-xs font-mono uppercase tracking-wide ${s.status === 'online' ? 'text-emerald-600' : 'text-red-600'}`}>{s.status}</p>
+              <p className={`text-xs font-mono uppercase tracking-wide ${s.ok ? 'text-emerald-600' : 'text-red-600'}`}>{s.status}</p>
               <p className="text-xs text-slate-400 mt-0.5">{s.desc}</p>
             </div>
           </div>

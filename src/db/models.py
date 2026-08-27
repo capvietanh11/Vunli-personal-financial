@@ -512,6 +512,12 @@ class AgentLog(Base):
     latency_ms: Mapped[int | None] = mapped_column(default=None)
     status: Mapped[AgentStatus] = mapped_column(SqlEnum(AgentStatus), default=AgentStatus.success)
     error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    # Coarse failure category from src/services/llm.py's classify_llm_error() — set only
+    # when status is error. A plain "error" boolean can't tell an admin whether to wait
+    # out a rate limit, rotate a revoked key, or suspect a full provider outage; None
+    # when the failure wasn't a recognized provider-SDK exception (e.g. a bug in our own
+    # code), never guessed.
+    error_category: Mapped[str | None] = mapped_column(String(32), default=None)
     # Set by src/services/injection_detection.py's regex pre-check on the user's message,
     # before the agent runs — log-only signal for the admin Agent Logs view, never blocks
     # or alters the turn (the agent's own system prompt still handles the real response).
@@ -539,6 +545,10 @@ class AgentToolCall(Base):
     duration_ms: Mapped[int] = mapped_column()
     success: Mapped[bool] = mapped_column()
     error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    # Coarse category from src/services/tool_tracking.py's classify_tool_error() — set
+    # only when success is False. None when the failure wasn't one of the recognized
+    # exception types (e.g. a bug in the tool's own code), never guessed.
+    error_category: Mapped[str | None] = mapped_column(String(32), default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     agent_log: Mapped[AgentLog] = relationship(back_populates="tool_call_details")

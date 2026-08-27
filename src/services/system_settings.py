@@ -43,6 +43,17 @@ async def is_chat_enabled(db: AsyncSession) -> bool:
     return await get_setting(db, CHAT_ENABLED_KEY, default="true") == "true"
 
 
+async def get_chat_disabled_reason(db: AsyncSession) -> str | None:
+    """None when chat is enabled. Otherwise CHAT_DISABLED_REASON_MANUAL (an admin's own
+    choice — routes.py keeps this a hard stop, since a human explicitly wanted chat
+    off) or CHAT_DISABLED_REASON_COST_LIMIT (the cost circuit breaker tripped — routes.py
+    treats this as a signal to fall back to the cheaper provider instead of a hard
+    stop, rather than fully losing the feature for every user)."""
+    if await is_chat_enabled(db):
+        return None
+    return await get_setting(db, CHAT_DISABLED_REASON_KEY, default=CHAT_DISABLED_REASON_MANUAL)
+
+
 async def get_daily_cost_circuit_breaker(db: AsyncSession) -> float | None:
     """None means the circuit breaker isn't configured — fail open, same as every
     other SystemSetting default in this module."""

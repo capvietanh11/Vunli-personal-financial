@@ -9,6 +9,15 @@ const formatWeekday = (iso: string) => WEEKDAY_VI[new Date(`${iso}T00:00:00`).ge
 const formatCostUsd = (usd: number | null) => usd === null ? '—' : usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
 const formatPct = (pct: number | null) => pct === null ? '—' : `${pct}%`;
 
+// Matches classify_tool_error() (src/services/tool_tracking.py) — an unrecognized key
+// (shouldn't happen) falls back to the raw category string via `?? f.error_category`.
+const TOOL_ERROR_CATEGORY_LABELS: Record<string, string> = {
+  schema_mismatch: 'Sai tham số',
+  db_unavailable: 'DB không phản hồi',
+  db_error: 'Lỗi DB',
+  tool_error: 'Tool báo lỗi',
+};
+
 const PROPOSAL_TYPE_LABEL: Record<string, string> = {
   create_transaction: 'Ghi nhận giao dịch',
   update_budget: 'Cập nhật ngân sách',
@@ -264,7 +273,14 @@ export default function AiOversightPage() {
               {data.recent_tool_failures.map((f, i) => (
                 <div key={i} className="py-1.5 border-b border-slate-100 last:border-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-medium text-slate-800">{f.tool_name}</span>
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono text-xs font-medium text-slate-800 truncate">{f.tool_name}</span>
+                      {f.error_category && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-red-50 text-red-600 flex-shrink-0">
+                          {TOOL_ERROR_CATEGORY_LABELS[f.error_category] ?? f.error_category}
+                        </span>
+                      )}
+                    </span>
                     <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(f.created_at).toLocaleString('vi-VN')}</span>
                   </div>
                   <p className="text-xs text-red-500 mt-0.5 truncate" title={f.error_message}>{f.error_message}</p>

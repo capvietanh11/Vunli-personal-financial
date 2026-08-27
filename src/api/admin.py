@@ -1,7 +1,6 @@
 import calendar
 import hashlib
 import json
-import math
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -70,7 +69,8 @@ from src.models.schemas import (
 from src.services.alerts import evaluate_ops_alerts
 from src.services.auth import effective_admin_role, require_admin, require_admin_roles
 from src.services.demo_data import demo_data_status, reset_demo_data, seed_demo_data
-from src.services.health import check_database, check_llm_status
+from src.services.circuit_breaker import circuit_state
+from src.services.health import check_database, check_llm_status, latency_percentile, recent_agent_latencies_ms
 from src.services.llm import resolved_llm_model_name
 from src.services.monitoring import get_feature_usage, get_mock_revenue, get_user_metrics
 from src.services.system_settings import (
@@ -111,18 +111,6 @@ def _mask_email(value: str | None) -> str | None:
         return None
     local, domain = value.split("@", 1)
     return f"{local[:2]}***@{domain}"
-
-
-def _percentile(sorted_values: list[int], pct: float) -> int | None:
-    """Linear-interpolation percentile over already-sorted values — same method as
-    numpy's default, computed by hand to avoid adding a dependency for one function."""
-    if not sorted_values:
-        return None
-    k = (len(sorted_values) - 1) * pct
-    lower, upper = math.floor(k), math.ceil(k)
-    if lower == upper:
-        return int(sorted_values[int(k)])
-    return int(sorted_values[lower] * (upper - k) + sorted_values[upper] * (k - lower))
 
 
 # ---- Users ----
@@ -220,7 +208,6 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     total_agent_calls = await db.scalar(select(func.count(AgentLog.id))) or 0
     success_calls = await db.scalar(select(func.count(AgentLog.id)).where(AgentLog.status == AgentStatus.success)) or 0
     error_calls = await db.scalar(select(func.count(AgentLog.id)).where(AgentLog.status == AgentStatus.error)) or 0
-    avg_latency = await db.scalar(select(func.avg(AgentLog.latency_ms)).where(AgentLog.latency_ms.is_not(None)))
 
     today_start = datetime.combine(date.today(), time.min)
     calls_today = await db.scalar(select(func.count(AgentLog.id)).where(AgentLog.created_at >= today_start)) or 0
@@ -233,7 +220,11 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     for i in range(7):
         day_key = (week_start + timedelta(days=i)).date().isoformat()
         by_day[day_key] = {"calls": 0, "errors": 0, "cost_usd": 0.0}
+    errors_by_category_today: dict[str, int] = {}
     for log in recent_logs:
+        if log.status == AgentStatus.error and log.created_at >= today_start:
+            category = log.error_category or "other"
+            errors_by_category_today[category] = errors_by_category_today.get(category, 0) + 1
         day_key = log.created_at.date().isoformat()
         if day_key in by_day:
             by_day[day_key]["calls"] += 1
@@ -242,10 +233,12 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
             if log.cost_usd:
                 by_day[day_key]["cost_usd"] += log.cost_usd
 
-    # Latency percentiles — computed from actual latency_ms values, not estimated.
-    all_latencies = sorted(
-        (await db.scalars(select(AgentLog.latency_ms).where(AgentLog.latency_ms.is_not(None)))).all()
-    )
+    # Latency percentiles over the last settings.latency_window_minutes — a time
+    # window, not all-time history, so a real recent degradation isn't diluted into
+    # invisibility by months of past-fine calls (same window the latency_p95_spike
+    # alert in alerts.py uses, so the two can't silently disagree).
+    recent_latencies = await recent_agent_latencies_ms(db)
+    avg_latency = sum(recent_latencies) / len(recent_latencies) if recent_latencies else None
 
     # Cost — only summed from logs whose model had a known price (compute_cost_usd
     # already returns None, never a guess, for unpriced models).
@@ -283,16 +276,18 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
         agent_calls_today=calls_today,
         tool_success_rate=round((success_calls / total_agent_calls) * 100, 1) if total_agent_calls else 0.0,
         avg_latency_ms=round(avg_latency, 0) if avg_latency is not None else None,
-        latency_p50_ms=_percentile(all_latencies, 0.50),
-        latency_p95_ms=_percentile(all_latencies, 0.95),
-        latency_p99_ms=_percentile(all_latencies, 0.99),
+        latency_p50_ms=latency_percentile(recent_latencies, 0.50),
+        latency_p95_ms=latency_percentile(recent_latencies, 0.95),
+        latency_p99_ms=latency_percentile(recent_latencies, 0.99),
         error_rate=round((error_calls / total_agent_calls) * 100, 1) if total_agent_calls else 0.0,
         calls_by_day=[
             AgentCallsByDay(day=k, calls=int(v["calls"]), errors=int(v["errors"]), cost_usd=round(v["cost_usd"], 4))
             for k, v in by_day.items()
         ],
+        errors_by_category_today=errors_by_category_today,
         api_status="online" if database_online else "degraded",
-        ai_model_status=check_llm_status(),
+        ai_model_status=await check_llm_status(),
+        circuit_state=circuit_state().value,
         ai_model_name=resolved_llm_model_name(),
         database_status="online" if database_online else "offline",
         cost_today_usd=round(cost_today, 4) if any_cost_known_today else None,
@@ -505,6 +500,7 @@ async def get_ai_oversight(db: AsyncSession = Depends(get_db)):
         ToolFailureSample(
             tool_name=c.tool_name,
             error_message=(c.error_message or "Không rõ lỗi")[:MAX_ERROR_MESSAGE_LEN],
+            error_category=c.error_category,
             created_at=c.created_at,
         )
         for c in recent_failures

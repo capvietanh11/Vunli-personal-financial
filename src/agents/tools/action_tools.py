@@ -34,164 +34,152 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
 
     @tool(response_format="content_and_artifact")
     async def create_or_update_budget(
-        category_name: str, period: str, new_limit_amount: int, reason: str
+        period: str, new_limit_amount: int, reason: str, category_name: str = ""
     ) -> tuple[str, dict]:
-        """Tạo hoặc cập nhật NGAY hạn mức ngân sách cho một danh mục chi tiêu — không qua
-        HITL, khác với propose_create_transaction/propose_create_goal. Ngân sách chỉ là một
-        hạn mức/mục tiêu theo dõi, không di chuyển tiền hay ghi giao dịch nào, nên áp dụng
-        ngay thay vì bắt người dùng phê duyệt thêm một lần nữa — vẫn ghi lại đầy đủ trong
-        nhật ký audit để xem lại sau nếu cần. Hiển thị luôn một thẻ ngân sách trong khung chat
-        làm bằng chứng đã áp dụng.
+        """Tạo hoặc cập nhật NGAY hạn mức ngân sách — không qua HITL, khác với
+        propose_create_transaction/propose_create_goal. Ngân sách chỉ là một hạn mức/mục
+        tiêu theo dõi, không di chuyển tiền hay ghi giao dịch nào, nên áp dụng ngay thay vì
+        bắt người dùng phê duyệt thêm một lần nữa — vẫn ghi lại đầy đủ trong nhật ký audit
+        để xem lại sau nếu cần. Hiển thị luôn một thẻ ngân sách trong khung chat làm bằng
+        chứng đã áp dụng.
+
+        Để trống `category_name` khi người dùng muốn giới hạn TỔNG chi tiêu cả tháng (ví dụ
+        "đặt ngân sách tổng 10 triệu/tháng"). Điền tên danh mục khi người dùng muốn giới hạn
+        MỘT danh mục cụ thể (ăn uống, di chuyển...).
 
         Args:
-            category_name: Tên danh mục chi tiêu (ví dụ: "Ăn uống").
             period: Tháng áp dụng, định dạng "YYYY-MM".
             new_limit_amount: Hạn mức mới (VND nguyên, dương).
             reason: Lý do, giải thích ngắn gọn cho người dùng.
+            category_name: Tên danh mục chi tiêu (ví dụ: "Ăn uống"). Để trống ("") nếu là
+                ngân sách tổng, không theo danh mục cụ thể nào.
         """
         async with AsyncSessionLocal() as session:
-            # Matched in Python, not SQL: SQLite's LOWER() is ASCII-only and mangles
-            # Vietnamese diacritics (e.g. "Ăn uống"), so a SQL-side case-insensitive
-            # compare would silently miss real categories. Includes this user's
-            # personal categories, not just global ones.
-            chi_categories = (
-                await session.scalars(
-                    select(Category).where(
-                        Category.type == TxType.chi, or_(Category.user_id.is_(None), Category.user_id == user_id)
+            category = None
+            if category_name:
+                # Matched in Python, not SQL: SQLite's LOWER() is ASCII-only and mangles
+                # Vietnamese diacritics (e.g. "Ăn uống"), so a SQL-side case-insensitive
+                # compare would silently miss real categories. Includes this user's
+                # personal categories, not just global ones.
+                chi_categories = (
+                    await session.scalars(
+                        select(Category).where(
+                            Category.type == TxType.chi, or_(Category.user_id.is_(None), Category.user_id == user_id)
+                        )
+                    )
+                ).all()
+                category = next((c for c in chi_categories if c.name.lower() == category_name.lower()), None)
+                if category is None:
+                    return f"Không tìm thấy danh mục chi tiêu '{category_name}'. Không thể cập nhật ngân sách.", {}
+
+            if category is not None:
+                existing = await session.scalar(
+                    select(Budget).where(
+                        Budget.user_id == user_id, Budget.category_id == category.id, Budget.period == period
                     )
                 )
-            ).all()
-            category = next((c for c in chi_categories if c.name.lower() == category_name.lower()), None)
-            if category is None:
-                return f"Không tìm thấy danh mục chi tiêu '{category_name}'. Không thể cập nhật ngân sách.", {}
-
-            existing = await session.scalar(
-                select(Budget).where(
-                    Budget.user_id == user_id, Budget.category_id == category.id, Budget.period == period
-                )
-            )
-            old_display = f"{existing.limit_amount:,}đ" if existing else "Không giới hạn"
-            new_display = f"{new_limit_amount:,}đ"
-
-            if existing is not None:
-                existing.limit_amount = new_limit_amount
             else:
-                session.add(Budget(user_id=user_id, category_id=category.id, period=period, limit_amount=new_limit_amount))
-
-            session.add(
-                AuditLog(
-                    user_id=user_id,
-                    action="Cập nhật ngân sách",
-                    old_value=old_display,
-                    new_value=new_display,
-                    source=ActionSource.ai_agent,
-                    approval=ApprovalStatus.approved,
-                    result="success",
-                    action_payload=json.dumps(
-                        {
-                            "type": "update_budget",
-                            "category_id": category.id,
-                            "period": period,
-                            "new_limit_amount": new_limit_amount,
-                            "reason": reason,
-                        }
-                    ),
+                existing = await session.scalar(
+                    select(OverallBudget).where(OverallBudget.user_id == user_id, OverallBudget.period == period)
                 )
-            )
-            await session.commit()
-
-            start, end = period_bounds(period)
-            spent = await session.scalar(
-                select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                    Transaction.user_id == user_id,
-                    Transaction.category_id == category.id,
-                    Transaction.type == TxType.chi,
-                    Transaction.tx_date.between(start, end),
-                )
-            )
-            await evaluate_budget_notification(session, user_id, category.id, period)
-
-        remaining = new_limit_amount - spent
-        artifact = {
-            "category": category.name,
-            "icon": category.icon,
-            "color": category.color,
-            "period": period,
-            "spent": spent,
-            "limit": new_limit_amount,
-            "remaining": remaining,
-            "days_left": max(0, (end - date.today()).days),
-        }
-        content = (
-            f"Đã cập nhật ngân sách {category.name} tháng {period} từ {old_display} thành {new_display}. "
-            f"Lý do: {reason}. Đã chi {spent:,}đ, còn lại {remaining:,}đ."
-        )
-        return content, artifact
-
-    @tool(response_format="content_and_artifact")
-    async def create_or_update_overall_budget(period: str, new_limit_amount: int, reason: str) -> tuple[str, dict]:
-        """Tạo hoặc cập nhật NGAY hạn mức NGÂN SÁCH TỔNG (tổng chi tiêu cả tháng, không theo
-        danh mục cụ thể nào) — không qua HITL, cùng lý do như create_or_update_budget. Dùng
-        công cụ này khi người dùng muốn giới hạn TỔNG chi tiêu tháng (ví dụ "đặt ngân sách
-        tổng 10 triệu/tháng"). Nếu người dùng muốn giới hạn MỘT danh mục cụ thể (ăn uống, di
-        chuyển...), dùng `create_or_update_budget` thay vì công cụ này.
-
-        Args:
-            period: Tháng áp dụng, định dạng "YYYY-MM".
-            new_limit_amount: Hạn mức tổng mới (VND nguyên, dương).
-            reason: Lý do, giải thích ngắn gọn cho người dùng.
-        """
-        async with AsyncSessionLocal() as session:
-            existing = await session.scalar(
-                select(OverallBudget).where(OverallBudget.user_id == user_id, OverallBudget.period == period)
-            )
             old_display = f"{existing.limit_amount:,}đ" if existing else "Không giới hạn"
             new_display = f"{new_limit_amount:,}đ"
 
             if existing is not None:
                 existing.limit_amount = new_limit_amount
+            elif category is not None:
+                session.add(Budget(user_id=user_id, category_id=category.id, period=period, limit_amount=new_limit_amount))
             else:
                 session.add(OverallBudget(user_id=user_id, period=period, limit_amount=new_limit_amount))
 
-            session.add(
-                AuditLog(
-                    user_id=user_id,
-                    action="Cập nhật ngân sách tổng",
-                    old_value=old_display,
-                    new_value=new_display,
-                    source=ActionSource.ai_agent,
-                    approval=ApprovalStatus.approved,
-                    result="success",
-                    action_payload=json.dumps(
-                        {"type": "update_overall_budget", "period": period, "new_limit_amount": new_limit_amount, "reason": reason}
-                    ),
+            if category is not None:
+                session.add(
+                    AuditLog(
+                        user_id=user_id,
+                        action="Cập nhật ngân sách",
+                        old_value=old_display,
+                        new_value=new_display,
+                        source=ActionSource.ai_agent,
+                        approval=ApprovalStatus.approved,
+                        result="success",
+                        action_payload=json.dumps(
+                            {
+                                "type": "update_budget",
+                                "category_id": category.id,
+                                "period": period,
+                                "new_limit_amount": new_limit_amount,
+                                "reason": reason,
+                            }
+                        ),
+                    )
                 )
-            )
+            else:
+                session.add(
+                    AuditLog(
+                        user_id=user_id,
+                        action="Cập nhật ngân sách tổng",
+                        old_value=old_display,
+                        new_value=new_display,
+                        source=ActionSource.ai_agent,
+                        approval=ApprovalStatus.approved,
+                        result="success",
+                        action_payload=json.dumps(
+                            {"type": "update_overall_budget", "period": period, "new_limit_amount": new_limit_amount, "reason": reason}
+                        ),
+                    )
+                )
             await session.commit()
 
             start, end = period_bounds(period)
-            spent = await session.scalar(
-                select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                    Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end)
+            if category is not None:
+                spent = await session.scalar(
+                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                        Transaction.user_id == user_id,
+                        Transaction.category_id == category.id,
+                        Transaction.type == TxType.chi,
+                        Transaction.tx_date.between(start, end),
+                    )
                 )
-            )
-            await evaluate_overall_budget_notification(session, user_id, period)
+                await evaluate_budget_notification(session, user_id, category.id, period)
+            else:
+                spent = await session.scalar(
+                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                        Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end)
+                    )
+                )
+                await evaluate_overall_budget_notification(session, user_id, period)
 
         remaining = new_limit_amount - spent
-        artifact = {
-            "category": "Ngân sách tổng",
-            "icon": "💰",
-            "color": "#10b981",
-            "period": period,
-            "spent": spent,
-            "limit": new_limit_amount,
-            "remaining": remaining,
-            "days_left": max(0, (end - date.today()).days),
-        }
-        content = (
-            f"Đã cập nhật ngân sách tổng tháng {period} từ {old_display} thành {new_display}. "
-            f"Lý do: {reason}. Đã chi {spent:,}đ, còn lại {remaining:,}đ."
-        )
+        if category is not None:
+            artifact = {
+                "category": category.name,
+                "icon": category.icon,
+                "color": category.color,
+                "period": period,
+                "spent": spent,
+                "limit": new_limit_amount,
+                "remaining": remaining,
+                "days_left": max(0, (end - date.today()).days),
+            }
+            content = (
+                f"Đã cập nhật ngân sách {category.name} tháng {period} từ {old_display} thành {new_display}. "
+                f"Lý do: {reason}. Đã chi {spent:,}đ, còn lại {remaining:,}đ."
+            )
+        else:
+            artifact = {
+                "category": "Ngân sách tổng",
+                "icon": "💰",
+                "color": "#10b981",
+                "period": period,
+                "spent": spent,
+                "limit": new_limit_amount,
+                "remaining": remaining,
+                "days_left": max(0, (end - date.today()).days),
+            }
+            content = (
+                f"Đã cập nhật ngân sách tổng tháng {period} từ {old_display} thành {new_display}. "
+                f"Lý do: {reason}. Đã chi {spent:,}đ, còn lại {remaining:,}đ."
+            )
         return content, artifact
 
     @tool
@@ -442,7 +430,6 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
 
     return [
         create_or_update_budget,
-        create_or_update_overall_budget,
         propose_create_goal,
         propose_create_transaction,
         propose_create_category,

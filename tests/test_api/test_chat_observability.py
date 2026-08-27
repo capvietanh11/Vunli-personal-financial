@@ -2,6 +2,7 @@ from uuid import uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
 from sqlalchemy import select
 
 from src.db.models import AgentLog, AgentStatus, AgentToolCall
@@ -42,12 +43,17 @@ class _FakeAgentFailsAfterOneToolCall:
         raise RuntimeError("boom")
 
 
+class _FakeAgentLoops:
+    async def ainvoke(self, payload, config=None):
+        raise GraphRecursionError("Recursion limit of 25 reached without hitting a stop condition.")
+
+
 @pytest.mark.asyncio
 async def test_chat_persists_tool_call_details_and_token_split(client_with_db, monkeypatch):
     client, session_factory = client_with_db
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgentWithToolCallAndUsage())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgentWithToolCallAndUsage())
 
     r = await client.post("/api/v1/chat", json={"message": "Tôi chi bao nhiêu?"})
     assert r.status_code == 200
@@ -73,7 +79,7 @@ async def test_chat_persists_partial_tool_trace_on_error(client_with_db, monkeyp
     client, session_factory = client_with_db
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgentFailsAfterOneToolCall())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgentFailsAfterOneToolCall())
 
     r = await client.post("/api/v1/chat", json={"message": "test"})
     assert r.status_code == 500
@@ -91,11 +97,30 @@ async def test_chat_persists_partial_tool_trace_on_error(client_with_db, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_chat_classifies_graph_recursion_error_as_orchestration_loop(client_with_db, monkeypatch):
+    """A LangGraph recursion-limit hit (the agent looping without reaching a stop
+    condition) must be distinguishable from a generic/provider failure — this is what
+    lets an admin tell "the agent is stuck in a loop" apart from "OpenAI is down"."""
+    client, session_factory = client_with_db
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgentLoops())
+
+    r = await client.post("/api/v1/chat", json={"message": "test"})
+    assert r.status_code == 500
+
+    async with session_factory() as session:
+        log = (await session.scalars(select(AgentLog))).one()
+        assert log.status == AgentStatus.error
+        assert log.error_category == "orchestration_loop"
+
+
+@pytest.mark.asyncio
 async def test_set_message_feedback_up_then_cleared(client_with_db, monkeypatch):
     client, _ = client_with_db
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
 
     await client.post("/api/v1/chat", json={"message": "hi"})
     history = (await client.get("/api/v1/chat/history")).json()
@@ -115,7 +140,7 @@ async def test_set_message_feedback_rejects_user_message(client_with_db, monkeyp
     client, _ = client_with_db
     from src.api import routes as routes_module
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
 
     await client.post("/api/v1/chat", json={"message": "hi"})
     history = (await client.get("/api/v1/chat/history")).json()

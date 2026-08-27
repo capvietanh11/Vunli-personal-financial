@@ -1,5 +1,7 @@
+import re
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from typing import Literal
 
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
@@ -19,7 +21,7 @@ from src.agents.tools.ui_tools import (
     suggest_replies,
 )
 from src.agents.tools.web_tools import research_web
-from src.services.llm import get_llm
+from src.services.llm import get_fallback_llm, get_llm
 
 VIETNAM_TIMEZONE = timezone(timedelta(hours=7), name="Asia/Ho_Chi_Minh")
 
@@ -157,10 +159,10 @@ SYSTEM_PROMPT = (
     "bấm phê duyệt trong khung chat, tuyệt đối không nói là đã áp dụng/đã ghi nhận.\n"
     "QUY TẮC NGÂN SÁCH (KHÔNG qua HITL): khác với mục tiêu/giao dịch ở trên, ngân sách chỉ là một "
     "hạn mức theo dõi — không di chuyển tiền hay ghi giao dịch nào — nên áp dụng NGAY khi người "
-    "dùng yêu cầu, không cần chờ phê duyệt thêm. Khi người dùng muốn tạo/sửa hạn mức cho MỘT danh "
-    "mục cụ thể, gọi công cụ `create_or_update_budget`. Khi người dùng muốn tạo/sửa hạn mức TỔNG "
-    "(không theo danh mục, ví dụ 'đặt ngân sách tổng 10 triệu/tháng'), gọi `create_or_update_"
-    "overall_budget` thay vì `create_or_update_budget`. Sau khi gọi, nói rõ với người dùng là ngân "
+    "dùng yêu cầu, không cần chờ phê duyệt thêm. Luôn gọi công cụ `create_or_update_budget`: khi "
+    "người dùng muốn tạo/sửa hạn mức cho MỘT danh mục cụ thể, điền tên danh mục vào tham số "
+    "`category_name`; khi muốn tạo/sửa hạn mức TỔNG (không theo danh mục, ví dụ 'đặt ngân sách "
+    "tổng 10 triệu/tháng'), để trống `category_name`. Sau khi gọi, nói rõ với người dùng là ngân "
     "sách ĐÃ được áp dụng (không phải đề xuất chờ duyệt) — công cụ tự hiển thị thẻ ngân sách kèm "
     "theo, không cần mô tả lại số liệu bằng văn bản dài dòng.\n"
     "QUY TẮC GIẢI THÍCH CƠ CHẾ VÍ ĐIỆN TỬ: nếu người dùng hỏi khái niệm kiểu 'bạn có tự ghi chép "
@@ -204,9 +206,9 @@ SYSTEM_PROMPT = (
     "QUY TẮC GỢI Ý NGÂN SÁCH: khi người dùng hỏi nên đặt hạn mức ngân sách bao nhiêu (danh mục "
     "cụ thể hoặc tổng) mà chưa tự đưa ra con số, PHẢI gọi `suggest_budget_amount` trước để lấy "
     "gợi ý tính từ chi tiêu thật trung bình gần đây — KHÔNG tự đoán con số. Sau khi có gợi ý, "
-    "hỏi người dùng xác nhận trước khi gọi `create_or_update_budget`/`create_or_update_overall_"
-    "budget` — hai công cụ này áp dụng NGAY (không qua HITL), nên không được tự động gọi chỉ vì "
-    "vừa gợi ý xong, phải chờ người dùng đồng ý với con số cụ thể trước.\n"
+    "hỏi người dùng xác nhận trước khi gọi `create_or_update_budget` — công cụ này áp dụng NGAY "
+    "(không qua HITL), nên không được tự động gọi chỉ vì vừa gợi ý xong, phải chờ người dùng "
+    "đồng ý với con số cụ thể trước.\n"
     "QUY TẮC NHẬP LIỆU TƯƠNG TÁC: khi cần người dùng cung cấp một ngày cụ thể, chọn 1 trong "
     "nhiều lựa chọn, một số tiền, hoặc xác nhận có/không, PHẢI gọi công cụ `request_user_input` "
     "(với input_type tương ứng: 'date'/'choice'/'amount'/'confirm') để hiển thị giao diện thật "
@@ -389,26 +391,59 @@ def build_runtime_prompt(state: dict) -> list:
     return [SystemMessage(content=SYSTEM_PROMPT + temporal_context), *state["messages"]]
 
 
+_GREETING_ONLY_RE = re.compile(
+    r"(chào|xin chào|hi|hello|hey|alo|ê|yo)[\s!.,]*(bạn|vunli|ai)?[\s!.,]*",
+    re.IGNORECASE,
+)
+
+
+def is_pure_smalltalk(message: str, has_history: bool) -> bool:
+    """True chỉ khi TOÀN BỘ tin nhắn (sau khi trim) là lời chào thuần tuý, không có nội
+    dung nào khác — và chỉ ở lượt ĐẦU TIÊN của phiên (has_history=False). Cố tình hẹp:
+    một lần loại nhầm nghĩa là agent thiếu hẳn tool cần dùng, im lặng, không báo lỗi rõ
+    ràng — khác hẳn rủi ro của việc gửi thừa vài trăm token."""
+    if has_history:
+        return False
+    stripped = message.strip()
+    if len(stripped) > 30:
+        return False
+    return bool(_GREETING_ONLY_RE.fullmatch(stripped))
+
+
 @lru_cache
-def get_agent(user_id: int):
+def get_agent(user_id: int, use_fallback: bool = False, tool_mode: Literal["full", "smalltalk"] = "full"):
     """Build a ReAct agent bound to one user's data, lazily so the app can start
-    without an API key configured. Cached per user_id — cheap to build, and the
-    underlying DB tools always query fresh data on every call regardless of caching."""
-    llm = get_llm()
-    tools = [
-        simulate,
-        search_knowledge,
-        research_web,
-        request_user_input,
-        *build_finance_db_tools(user_id),
-        *build_action_tools(user_id),
-        suggest_replies,
-        *build_chart_tools(user_id),
-        *build_dashboard_tools(user_id),
-        *build_budget_card_tools(user_id),
-        *build_scenario_tools(user_id),
-        *build_memory_tools(user_id),
-        *build_payday_tools(user_id),
-        *build_personality_tools(user_id),
-    ]
+    without an API key configured. Cached per (user_id, use_fallback, tool_mode) — cheap
+    to build, and the underlying DB tools always query fresh data on every call regardless
+    of caching. use_fallback=True binds the fallback provider (see get_fallback_llm) —
+    routes.py switches to it when the primary's circuit breaker is open or the daily
+    cost circuit breaker has tripped; same tools and prompt either way.
+
+    tool_mode="smalltalk" binds a minimal 3-tool subset instead of the full set, for the
+    narrow case of a pure-greeting first turn (see is_pure_smalltalk) — cuts most of the
+    per-turn tool-schema token overhead for a turn that will never need the rest. The 3
+    tools are a safety net for a misclassified greeting, not a bet that none of them are
+    needed: search_knowledge (a general-knowledge question can look like a greeting),
+    request_user_input and suggest_replies (needed to end the turn per the existing UX
+    rules regardless of which tools were bound)."""
+    llm = get_fallback_llm() if use_fallback else get_llm()
+    if tool_mode == "smalltalk":
+        tools = [search_knowledge, request_user_input, suggest_replies]
+    else:
+        tools = [
+            simulate,
+            search_knowledge,
+            research_web,
+            request_user_input,
+            *build_finance_db_tools(user_id),
+            *build_action_tools(user_id),
+            suggest_replies,
+            *build_chart_tools(user_id),
+            *build_dashboard_tools(user_id),
+            *build_budget_card_tools(user_id),
+            *build_scenario_tools(user_id),
+            *build_memory_tools(user_id),
+            *build_payday_tools(user_id),
+            *build_personality_tools(user_id),
+        ]
     return create_react_agent(llm, tools, prompt=build_runtime_prompt)

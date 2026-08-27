@@ -2,15 +2,17 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents.graph import VIETNAM_TIMEZONE, get_agent
+from src.agents.graph import VIETNAM_TIMEZONE, get_agent, is_pure_smalltalk
 from src.config import get_settings
 from src.db.base import get_db
 from src.db.models import (
@@ -48,9 +50,16 @@ from src.models.schemas import (
 )
 from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
+from src.services.circuit_breaker import CircuitState, circuit_state, record_failure, record_success, should_allow_request
 from src.services.cost import compute_cost_usd
 from src.services.injection_detection import detect_injection_patterns
-from src.services.llm import llm_api_key_configured, resolved_llm_model_name
+from src.services.llm import (
+    classify_llm_error,
+    fallback_llm_configured,
+    llm_api_key_configured,
+    resolved_fallback_model_name,
+    resolved_llm_model_name,
+)
 from src.services.period import (
     has_comparison_wording,
     infer_day_range_from_text,
@@ -63,7 +72,11 @@ from src.services.period import (
 )
 from src.services.pii import mask_pii
 from src.services.request_context import request_id_var
-from src.services.system_settings import is_chat_enabled
+from src.services.system_settings import (
+    CHAT_DISABLED_REASON_COST_LIMIT,
+    CHAT_DISABLED_REASON_MANUAL,
+    get_chat_disabled_reason,
+)
 from src.services.tool_tracking import ToolCallTracker
 
 logger = logging.getLogger(__name__)
@@ -140,12 +153,12 @@ def _extract_dashboard_data(messages: list) -> DashboardSummary | None:
     return None
 
 
-_BUDGET_CARD_TOOL_NAMES = {"request_budget_card", "create_or_update_budget", "create_or_update_overall_budget"}
+_BUDGET_CARD_TOOL_NAMES = {"request_budget_card", "create_or_update_budget"}
 
 
 def _extract_budget_card(messages: list) -> BudgetCard | None:
-    """If the agent called request_budget_card (read-only) or create_or_update_budget/
-    create_or_update_overall_budget (applies immediately, no HITL) this turn, read the
+    """If the agent called request_budget_card (read-only) or create_or_update_budget
+    (applies immediately, no HITL, category-specific or overall) this turn, read the
     numbers off the ToolMessage's artifact — computed server-side straight from the DB,
     same as charts."""
     for m in messages:
@@ -823,9 +836,54 @@ def _tool_call_rows(agent_log_id: int, tracker: ToolCallTracker) -> list[AgentTo
             duration_ms=call["duration_ms"],
             success=call["success"],
             error_message=call["error"],
+            error_category=call["error_category"],
         )
         for call in tracker.calls
     ]
+
+
+_CHAT_MAINTENANCE_DETAIL = "Vunli AI đang tạm dừng phục vụ để bảo trì. Vui lòng thử lại sau."
+_CHAT_PROVIDER_DOWN_DETAIL = "Vunli AI đang gặp sự cố kết nối với nhà cung cấp AI. Hệ thống sẽ tự thử lại sau ít phút."
+
+
+@dataclass
+class ChatProviderRoute:
+    """Which LLM this turn should use, decided once up front — see
+    _resolve_chat_route. blocked_detail non-None means: raise a 503 with this message
+    and skip the LLM entirely, nothing else in this dataclass matters."""
+
+    blocked_detail: str | None
+    log_circuit_open: bool  # only meaningful when blocked_detail is set
+    use_fallback: bool
+    is_primary_probe: bool  # True -> this turn's outcome must update the circuit breaker
+
+
+async def _resolve_chat_route(db: AsyncSession) -> ChatProviderRoute:
+    """Precedence: an admin's own manual pause always wins (a human explicitly wants
+    chat off — never silently substitute a fallback for that). Next, the daily cost
+    circuit breaker — trips into the fallback provider (cheaper) instead of a hard stop
+    when one is configured, otherwise the previous hard-stop behavior. Otherwise, the
+    LLM-provider circuit breaker (src/services/circuit_breaker.py): closed uses the
+    primary as normal; open or half_open falls back for every request except the one
+    half_open "probe" (should_allow_request()'s single winner), which still tests the
+    primary so the circuit can actually detect recovery — a fallback that always
+    succeeds would mean the circuit never closes again on its own."""
+    disabled_reason = await get_chat_disabled_reason(db)
+    if disabled_reason == CHAT_DISABLED_REASON_MANUAL:
+        return ChatProviderRoute(_CHAT_MAINTENANCE_DETAIL, False, False, False)
+    if disabled_reason == CHAT_DISABLED_REASON_COST_LIMIT:
+        if fallback_llm_configured():
+            return ChatProviderRoute(None, False, True, False)
+        return ChatProviderRoute(_CHAT_MAINTENANCE_DETAIL, False, False, False)
+
+    state = circuit_state()
+    if state == CircuitState.closed:
+        return ChatProviderRoute(None, False, False, True)
+    if state == CircuitState.open or not should_allow_request():
+        if fallback_llm_configured():
+            return ChatProviderRoute(None, False, True, False)
+        return ChatProviderRoute(_CHAT_PROVIDER_DOWN_DETAIL, True, False, False)
+    return ChatProviderRoute(None, False, False, True)
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -833,10 +891,24 @@ async def chat(
     request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ) -> ChatResponse:
     """Chat với AI agent, có quyền truy cập dữ liệu tài chính thật của người dùng."""
-    if not await is_chat_enabled(db):
-        raise HTTPException(
-            status_code=503, detail="Vunli AI đang tạm dừng phục vụ để bảo trì. Vui lòng thử lại sau."
-        )
+    route = await _resolve_chat_route(db)
+    if route.blocked_detail is not None:
+        if route.log_circuit_open:
+            logger.warning("Chat request short-circuited for user_id=%s: circuit breaker is open", user.id)
+            db.add(
+                AgentLog(
+                    request_id=request_id_var.get(),
+                    user_id=user.id,
+                    request_type="chat",
+                    model=resolved_llm_model_name(),
+                    status=AgentStatus.error,
+                    error_message="Circuit breaker open — request skipped without calling the provider",
+                    error_category="circuit_open",
+                    latency_ms=0,
+                )
+            )
+            await db.commit()
+        raise HTTPException(status_code=503, detail=route.blocked_detail)
 
     uid = user.id
 
@@ -908,7 +980,8 @@ async def chat(
 
         # Today's date/time is injected fresh on every call via graph.py's
         # build_runtime_prompt (Vietnam-timezone-aware), not baked in here.
-        agent = get_agent(uid)
+        tool_mode = "smalltalk" if is_pure_smalltalk(request.message, has_history=bool(history_messages)) else "full"
+        agent = get_agent(uid, use_fallback=route.use_fallback, tool_mode=tool_mode)
         result = await agent.ainvoke(
             {
                 "messages": [
@@ -918,6 +991,8 @@ async def chat(
             },
             config={"callbacks": [tracker]},
         )
+        if route.is_primary_probe:
+            record_success()
         messages = result["messages"]
 
         response_text = next(
@@ -1029,7 +1104,11 @@ async def chat(
             (m.usage_metadata.get("input_token_details") or {}).get("cache_read", 0)
             for m in ai_messages_with_usage
         ) or None
-        model_name = resolved_llm_model_name()
+        model_name = resolved_fallback_model_name() if route.use_fallback else resolved_llm_model_name()
+        # No pricing entry for the fallback model — DeepSeek's real published price is
+        # peak/off-peak time-varying, which the static per-model pricing table can't
+        # represent without guessing; compute_cost_usd correctly returns None for it,
+        # same as any other unpriced model, rather than showing a wrong number.
         cost_usd = compute_cost_usd(model_name, prompt_tokens, completion_tokens, cached_tokens)
 
         if session_obj.title is None:
@@ -1079,6 +1158,7 @@ async def chat(
 
         return ChatResponse(
             session_id=session_obj.id,
+            used_fallback_model=model_name if route.use_fallback else None,
             response=response_text,
             analysis="; ".join(tool_trace),
             message_id=message_id,
@@ -1097,17 +1177,25 @@ async def chat(
         )
     except Exception as e:
         logger.error("Chat request failed for user_id=%s", uid, exc_info=True)
+        # Only a real provider-classified failure from an actual primary-provider call
+        # counts toward the circuit breaker — a failure while deliberately using the
+        # fallback says nothing about the primary's health, and an orchestration loop
+        # or a bug in our own code isn't a provider-health signal either.
+        provider_error_category = classify_llm_error(e)
+        if route.is_primary_probe:
+            record_failure(provider_error_category)
         agent_log = AgentLog(
             request_id=request_id,
             user_id=uid,
             request_type="chat",
-            model=resolved_llm_model_name(),
+            model=resolved_fallback_model_name() if route.use_fallback else resolved_llm_model_name(),
             prompt_version=settings.prompt_version,
             agent_version=settings.agent_version,
             tool_calls="; ".join(f"{c['name']}: {'ok' if c['success'] else c['error']}" for c in tracker.calls) or None,
             latency_ms=int((time.perf_counter() - started) * 1000),
             status=AgentStatus.error,
             error_message=str(e),
+            error_category="orchestration_loop" if isinstance(e, GraphRecursionError) else provider_error_category,
             flagged_injection=bool(injection_patterns),
             injection_patterns="; ".join(injection_patterns) or None,
         )

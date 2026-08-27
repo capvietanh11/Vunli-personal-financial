@@ -36,7 +36,7 @@ async def test_chat_agent_log_stores_the_requests_correlation_id(client_with_db,
         async def ainvoke(self, payload, config=None):
             return {"messages": [*payload["messages"], AIMessage(content="OK")]}
 
-    monkeypatch.setattr(routes_module, "get_agent", lambda uid: _FakeAgent())
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
 
     r = await client.post(
         "/api/v1/chat", json={"message": "hi"}, headers={"X-Request-ID": "trace-abc-123"}

@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,6 +27,7 @@ from src.services.notifications import evaluate_budget_notification, evaluate_ov
 from src.services.wallet import get_or_create_cash_account
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _check_owner(proposal: AuditLog, user: User) -> None:
@@ -187,10 +189,23 @@ async def approve_proposal(
     await db.refresh(proposal)
 
     if payload["type"] == "create_transaction" and payload["tx_type"] == "chi":
+        # The transaction itself is already committed above — a failure here is a
+        # secondary side effect (a budget-threshold notification), not the business
+        # action the user actually approved. Must not turn into a 500 that implies the
+        # whole approval failed when it didn't: that would both mislead the user (their
+        # transaction WAS created) and risk a duplicate if they retry the "failed"
+        # approval. Logged for admin visibility instead of silently swallowed.
         period = date.fromisoformat(payload["tx_date"]).strftime("%Y-%m")
-        if payload["category_id"] is not None:
-            await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
-        await evaluate_overall_budget_notification(db, proposal.user_id, period)
+        try:
+            if payload["category_id"] is not None:
+                await evaluate_budget_notification(db, proposal.user_id, payload["category_id"], period)
+            await evaluate_overall_budget_notification(db, proposal.user_id, period)
+        except Exception:
+            logger.error(
+                "Budget notification evaluation failed after proposal #%s was approved successfully",
+                proposal.id,
+                exc_info=True,
+            )
 
     return await _to_proposal_out(db, proposal)
 

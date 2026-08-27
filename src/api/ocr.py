@@ -11,7 +11,7 @@ from src.models.schemas import OcrConfirmRequest, OcrScanResult, TransactionOut
 from src.services.auth import get_current_user
 from src.services.categories import resolve_owned_category_id
 from src.services.cost import compute_cost_usd
-from src.services.llm import resolved_llm_model_name
+from src.services.llm import classify_llm_error, resolved_llm_model_name
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 from src.services.ocr import scan_receipt
 from src.services.request_context import request_id_var
@@ -43,7 +43,7 @@ async def preview_ocr_scan(
     started = time.perf_counter()
     try:
         result = await scan_receipt(content, file.content_type, categories)
-    except Exception:
+    except Exception as e:
         logger.warning("OCR extraction failed", exc_info=True)
         db.add(
             AgentLog(
@@ -54,6 +54,7 @@ async def preview_ocr_scan(
                 latency_ms=int((time.perf_counter() - started) * 1000),
                 status=AgentStatus.error,
                 error_message="OCR extraction failed",
+                error_category=classify_llm_error(e),
             )
         )
         await db.commit()

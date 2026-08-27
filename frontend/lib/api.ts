@@ -275,6 +275,7 @@ export interface SpendingPersonality {
 
 export interface ChatResponse {
   session_id: number;
+  used_fallback_model: string | null;
   response: string;
   analysis: string;
   message_id: number | null;
@@ -613,8 +614,10 @@ export interface AdminStats {
   latency_p99_ms: number | null;
   error_rate: number;
   calls_by_day: AgentCallsByDay[];
+  errors_by_category_today: Record<string, number>;
   api_status: string;
   ai_model_status: string;
+  circuit_state: string;
   ai_model_name: string;
   database_status: string;
   cost_today_usd: number | null;
@@ -718,6 +721,7 @@ export interface ProposalTypeCount {
 export interface ToolFailureSample {
   tool_name: string;
   error_message: string;
+  error_category: string | null;
   created_at: string;
 }
 

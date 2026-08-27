@@ -172,5 +172,5 @@ async def health(db: AsyncSession = Depends(get_db)):
         "status": "ok",
         "env": settings.app_env,
         "database_status": database_status,
-        "ai_model_status": check_llm_status(),
+        "ai_model_status": await check_llm_status(),
     }

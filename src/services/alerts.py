@@ -7,7 +7,6 @@ still-broken dependency doesn't re-send every interval_seconds)."""
 
 import asyncio
 import logging
-import math
 from datetime import date, datetime, time
 
 from sqlalchemy import func, select
@@ -26,7 +25,7 @@ from src.db.models import (
     Transaction,
 )
 from src.services.email import send_email_sync
-from src.services.health import check_database, check_llm_status
+from src.services.health import check_database, check_llm_status, latency_percentile, recent_agent_latencies_ms
 from src.services.system_settings import (
     CHAT_DISABLED_REASON_COST_LIMIT,
     CHAT_DISABLED_REASON_KEY,
@@ -62,11 +61,10 @@ async def evaluate_ops_alerts(db: AsyncSession) -> list[dict]:
     """Single source of truth for the admin status page and email scheduler."""
     settings = get_settings()
     today_start = datetime.combine(date.today(), time.min)
-    recent_logs = (
-        await db.scalars(select(AgentLog).order_by(AgentLog.created_at.desc()).limit(100))
-    ).all()
-    latencies = sorted(log.latency_ms for log in recent_logs if log.latency_ms is not None)
-    p95 = latencies[min(math.ceil(len(latencies) * 0.95) - 1, len(latencies) - 1)] if latencies else None
+    # Same time-windowed query + percentile math the admin dashboard uses (see
+    # latency_window_minutes in config.py) — a fixed call count would make this alert's
+    # meaning drift with traffic volume instead of staying "the last N minutes".
+    p95 = latency_percentile(await recent_agent_latencies_ms(db), 0.95)
     daily_cost = await db.scalar(
         select(func.sum(AgentLog.cost_usd)).where(
             AgentLog.created_at >= today_start,
@@ -90,7 +88,7 @@ async def evaluate_ops_alerts(db: AsyncSession) -> list[dict]:
         return "normal"
 
     database_online = await check_database(db)
-    llm_online = check_llm_status() == "online"
+    llm_online = await check_llm_status() == "online"
     return [
         {
             "key": "database_offline", "label": "Database", "status": "normal" if database_online else "critical",
@@ -112,7 +110,7 @@ async def evaluate_ops_alerts(db: AsyncSession) -> list[dict]:
         {
             "key": "latency_p95_spike", "label": "Latency P95", "status": threshold_status(p95, settings.latency_p95_alert_threshold_ms),
             "value": p95, "threshold": settings.latency_p95_alert_threshold_ms, "unit": "ms",
-            "message": "Tính trên tối đa 100 lần gọi agent gần nhất",
+            "message": f"Tính trên {settings.latency_window_minutes} phút gần nhất",
         },
         {
             "key": "daily_cost_spike", "label": "AI cost hôm nay", "status": threshold_status(daily_cost, settings.daily_ai_cost_alert_threshold_usd),

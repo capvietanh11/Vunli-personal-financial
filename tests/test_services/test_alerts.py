@@ -15,6 +15,16 @@ from src.services.system_settings import (
 from tests.conftest import make_test_session_factory
 
 
+def _llm_status(value: str):
+    """check_llm_status is now async (a real live provider ping, cached briefly — see
+    src/services/health.py) — this builds an async stand-in returning a fixed value,
+    since monkeypatch.setattr needs an actual coroutine function here, not a plain
+    callable returning one."""
+    async def _check() -> str:
+        return value
+    return _check
+
+
 @pytest.fixture(autouse=True)
 def _reset_active_alerts():
     """The dedupe state is a module-level set — reset around every test so tests
@@ -64,7 +74,7 @@ def _capture_sent(monkeypatch, sent: list[str]) -> None:
 async def test_fires_on_missing_api_key(seeded_session_factory, configured_alert_email, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "missing_api_key")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("missing_api_key"))
     _capture_sent(monkeypatch, sent)
 
     async with seeded_session_factory() as session:
@@ -78,7 +88,7 @@ async def test_fires_on_missing_api_key(seeded_session_factory, configured_alert
 async def test_does_not_resend_while_still_breaching(seeded_session_factory, configured_alert_email, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "missing_api_key")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("missing_api_key"))
     _capture_sent(monkeypatch, sent)
 
     async with seeded_session_factory() as session:
@@ -95,17 +105,17 @@ async def test_clears_and_can_refire_after_recovery(seeded_session_factory, conf
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
     _capture_sent(monkeypatch, sent)
 
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "missing_api_key")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("missing_api_key"))
     async with seeded_session_factory() as session:
         await alerts_module.check_and_send_alerts(session)
     assert len(sent) == 1
 
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     async with seeded_session_factory() as session:
         await alerts_module.check_and_send_alerts(session)
     assert "missing_api_key" not in alerts_module._active_alerts
 
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "missing_api_key")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("missing_api_key"))
     async with seeded_session_factory() as session:
         await alerts_module.check_and_send_alerts(session)
     assert len(sent) == 2  # fired again after recovering and breaching again
@@ -115,7 +125,7 @@ async def test_clears_and_can_refire_after_recovery(seeded_session_factory, conf
 async def test_database_offline_fires(seeded_session_factory, configured_alert_email, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(alerts_module, "check_database", _db_offline)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, sent)
 
     async with seeded_session_factory() as session:
@@ -128,7 +138,7 @@ async def test_database_offline_fires(seeded_session_factory, configured_alert_e
 async def test_error_rate_alert_fires_above_threshold(seeded_session_factory, configured_alert_email, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, sent)
     monkeypatch.setattr(alerts_module.get_settings(), "error_rate_alert_threshold", 20.0)
 
@@ -149,7 +159,7 @@ async def test_error_rate_alert_fires_above_threshold(seeded_session_factory, co
 async def test_no_error_rate_alert_with_insufficient_data(seeded_session_factory, configured_alert_email, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, sent)
 
     async with seeded_session_factory() as session:
@@ -166,7 +176,7 @@ async def test_no_error_rate_alert_with_insufficient_data(seeded_session_factory
 @pytest.mark.asyncio
 async def test_records_fired_history_row_on_transition(seeded_session_factory, configured_alert_email, monkeypatch):
     monkeypatch.setattr(alerts_module, "check_database", _db_offline)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, [])
 
     async with seeded_session_factory() as session:
@@ -185,7 +195,7 @@ async def test_records_fired_history_row_on_transition(seeded_session_factory, c
 @pytest.mark.asyncio
 async def test_records_cleared_history_row_on_recovery(seeded_session_factory, configured_alert_email, monkeypatch):
     monkeypatch.setattr(alerts_module, "check_database", _db_offline)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, [])
 
     async with seeded_session_factory() as session:
@@ -204,7 +214,7 @@ async def test_no_history_row_when_never_fired(seeded_session_factory, configure
     """A condition that's normal from the start must not write a spurious 'cleared'
     row — only a real fired->cleared transition counts as history."""
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, [])
 
     async with seeded_session_factory() as session:
@@ -219,7 +229,7 @@ async def test_no_email_attempt_when_admin_alert_email_unset(seeded_session_fact
     settings = alerts_module.get_settings()
     monkeypatch.setattr(settings, "admin_alert_email", "")
     monkeypatch.setattr(alerts_module, "check_database", _db_offline)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
 
     called = []
     monkeypatch.setattr(alerts_module, "send_email_sync", lambda *a, **k: called.append(a))
@@ -236,7 +246,7 @@ async def test_cost_circuit_breaker_disables_chat_when_limit_exceeded(
     seeded_session_factory, configured_alert_email, monkeypatch
 ):
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     sent: list[str] = []
     _capture_sent(monkeypatch, sent)
 
@@ -262,7 +272,7 @@ async def test_cost_circuit_breaker_does_nothing_when_not_configured(
     seeded_session_factory, configured_alert_email, monkeypatch
 ):
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, [])
 
     async with seeded_session_factory() as session:
@@ -281,7 +291,7 @@ async def test_cost_circuit_breaker_does_not_refire_when_already_disabled(
     seeded_session_factory, configured_alert_email, monkeypatch
 ):
     monkeypatch.setattr(alerts_module, "check_database", _db_online)
-    monkeypatch.setattr(alerts_module, "check_llm_status", lambda: "online")
+    monkeypatch.setattr(alerts_module, "check_llm_status", _llm_status("online"))
     _capture_sent(monkeypatch, [])
 
     async with seeded_session_factory() as session:

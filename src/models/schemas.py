@@ -195,6 +195,11 @@ class WebCitation(BaseModel):
 
 class ChatResponse(BaseModel):
     session_id: int = Field(..., description="Phiên trò chuyện lượt này thuộc về — dùng cho các lượt chat tiếp theo")
+    used_fallback_model: str | None = Field(
+        default=None,
+        description="Đặt khi lượt này dùng model dự phòng (provider chính đang lỗi liên tục hoặc vượt "
+        "ngân sách ngày) thay vì model chính — None khi dùng model chính như bình thường",
+    )
     citations: list[WebCitation] = Field(
         default_factory=list,
         description="Web citations returned by OpenAI web search grounding for this chat turn",
@@ -777,6 +782,9 @@ class AdminStatsOut(BaseModel):
     total_agent_calls: int
     agent_calls_today: int
     tool_success_rate: float
+    # All four computed over settings.latency_window_minutes (default 30, not all-time
+    # history) — a real recent spike must not get diluted into invisibility by months
+    # of past-fine calls.
     avg_latency_ms: float | None
     latency_p50_ms: int | None = Field(default=None, description="Latency trung vị")
     latency_p95_ms: int | None = None
@@ -787,8 +795,19 @@ class AdminStatsOut(BaseModel):
         "error_rate_spike, vốn chỉ tính trên vài lần gọi gần nhất để bắt sự cố mới phát sinh",
     )
     calls_by_day: list[AgentCallsByDay]
+    errors_by_category_today: dict[str, int] = Field(
+        default_factory=dict,
+        description="Số lỗi hôm nay theo loại (rate_limit/timeout/auth/provider_unavailable/"
+        "provider_error/orchestration_loop/other) — xem src/services/llm.py's "
+        "classify_llm_error và routes.py's GraphRecursionError handling",
+    )
     api_status: str
     ai_model_status: str
+    circuit_state: str = Field(
+        default="closed",
+        description="closed (bình thường) / open (đang chặn request, provider lỗi liên tục) / "
+        "half_open (đang thử lại 1 request) — xem src/services/circuit_breaker.py",
+    )
     ai_model_name: str
     database_status: str
     cost_today_usd: float | None = Field(default=None, description="None nếu model hiện tại chưa có giá trong bảng giá")
@@ -864,6 +883,11 @@ class RevenueMockOut(BaseModel):
 class ToolFailureSample(BaseModel):
     tool_name: str
     error_message: str = Field(..., description="Đã cắt ngắn — chỉ là exception nội bộ, không phải dữ liệu người dùng")
+    error_category: str | None = Field(
+        default=None,
+        description="schema_mismatch/db_unavailable/db_error/tool_error, None nếu không nhận diện được loại — "
+        "xem src/services/tool_tracking.py's classify_tool_error",
+    )
     created_at: datetime
 
 

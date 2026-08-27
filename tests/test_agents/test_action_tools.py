@@ -112,7 +112,7 @@ async def test_create_or_update_budget_unknown_category(seeded_session_factory):
 @pytest.mark.asyncio
 async def test_create_or_update_overall_budget_applies_immediately(seeded_session_factory):
     tools = build_action_tools(user_id=1)
-    content, artifact = await _tool(tools, "create_or_update_overall_budget").coroutine(
+    content, artifact = await _tool(tools, "create_or_update_budget").coroutine(
         period="2025-08", new_limit_amount=10_000_000, reason="muốn tiết kiệm hơn"
     )
     assert "Không giới hạn" in content
