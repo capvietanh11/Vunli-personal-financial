@@ -18,7 +18,6 @@ CACHED_INPUT_PRICING_USD_PER_1M_TOKENS: dict[str, float] = {
     "gpt-4o": 1.25,
 }
 
-
 def compute_cost_usd(
     model: str,
     prompt_tokens: int | None,

@@ -1,10 +1,14 @@
 import type { NextConfig } from "next";
 
 // Backend URL used server-side only, to proxy /api/* — not baked into the client
-// bundle (that's what NEXT_PUBLIC_ vars are for). Reusing NEXT_PUBLIC_API_URL here
-// is fine: this runs in the Next.js server process, which can read any env var
-// regardless of the NEXT_PUBLIC_ prefix; the prefix only controls client bundling.
-const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// bundle (that's what NEXT_PUBLIC_ vars are for). Deliberately separate from
+// NEXT_PUBLIC_API_URL: under docker-compose this server-side proxy runs inside the
+// frontend container and must reach the backend via its internal service name
+// (http://backend:8000), while NEXT_PUBLIC_API_URL stays the host-published
+// http://localhost:8000 that the browser needs. Falls back to NEXT_PUBLIC_API_URL
+// for plain host dev (`npm run dev`), where both server and browser use localhost.
+const BACKEND_URL =
+  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 const nextConfig: NextConfig = {
   // Produces a minimal, self-contained server bundle (.next/standalone) so the

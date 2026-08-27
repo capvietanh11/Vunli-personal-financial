@@ -28,6 +28,12 @@ async def get_usage_summary(db: AsyncSession = Depends(get_db), user: User = Dep
     tokens_total = await db.scalar(
         select(func.coalesce(func.sum(AgentLog.tokens), 0)).where(AgentLog.user_id == user.id)
     ) or 0
+    # Sum only logs with a known price (compute_cost_usd already returns None, never a
+    # guess, for an unpriced model) — None here means zero of this user's logs have a
+    # known cost yet, same convention as the admin cost dashboards in src/api/admin.py.
+    cost_usd_total = await db.scalar(
+        select(func.sum(AgentLog.cost_usd)).where(AgentLog.user_id == user.id, AgentLog.cost_usd.is_not(None))
+    )
 
     month_logs = (
         await db.scalars(
@@ -39,6 +45,8 @@ async def get_usage_summary(db: AsyncSession = Depends(get_db), user: User = Dep
     tokens_this_month = sum(log.tokens or 0 for log in month_logs)
     prompt_tokens_this_month = sum(log.prompt_tokens or 0 for log in month_logs)
     cached_tokens_this_month = sum(log.cached_tokens or 0 for log in month_logs)
+    known_costs_this_month = [log.cost_usd for log in month_logs if log.cost_usd is not None]
+    cost_usd_this_month = round(sum(known_costs_this_month), 6) if known_costs_this_month else None
     success_this_month = sum(1 for log in month_logs if log.status == AgentStatus.success)
     latencies = [log.latency_ms for log in month_logs if log.latency_ms is not None]
 
@@ -62,6 +70,8 @@ async def get_usage_summary(db: AsyncSession = Depends(get_db), user: User = Dep
         cached_tokens_this_month=cached_tokens_this_month,
         calls_total=calls_total,
         tokens_total=tokens_total,
+        cost_usd_this_month=cost_usd_this_month,
+        cost_usd_total=round(cost_usd_total, 6) if cost_usd_total is not None else None,
         success_rate_this_month=round((success_this_month / calls_this_month) * 100, 1) if calls_this_month else 0.0,
         avg_latency_ms_this_month=round(sum(latencies) / len(latencies), 0) if latencies else None,
         by_day=[UsageByDay(day=k, calls=v["calls"], tokens=v["tokens"]) for k, v in by_day.items()],

@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Bot, CheckCircle2, Clock, CreditCard, Hash, Zap, type LucideIcon } from 'lucide-react';
+import { Bot, CheckCircle2, Clock, CreditCard, DollarSign, Zap, type LucideIcon } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { type UsageSummary, getUsageSummary } from '@/lib/api';
 
 const fmtInt = (n: number) => n.toLocaleString('vi-VN');
+// Real AI spend is typically a fraction of a cent per message, so 2 decimals would
+// round almost everything down to "$0.00" — show enough precision to stay meaningful,
+// same idea as src/services/cost.py rounding to 6 decimals server-side.
+const fmtCost = (n: number | null) => (n === null ? '—' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 const dayLabel = (iso: string) => {
   const [, , d] = iso.split('-');
   return String(Number(d));
@@ -45,7 +49,7 @@ export default function Usage() {
 
   const statCards: { label: string; value: string; icon: LucideIcon; color: string }[] = [
     { label: `Lượt gọi AI · ${monthLabel(usage.period)}`, value: fmtInt(usage.calls_this_month), icon: Bot, color: '#10b981' },
-    { label: `Token đã dùng · ${monthLabel(usage.period)}`, value: fmtInt(usage.tokens_this_month), icon: Hash, color: '#8b5cf6' },
+    { label: `Chi phí ước tính · ${monthLabel(usage.period)}`, value: fmtCost(usage.cost_usd_this_month), icon: DollarSign, color: '#8b5cf6' },
     { label: 'Tỉ lệ thành công', value: `${usage.success_rate_this_month}%`, icon: CheckCircle2, color: '#059669' },
     {
       label: 'Độ trễ trung bình',
@@ -66,7 +70,7 @@ export default function Usage() {
     <div className="p-6 space-y-5">
       <div>
         <h2 className="text-xl font-semibold text-slate-900">Mức sử dụng AI</h2>
-        <p className="text-sm text-slate-500 mt-0.5">Theo dõi số lượt gọi và token Vunli AI đã dùng cho tài khoản của bạn — model đang dùng: <span className="font-mono text-slate-700">{usage.model_name}</span></p>
+        <p className="text-sm text-slate-500 mt-0.5">Theo dõi số lượt gọi và chi phí ước tính của Vunli AI cho tài khoản của bạn — model đang dùng: <span className="font-mono text-slate-700">{usage.model_name}</span></p>
         <p className="text-xs text-slate-400 mt-1">Mỗi lượt gọi có một phần token cố định (system prompt + danh sách công cụ) không đổi giữa các lượt, nên được nhà cung cấp tự động đọc từ cache và tính phí rẻ hơn — xem tỉ lệ ở thẻ &quot;Token đọc từ cache&quot; bên dưới.</p>
       </div>
 
@@ -105,7 +109,7 @@ export default function Usage() {
 
       {/* All-time footer */}
       <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex items-center justify-between flex-wrap gap-2">
-        <p className="text-xs text-slate-500">Từ trước tới nay: <strong className="text-slate-900">{fmtInt(usage.calls_total)}</strong> lượt gọi · <strong className="text-slate-900">{fmtInt(usage.tokens_total)}</strong> token</p>
+        <p className="text-xs text-slate-500">Từ trước tới nay: <strong className="text-slate-900">{fmtInt(usage.calls_total)}</strong> lượt gọi · <strong className="text-slate-900">{fmtCost(usage.cost_usd_total)}</strong></p>
       </div>
 
       {/* Billing placeholder — honest "not built yet", not fake data */}

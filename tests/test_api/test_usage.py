@@ -15,6 +15,8 @@ async def test_usage_summary_empty(client_with_db):
     assert body["tokens_this_month"] == 0
     assert body["calls_total"] == 0
     assert body["tokens_total"] == 0
+    assert body["cost_usd_this_month"] is None
+    assert body["cost_usd_total"] is None
     assert body["success_rate_this_month"] == 0.0
     assert body["avg_latency_ms_this_month"] is None
     # by_day spans from the 1st of the month through today, all zeroed
@@ -45,6 +47,34 @@ async def test_usage_summary_counts_this_month_only(client_with_db):
     assert body["success_rate_this_month"] == 100.0
     assert body["calls_total"] == 3
     assert body["tokens_total"] == 9800
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_cost_sums_only_priced_logs(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        # gemini-3.1-flash-lite is priced (0.0375, 0.15 USD/1M) — see src/services/cost.py.
+        session.add(AgentLog(
+            user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success,
+            tokens=1_000_000, prompt_tokens=1_000_000, completion_tokens=0, cost_usd=0.0375,
+        ))
+        # An unpriced/unknown model still counts toward calls/tokens but contributes
+        # nothing to cost — never silently guessed (see compute_cost_usd).
+        session.add(AgentLog(
+            user_id=1, request_type="chat", model="some-unpriced-model", status=AgentStatus.success,
+            tokens=500, prompt_tokens=500, completion_tokens=0, cost_usd=None,
+        ))
+        session.add(AgentLog(
+            user_id=1, request_type="chat", model="gemini-3.1-flash-lite", status=AgentStatus.success,
+            tokens=1_000_000, prompt_tokens=1_000_000, completion_tokens=0, cost_usd=0.0375,
+            created_at=datetime(2020, 1, 15),
+        ))
+        await session.commit()
+
+    r = await client.get("/api/v1/usage/summary")
+    body = r.json()
+    assert body["cost_usd_this_month"] == pytest.approx(0.0375)
+    assert body["cost_usd_total"] == pytest.approx(0.075)
 
 
 @pytest.mark.asyncio
