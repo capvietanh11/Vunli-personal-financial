@@ -127,13 +127,6 @@ export async function resetForgottenPassword(challengeId: number, code: string, 
   });
 }
 
-export async function apiRegister(fullName: string, email: string, password: string): Promise<AuthUser> {
-  return request('/api/v1/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ full_name: fullName, email, password }),
-  });
-}
-
 export async function apiLogin(email: string, password: string): Promise<AuthUser> {
   return request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
 }

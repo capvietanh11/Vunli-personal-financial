@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { apiGetMe, apiLogin, apiLogout, apiRegister, type AdminRole } from './api';
+import { apiGetMe, apiLogin, apiLogout, type AdminRole } from './api';
 import type { Role } from './types';
 
 interface AuthContextValue {
@@ -10,7 +10,6 @@ interface AuthContextValue {
   fullName: string | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<Role>;
-  register: (fullName: string, email: string, password: string) => Promise<Role>;
   logout: () => void;
   refreshMe: () => Promise<void>;
 }
@@ -48,14 +47,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return user.role;
   };
 
-  const register = async (fullNameInput: string, email: string, password: string) => {
-    const user = await apiRegister(fullNameInput, email, password);
-    setRole(user.role);
-    setAdminRole(user.admin_role);
-    setFullName(user.full_name);
-    return user.role;
-  };
-
   const logout = () => {
     setRole(null);
     setAdminRole(null);
@@ -64,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ role, adminRole, fullName, ready, login, register, logout, refreshMe }}>
+    <AuthContext.Provider value={{ role, adminRole, fullName, ready, login, logout, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );

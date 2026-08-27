@@ -18,7 +18,6 @@ from src.models.schemas import (
     LoginRequest,
     OtpChallengeOut,
     OtpVerifyRequest,
-    RegisterRequest,
     ResetPasswordRequest,
     UpdateProfileRequest,
 )
@@ -127,26 +126,6 @@ def _set_session_cookie(response: Response, user_id: int, role: str) -> None:
         max_age=settings.access_token_expire_minutes * 60,
         path="/",
     )
-
-
-@router.post("/register", response_model=AuthUserOut, status_code=201)
-async def register(payload: RegisterRequest, response: Response, db: AsyncSession = Depends(get_db)):
-    existing = await db.scalar(select(User).where(User.email == payload.email))
-    if existing is not None:
-        raise HTTPException(status_code=409, detail="Email đã được sử dụng")
-
-    user = User(
-        full_name=payload.full_name,
-        email=payload.email,
-        password_hash=hash_password(payload.password),
-        role=Role.user,
-    )
-    db.add(user)
-    await db.commit()
-    await db.refresh(user)
-
-    _set_session_cookie(response, user.id, user.role.value)
-    return user
 
 
 @router.post("/login", response_model=AuthUserOut)

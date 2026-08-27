@@ -5,30 +5,16 @@ from src.db.models import AccountStatus, AuthProvider, Role, User
 from src.services.auth import hash_password
 
 
-@pytest.mark.asyncio
-async def test_register_sets_cookie_and_creates_user(auth_client):
-    client, _ = auth_client
-    r = await client.post(
-        "/api/v1/auth/register",
-        json={"full_name": "Test User", "email": "new@example.com", "password": "secret123"},
-    )
-    assert r.status_code == 201
-    assert r.json()["email"] == "new@example.com"
-    assert r.json()["role"] == "user"
-    assert "access_token" in client.cookies
-
-    # cookie carries the session — /me should now resolve without re-login
-    r = await client.get("/api/v1/auth/me")
-    assert r.status_code == 200
-    assert r.json()["email"] == "new@example.com"
-
-
-@pytest.mark.asyncio
-async def test_register_duplicate_email_conflicts(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "dup@example.com", "password": "secret123"})
-    r = await client.post("/api/v1/auth/register", json={"full_name": "B", "email": "dup@example.com", "password": "secret123"})
-    assert r.status_code == 409
+async def _register(client, session_factory, full_name: str, email: str, password: str):
+    """Stand-in for the old direct POST /auth/register endpoint (removed — it let anyone
+    create an account with an unverified email, bypassing the email-OTP flow entirely;
+    see test_email_registration_requires_otp_before_creating_user for the real path).
+    Creates the user directly and logs in, reaching the same authenticated-session state
+    the old endpoint left behind, for tests that only need a logged-in user as setup."""
+    async with session_factory() as session:
+        session.add(User(full_name=full_name, email=email, password_hash=hash_password(password), role=Role.user))
+        await session.commit()
+    return await client.post("/api/v1/auth/login", json={"email": email, "password": password})
 
 
 @pytest.mark.asyncio
@@ -256,8 +242,8 @@ async def test_locked_account_cannot_login(auth_client):
 
 @pytest.mark.asyncio
 async def test_logout_clears_session(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    client, session_factory = auth_client
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
     assert (await client.get("/api/v1/auth/me")).status_code == 200
 
     r = await client.post("/api/v1/auth/logout")
@@ -269,19 +255,19 @@ async def test_logout_clears_session(auth_client):
 
 @pytest.mark.asyncio
 async def test_protected_endpoint_requires_auth(auth_client):
-    client, _ = auth_client
+    client, session_factory = auth_client
     r = await client.get("/api/v1/transactions")
     assert r.status_code == 401
 
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
     r = await client.get("/api/v1/transactions")
     assert r.status_code == 200
 
 
 @pytest.mark.asyncio
 async def test_update_profile(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    client, session_factory = auth_client
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
 
     r = await client.patch("/api/v1/auth/me", json={"full_name": "A Updated"})
     assert r.status_code == 200
@@ -294,8 +280,8 @@ async def test_update_profile(auth_client):
 
 @pytest.mark.asyncio
 async def test_update_profile_sets_payday_and_salary(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    client, session_factory = auth_client
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
 
     r = await client.patch("/api/v1/auth/me", json={"payday_day_of_month": 25, "expected_salary_amount": 15_000_000})
     assert r.status_code == 200
@@ -309,8 +295,8 @@ async def test_update_profile_sets_payday_and_salary(auth_client):
 
 @pytest.mark.asyncio
 async def test_update_profile_rejects_invalid_payday(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    client, session_factory = auth_client
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
 
     r = await client.patch("/api/v1/auth/me", json={"payday_day_of_month": 32})
     assert r.status_code == 422
@@ -321,10 +307,10 @@ async def test_update_profile_rejects_invalid_payday(auth_client):
 
 @pytest.mark.asyncio
 async def test_update_profile_email_conflict(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    client, session_factory = auth_client
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
     await client.post("/api/v1/auth/logout")
-    await client.post("/api/v1/auth/register", json={"full_name": "B", "email": "b@example.com", "password": "secret123"})
+    await _register(client, session_factory, "B", "b@example.com", "secret123")
 
     r = await client.patch("/api/v1/auth/me", json={"email": "a@example.com"})
     assert r.status_code == 409
@@ -332,8 +318,8 @@ async def test_update_profile_email_conflict(auth_client):
 
 @pytest.mark.asyncio
 async def test_change_password_flow(auth_client):
-    client, _ = auth_client
-    await client.post("/api/v1/auth/register", json={"full_name": "A", "email": "a@example.com", "password": "secret123"})
+    client, session_factory = auth_client
+    await _register(client, session_factory, "A", "a@example.com", "secret123")
 
     r = await client.post("/api/v1/auth/change-password", json={"current_password": "wrong", "new_password": "newpass123"})
     assert r.status_code == 401
