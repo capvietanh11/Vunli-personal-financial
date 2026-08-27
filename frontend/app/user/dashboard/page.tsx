@@ -186,8 +186,11 @@ export default function Dashboard() {
   const availablePeriods = monthBuckets.map(b => b.month).reverse();
 
   const currentMonthTx = transactions.filter(tx => tx.tx_date.startsWith(period));
-  const totalIncome = currentMonthTx.filter(tx => tx.amount > 0).reduce((s, tx) => s + tx.amount, 0);
-  const totalExpense = currentMonthTx.filter(tx => tx.amount < 0).reduce((s, tx) => s + Math.abs(tx.amount), 0);
+  // Reuses groupByMonth's already-netted totals (linked refunds excluded from income,
+  // their matching chi netted down) instead of re-summing raw amounts here.
+  const currentBucket = monthBuckets.find(b => b.month === period);
+  const totalIncome = currentBucket?.income ?? 0;
+  const totalExpense = currentBucket?.expense ?? 0;
 
   const payday = estimateNextPayday(transactions, recurring, new Date(), paydayDayOfMonth);
   const cashFlow = computeCashFlow(transactions, recurring, goals, period);

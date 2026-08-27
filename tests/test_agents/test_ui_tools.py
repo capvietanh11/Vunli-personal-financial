@@ -4,7 +4,13 @@ import pytest
 import pytest_asyncio
 
 from src.agents.tools import ui_tools
-from src.agents.tools.ui_tools import build_budget_card_tools, build_chart_tools, request_user_input, suggest_replies
+from src.agents.tools.ui_tools import (
+    build_budget_card_tools,
+    build_chart_tools,
+    build_dashboard_tools,
+    request_user_input,
+    suggest_replies,
+)
 from src.db.models import Budget, Category, Goal, Role, Transaction, TxType, User
 from tests.conftest import make_test_session_factory
 
@@ -121,6 +127,115 @@ async def chart_session_factory(monkeypatch):
     monkeypatch.setattr("src.agents.tools.ui_tools.AsyncSessionLocal", test_session_local)
     yield test_session_local
     await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def refund_chart_session_factory(monkeypatch):
+    """A fully-refunded August purchase (linked_transaction_id -> the chi row) plus an
+    un-refunded July one and a real salary — exercises category_spent_range/net_chi_rows
+    across the chart/widget tools the same way the budget/report pages were checked."""
+    from src.db.base import Base
+
+    engine, test_session_local = make_test_session_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(id=1, full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=1, name="Ăn uống", icon="🍔", color="#f59e0b", type=TxType.chi, is_default=True))
+        session.add(Budget(user_id=1, category_id=1, period="2025-08", limit_amount=300_000))
+
+        july_meal = Transaction(
+            user_id=1, category_id=1, tx_date=date(2025, 7, 5), description="Ăn tháng 7",
+            type=TxType.chi, amount=-250_000,
+        )
+        august_meal = Transaction(
+            user_id=1, category_id=1, tx_date=date(2025, 8, 5), description="Ăn nhà hàng",
+            type=TxType.chi, amount=-400_000,
+        )
+        session.add_all([july_meal, august_meal])
+        await session.flush()
+
+        session.add(
+            Transaction(
+                user_id=1, tx_date=date(2025, 8, 10), description="Hoàn tiền",
+                type=TxType.thu, amount=400_000, linked_transaction_id=august_meal.id,
+            )
+        )
+        session.add(
+            Transaction(
+                user_id=1, tx_date=date(2025, 8, 1), description="Lương", type=TxType.thu, amount=10_000_000,
+            )
+        )
+        await session.commit()
+
+    monkeypatch.setattr("src.agents.tools.ui_tools.AsyncSessionLocal", test_session_local)
+    yield test_session_local
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_request_budget_card_nets_a_fully_refunded_purchase(refund_chart_session_factory):
+    tools = build_budget_card_tools(user_id=1)
+    content, artifact = await _tool(tools, "request_budget_card").coroutine(category="Ăn uống", period="2025-08")
+
+    # Gross was 400,000 (over the 300,000 limit); netted against the linked refund it's 0.
+    assert artifact["spent"] == 0
+    assert artifact["remaining"] == 300_000
+    assert "0" in content
+
+
+@pytest.mark.asyncio
+async def test_request_dashboard_summary_does_not_flag_a_netted_budget_as_over_limit(refund_chart_session_factory):
+    tools = build_dashboard_tools(user_id=1)
+    _content, artifact = await _tool(tools, "request_dashboard_summary").coroutine(period="2025-08")
+
+    # Without netting, 400,000 spent > 300,000 limit would flag this budget as over.
+    assert artifact["budget"] == {"total": 1, "over_limit": 0}
+
+
+@pytest.mark.asyncio
+async def test_chart_category_over_time_nets_a_fully_refunded_month(refund_chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_category_over_time").coroutine(category="Ăn uống", months=2)
+
+    values = {p["label"]: p["value"] for p in artifact["data"]}
+    assert values == {"T7": 250_000, "T8": 0}
+    assert "0" in content or "0đ" in content
+
+
+@pytest.mark.asyncio
+async def test_chart_period_comparison_category_nets_a_fully_refunded_month(refund_chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_period_comparison").coroutine(
+        period="2025-08", compare_period="2025-07", category="Ăn uống"
+    )
+
+    values = {p["label"]: p["value"] for p in artifact["data"]}
+    assert values == {"Tháng 7/2025": 250_000, "Tháng 8/2025": 0}
+
+
+@pytest.mark.asyncio
+async def test_chart_income_vs_expense_excludes_refund_from_income_and_nets_expense(refund_chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_income_vs_expense").coroutine(months=2)
+
+    by_label = {p["label"]: p for p in artifact["data"]}
+    # The 400,000 refund must NOT show up as income — only the real 10,000,000 salary.
+    assert by_label["T8"]["income"] == 10_000_000
+    assert by_label["T8"]["expense"] == 0
+    assert by_label["T7"]["expense"] == 250_000
+
+
+@pytest.mark.asyncio
+async def test_chart_spending_by_day_nets_a_fully_refunded_day(refund_chart_session_factory):
+    tools = build_chart_tools(user_id=1)
+    content, artifact = await _tool(tools, "chart_spending_by_day").coroutine(
+        date_from="2025-08-01", date_to="2025-08-10"
+    )
+
+    day5 = next(p for p in artifact["data"] if p["label"] == "5/8")
+    assert day5["value"] == 0
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,8 @@
+from datetime import date
+
 import pytest
 
-from src.db.models import Category, Role, TxType, User
+from src.db.models import Category, Role, Transaction, TxType, User
 
 
 @pytest.mark.asyncio
@@ -90,6 +92,117 @@ async def test_budget_flow(client):
     r = await client.delete(f"/api/v1/budgets/{budget_id}")
     assert r.status_code == 204
     assert (await client.get("/api/v1/budgets", params={"period": "2025-08"})).json() == []
+
+
+@pytest.mark.asyncio
+async def test_link_refund_nets_budget_spent(client):
+    """Reproduces the user-reported bug: buy something, get refunded in full, and the
+    category budget must show the purchase netted out (not double-counted as both a
+    real expense and unrelated income)."""
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Mua giày Shopee", "type": "chi", "category_id": 1, "amount": -500000},
+    )
+    chi_id = r.json()["id"]
+
+    r = await client.post("/api/v1/budgets", json={"category_id": 1, "period": "2025-08", "limit_amount": 1000000})
+    budget_id = r.json()["id"]
+    r = await client.get("/api/v1/budgets", params={"period": "2025-08"})
+    assert r.json()[0]["spent"] == 500000
+
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-05", "description": "Hoàn tiền trả giày", "type": "thu", "amount": 500000},
+    )
+    refund_id = r.json()["id"]
+    assert r.json()["linked_transaction_id"] is None
+
+    r = await client.put(f"/api/v1/transactions/{refund_id}", json={"linked_transaction_id": chi_id})
+    assert r.status_code == 200
+    assert r.json()["linked_transaction_id"] == chi_id
+
+    r = await client.get("/api/v1/budgets", params={"period": "2025-08"})
+    assert r.json()[0]["spent"] == 0  # netted, not the double-counted 500,000
+
+    # Unlinking restores the gross amount.
+    r = await client.put(f"/api/v1/transactions/{refund_id}", json={"linked_transaction_id": None})
+    assert r.json()["linked_transaction_id"] is None
+    r = await client.get("/api/v1/budgets", params={"period": "2025-08"})
+    assert r.json()[0]["spent"] == 500000
+
+    await client.delete(f"/api/v1/budgets/{budget_id}")
+
+
+@pytest.mark.asyncio
+async def test_link_refund_rejects_wrong_direction(client):
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Chi A", "type": "chi", "category_id": 1, "amount": -100000},
+    )
+    chi_a_id = r.json()["id"]
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-02", "description": "Chi B", "type": "chi", "category_id": 1, "amount": -200000},
+    )
+    chi_b_id = r.json()["id"]
+
+    # A `chi` transaction can't itself be marked as a refund of another chi.
+    r = await client.put(f"/api/v1/transactions/{chi_a_id}", json={"linked_transaction_id": chi_b_id})
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_link_refund_rejects_linking_to_a_thu_original(client):
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Lương", "type": "thu", "amount": 15000000},
+    )
+    salary_id = r.json()["id"]
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-05", "description": "Thu khác", "type": "thu", "amount": 500000},
+    )
+    other_thu_id = r.json()["id"]
+
+    # The "original" being refunded must be a `chi`, not another `thu`.
+    r = await client.put(f"/api/v1/transactions/{other_thu_id}", json={"linked_transaction_id": salary_id})
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_link_refund_rejects_self_link(client):
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-05", "description": "Thu", "type": "thu", "amount": 500000},
+    )
+    thu_id = r.json()["id"]
+    r = await client.put(f"/api/v1/transactions/{thu_id}", json={"linked_transaction_id": thu_id})
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_link_refund_rejects_other_users_transaction(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        victim = User(full_name="Victim", email="victim2@finmate.vn", password_hash="x", role=Role.user)
+        session.add(victim)
+        await session.flush()
+        victim_chi = Transaction(
+            user_id=victim.id, tx_date=date(2025, 8, 1), description="Victim's purchase",
+            type=TxType.chi, amount=-500000,
+        )
+        session.add(victim_chi)
+        await session.commit()
+        victim_chi_id = victim_chi.id
+
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-05", "description": "Hoàn tiền", "type": "thu", "amount": 500000},
+    )
+    thu_id = r.json()["id"]
+
+    r = await client.put(f"/api/v1/transactions/{thu_id}", json={"linked_transaction_id": victim_chi_id})
+    assert r.status_code == 404
 
 
 @pytest.mark.asyncio

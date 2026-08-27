@@ -423,8 +423,12 @@ const TX_LIST_PAGE_SIZE = 6;
 // spend between two dates", and keeps the two views of the same data consistent.
 function MiniTransactionList({ data, onPick }: { data: TransactionListData; onPick: (text: string) => void }) {
   const [page, setPage] = useState(1);
-  const totalChi = data.transactions.filter(tx => tx.type === 'chi').reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
-  const totalThu = data.transactions.filter(tx => tx.type === 'thu').reduce((sum, tx) => sum + tx.amount, 0);
+  // Prefer the backend's already-netted totals (excludes refunds from income, nets
+  // them off the chi they correct) — raw client-side summing here would double-count
+  // a refunded purchase, same bug already fixed for budgets/reports. Fall back to a
+  // raw sum only for older cached chat history saved before total_chi_net existed.
+  const totalChi = data.total_chi_net ?? data.transactions.filter(tx => tx.type === 'chi').reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
+  const totalThu = data.total_thu_net ?? data.transactions.filter(tx => tx.type === 'thu').reduce((sum, tx) => sum + tx.amount, 0);
   const totalPages = Math.max(1, Math.ceil(data.transactions.length / TX_LIST_PAGE_SIZE));
   const paged = data.transactions.slice((page - 1) * TX_LIST_PAGE_SIZE, page * TX_LIST_PAGE_SIZE);
   // Reflects what's actually in the (already filtered) result set — "Danh sách chi

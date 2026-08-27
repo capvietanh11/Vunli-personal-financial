@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { CreditCard, TrendingDown, TrendingUp } from 'lucide-react';
+import { CreditCard, Link2, TrendingDown, TrendingUp, Unlink2 } from 'lucide-react';
 import {
   type Category, type Transaction, type TxType,
   createCategory, createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
@@ -27,9 +27,35 @@ const todayIso = () => {
 const STATUS_LABEL: Record<string, string> = { hoan_thanh: 'hoàn thành', cho_xu_ly: 'chờ xử lý' };
 const TRANSACTIONS_PER_PAGE = 7;
 const TRANSACTIONS_POLL_MS = 30_000;
+const DISMISSED_REFUND_SUGGESTIONS_KEY = 'finmate:dismissedRefundSuggestions';
 
 const NEW_CATEGORY_DEFAULT_ICON = '🏷️';
 const NEW_CATEGORY_COLOR_PRESETS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+
+// A refund is expected to land AFTER its purchase, within a reasonable window — most
+// store/bank refunds settle in days to a couple weeks, not months. Keeps the suggester
+// from matching two unrelated transactions that merely share an amount by coincidence.
+const REFUND_SUGGESTION_WINDOW_DAYS = 30;
+
+// Best-guess match for an unlinked `thu` row: an unlinked-or-partially-refunded `chi`
+// of the exact same amount, dated on or before it and within the window above — never
+// auto-applied, only ever offered to the user as a one-click-confirm suggestion (see
+// the banner in Transactions below). Exact-amount match only (no fuzzy tolerance) to
+// keep false positives rare; picks the closest-dated candidate when several qualify.
+function findRefundSuggestion(
+  thu: Transaction, chiCandidates: Transaction[], refundedByOriginalId: Record<number, number>
+): Transaction | null {
+  let best: Transaction | null = null;
+  let bestDiffDays = Infinity;
+  for (const chi of chiCandidates) {
+    if (Math.abs(chi.amount) !== thu.amount) continue;
+    if ((refundedByOriginalId[chi.id] ?? 0) >= Math.abs(chi.amount)) continue; // already fully refunded
+    const diffDays = (new Date(thu.tx_date).getTime() - new Date(chi.tx_date).getTime()) / 86_400_000;
+    if (diffDays < 0 || diffDays > REFUND_SUGGESTION_WINDOW_DAYS) continue;
+    if (diffDays < bestDiffDays) { best = chi; bestDiffDays = diffDays; }
+  }
+  return best;
+}
 
 // Dropdown for picking a category that also lets the user create a new personal
 // category inline (without leaving the transaction form) — a plain <select> can't
@@ -350,6 +376,82 @@ function TxModal({ categories, transaction, onClose, onSaved, onCategoryCreated 
   );
 }
 
+interface LinkRefundModalProps {
+  refundTx: Transaction;
+  chiCandidates: Transaction[];
+  categoriesById: Record<number, Category>;
+  onClose: () => void;
+  onSaved: (updated: Transaction) => void;
+}
+
+// Lets the user tell the app that a `thu` (income) row is actually a refund/reversal
+// of an earlier `chi` (expense) row, instead of two independent transactions — see
+// Transaction.linked_transaction_id. Without this link, budgets/reports/AI insights
+// double-count a refunded purchase as both real spend AND unrelated new income.
+function LinkRefundModal({ refundTx, chiCandidates, categoriesById, onClose, onSaved }: LinkRefundModalProps) {
+  const [search, setSearch] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const filtered = chiCandidates.filter(tx =>
+    !search || tx.description.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const handlePick = async (original: Transaction) => {
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await updateTransaction(refundTx.id, { linked_transaction_id: original.id });
+      onSaved(updated);
+      onClose();
+    } catch {
+      setError('Không thể liên kết giao dịch. Vui lòng thử lại.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+      <div className="bg-white rounded-2xl w-full max-w-md border border-slate-100 shadow-xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+          <div>
+            <h3 className="font-semibold text-lg text-slate-900">Liên kết hoàn tiền</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Chọn giao dịch Chi mà khoản thu &quot;{refundTx.description}&quot; ({fmt(refundTx.amount)}) hoàn tiền lại
+            </p>
+          </div>
+          <button onClick={onClose} className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center hover:bg-slate-200 transition-fast text-slate-500 text-lg flex-shrink-0">×</button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <input type="text" placeholder="Tìm giao dịch chi..." value={search} onChange={e => setSearch(e.target.value)} autoFocus
+            className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+
+          {error && <p className="text-red-500 text-xs">{error}</p>}
+
+          <div className="max-h-72 overflow-y-auto space-y-1.5">
+            {filtered.length === 0 && (
+              <p className="text-center text-sm text-slate-400 py-6">Không tìm thấy giao dịch chi phù hợp.</p>
+            )}
+            {filtered.map(tx => (
+              <button key={tx.id} type="button" disabled={saving} onClick={() => handlePick(tx)}
+                className="w-full text-left px-3 py-2.5 rounded-xl border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50 transition-fast disabled:opacity-60 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900 truncate">{tx.description}</p>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {formatDate(tx.tx_date)} · {tx.category_id ? categoriesById[tx.category_id]?.name ?? 'Khác' : 'Khác'}
+                  </p>
+                </div>
+                <span className="text-sm font-semibold font-mono text-red-500 whitespace-nowrap">{fmt(tx.amount)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DeleteModal({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -383,8 +485,59 @@ export default function Transactions() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [linkingTx, setLinkingTx] = useState<Transaction | null>(null);
+  // Suggestions a user has said "Không phải" to — session-only (not persisted), so a
+  // rejected guess doesn't keep reappearing this visit but isn't remembered forever
+  // either; low-stakes enough that re-showing after a reload is an acceptable trade.
+  // Backed by sessionStorage (loaded in the effect below), not just component state —
+  // a plain useState resets on every remount, which is exactly the bug a user hit:
+  // "Không phải" only lasted until they navigated away and back to this page. Starts
+  // empty here (not read directly in the initializer) since sessionStorage doesn't
+  // exist during Next.js's server-side render pass of this "use client" page.
+  const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<Set<number>>(new Set());
+  const [confirmingSuggestionId, setConfirmingSuggestionId] = useState<number | null>(null);
 
   const categoriesById = Object.fromEntries(categories.map(c => [c.id, c]));
+  const txById = Object.fromEntries(txList.map(tx => [tx.id, tx]));
+  // original chi id -> total refunded so far, for the "Đã hoàn tiền" badge below.
+  const refundedByOriginalId = txList.reduce<Record<number, number>>((acc, tx) => {
+    if (tx.type === 'thu' && tx.linked_transaction_id) {
+      acc[tx.linked_transaction_id] = (acc[tx.linked_transaction_id] ?? 0) + tx.amount;
+    }
+    return acc;
+  }, {});
+  const chiCandidates = txList.filter(tx => tx.type === 'chi');
+  const refundSuggestions = txList
+    .filter(tx => tx.type === 'thu' && !tx.linked_transaction_id && !dismissedSuggestionIds.has(tx.id))
+    .map(thu => {
+      const chi = findRefundSuggestion(thu, chiCandidates, refundedByOriginalId);
+      return chi ? { thu, chi } : null;
+    })
+    .filter((s): s is { thu: Transaction; chi: Transaction } => s !== null);
+
+  const handleConfirmSuggestion = async (thuId: number, chiId: number) => {
+    setConfirmingSuggestionId(thuId);
+    try {
+      await updateTransaction(thuId, { linked_transaction_id: chiId });
+      await loadData(true);
+    } catch {
+      setError('Không thể liên kết giao dịch. Vui lòng thử lại.');
+    } finally {
+      setConfirmingSuggestionId(null);
+    }
+  };
+
+  const handleDismissSuggestion = (thuId: number) => {
+    setDismissedSuggestionIds(prev => {
+      const next = new Set(prev).add(thuId);
+      try {
+        sessionStorage.setItem(DISMISSED_REFUND_SUGGESTIONS_KEY, JSON.stringify([...next]));
+      } catch {
+        // sessionStorage unavailable — dismissal still works for the rest of this page visit
+      }
+      return next;
+    });
+  };
 
   const loadData = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -437,6 +590,15 @@ export default function Transactions() {
     if (periodParam) setPeriodFilter(periodParam);
   }, []);
 
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(DISMISSED_REFUND_SUGGESTIONS_KEY);
+      if (raw) setDismissedSuggestionIds(new Set(JSON.parse(raw)));
+    } catch {
+      // sessionStorage unavailable (private mode etc.) — suggestions just won't stay dismissed
+    }
+  }, []);
+
   const filtered = txList.filter(tx => {
     const catName = tx.category_id ? categoriesById[tx.category_id]?.name : 'Khác';
     return (!search || tx.description.toLowerCase().includes(search.toLowerCase())) &&
@@ -485,6 +647,37 @@ export default function Transactions() {
 
       {error && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
+      )}
+
+      {refundSuggestions.length > 0 && (
+        <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-sky-600 flex-shrink-0" />
+            <p className="text-sm font-semibold text-sky-900">
+              {refundSuggestions.length} gợi ý liên kết hoàn tiền — không tự động áp dụng, bạn xác nhận từng khoản
+            </p>
+          </div>
+          <div className="space-y-2">
+            {refundSuggestions.map(({ thu, chi }) => (
+              <div key={thu.id} className="flex items-center justify-between gap-3 bg-white rounded-xl border border-sky-100 px-3.5 py-2.5 flex-wrap">
+                <p className="text-sm text-slate-700 min-w-0">
+                  Khoản thu <span className="font-semibold text-slate-900">&quot;{thu.description}&quot;</span> ({fmt(thu.amount)}, {formatDate(thu.tx_date)}) có phải hoàn tiền cho{' '}
+                  <span className="font-semibold text-slate-900">&quot;{chi.description}&quot;</span> ({fmt(chi.amount)}, {formatDate(chi.tx_date)}) không?
+                </p>
+                <div className="flex gap-2 flex-shrink-0">
+                  <button onClick={() => handleDismissSuggestion(thu.id)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-500 hover:bg-slate-50 transition-fast">
+                    Không phải
+                  </button>
+                  <button onClick={() => handleConfirmSuggestion(thu.id, chi.id)} disabled={confirmingSuggestionId === thu.id}
+                    className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 transition-fast disabled:opacity-60">
+                    {confirmingSuggestionId === thu.id ? 'Đang liên kết...' : 'Đúng, liên kết'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Filters */}
@@ -544,6 +737,18 @@ export default function Transactions() {
                             Cần xem lại
                           </span>
                         )}
+                        {tx.type === 'thu' && tx.linked_transaction_id && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-sky-50 text-sky-600 whitespace-nowrap" title="Khoản thu này đã được trừ ngược lại vào chi tiêu gốc, không tính là thu nhập mới">
+                            Hoàn tiền cho: {txById[tx.linked_transaction_id]?.description ?? `GD#${tx.linked_transaction_id}`}
+                          </span>
+                        )}
+                        {tx.type === 'chi' && refundedByOriginalId[tx.id] > 0 && (
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                            refundedByOriginalId[tx.id] >= Math.abs(tx.amount) ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
+                          }`} title="Ngân sách/báo cáo đã trừ đi phần hoàn tiền này">
+                            {refundedByOriginalId[tx.id] >= Math.abs(tx.amount) ? 'Đã hoàn tiền toàn bộ' : 'Đã hoàn tiền một phần'}
+                          </span>
+                        )}
                       </div>
                       {tx.merchant && <div className="text-xs font-normal text-slate-400 mt-0.5">{tx.merchant}</div>}
                     </td>
@@ -565,6 +770,20 @@ export default function Transactions() {
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5">
+                        {tx.type === 'thu' && (
+                          tx.linked_transaction_id ? (
+                            <button onClick={() => updateTransaction(tx.id, { linked_transaction_id: null }).then(() => loadData())}
+                              title="Bỏ liên kết hoàn tiền"
+                              className="w-7 h-7 rounded-xl bg-sky-50 text-sky-600 hover:bg-sky-100 flex items-center justify-center transition-fast hover-lift-sm">
+                              <Unlink2 className="w-3 h-3" />
+                            </button>
+                          ) : (
+                            <button onClick={() => setLinkingTx(tx)} title="Liên kết là khoản hoàn tiền"
+                              className="w-7 h-7 rounded-xl bg-slate-100 hover:bg-sky-100 hover:text-sky-600 flex items-center justify-center transition-fast text-slate-500 hover-lift-sm">
+                              <Link2 className="w-3 h-3" />
+                            </button>
+                          )
+                        )}
                         <button onClick={() => setEditingTx(tx)} className="w-7 h-7 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-600 flex items-center justify-center transition-fast text-slate-500 hover-lift-sm">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                         </button>
@@ -603,6 +822,15 @@ export default function Transactions() {
           onCategoryCreated={c => setCategories(prev => [...prev, c])} />
       )}
       {deleteId !== null && <DeleteModal onClose={() => setDeleteId(null)} onConfirm={handleDelete} />}
+      {linkingTx && (
+        <LinkRefundModal
+          refundTx={linkingTx}
+          chiCandidates={txList.filter(tx => tx.type === 'chi')}
+          categoriesById={categoriesById}
+          onClose={() => setLinkingTx(null)}
+          onSaved={() => loadData()}
+        />
+      )}
     </div>
   );
 }

@@ -449,10 +449,54 @@ async def _ensure_transaction_list_for_day_range_query(
             TransactionListItem(
                 code=f"GD{tx.id}", tx_date=tx.tx_date, description=tx.description,
                 category_name=cat_name, type=tx.type, amount=tx.amount,
+                linked_transaction_id=tx.linked_transaction_id,
             )
             for tx, cat_name in rows
         ]
     )
+
+
+async def _attach_netted_totals(
+    db: AsyncSession, transaction_list: TransactionListData | None
+) -> TransactionListData | None:
+    """Recomputes the widget's own "Tổng chi"/"Tổng thu" header against linked refunds,
+    straight off the FINAL (post-filter) row set — deliberately done here, once, rather
+    than inside get_transactions/_ensure_transaction_list_for_day_range_query
+    themselves, since transaction_list can still be rebuilt/re-filtered by
+    _correct_transaction_list_range or replaced entirely by
+    _ensure_transaction_list_for_day_range_query AFTER either of those tools ran; a
+    total computed too early would silently go stale. Before this, the frontend summed
+    each row's raw amount client-side, which double-counted a refunded purchase as both
+    real spend and (if its refund row happened to also be in the list) unrelated new
+    income — the same bug class already fixed for budgets/reports, just for this one
+    widget. `code` is always "GD{id}" (see every TransactionListItem constructor above),
+    so the numeric id is recovered by stripping the prefix rather than a second lookup."""
+    if transaction_list is None or not transaction_list.transactions:
+        return transaction_list
+
+    chi_ids = [int(tx.code.removeprefix("GD")) for tx in transaction_list.transactions if tx.type == TxType.chi]
+    refunded_totals: dict[int, int] = {}
+    if chi_ids:
+        refund_rows = (
+            await db.execute(
+                select(Transaction.linked_transaction_id, Transaction.amount).where(
+                    Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids)
+                )
+            )
+        ).all()
+        for linked_id, amount in refund_rows:
+            refunded_totals[linked_id] = refunded_totals.get(linked_id, 0) + amount
+
+    total_chi = 0
+    total_thu = 0
+    for tx in transaction_list.transactions:
+        if tx.type == TxType.chi:
+            tx_id = int(tx.code.removeprefix("GD"))
+            total_chi += max(abs(tx.amount) - refunded_totals.get(tx_id, 0), 0)
+        elif tx.linked_transaction_id is None:
+            total_thu += tx.amount
+
+    return transaction_list.model_copy(update={"total_chi_net": total_chi, "total_thu_net": total_thu})
 
 
 async def _resolve_top_expense_compare_query(
@@ -512,6 +556,7 @@ async def _resolve_top_expense_compare_query(
     current_item = TransactionListItem(
         code=f"GD{tx.id}", tx_date=tx.tx_date, description=tx.description,
         category_name=cat_name, type=tx.type, amount=tx.amount,
+        linked_transaction_id=tx.linked_transaction_id,
     )
 
     previous_item: TransactionListItem | None = None
@@ -525,6 +570,7 @@ async def _resolve_top_expense_compare_query(
             previous_item = TransactionListItem(
                 code=f"GD{ptx.id}", tx_date=ptx.tx_date, description=ptx.description,
                 category_name=pcat, type=ptx.type, amount=ptx.amount,
+                linked_transaction_id=ptx.linked_transaction_id,
             )
             pyear, pmonth = prev_period.split("-")
             previous_label = f"Tháng {int(pmonth)}/{pyear}"
@@ -1049,6 +1095,7 @@ async def chat(
             transaction_list = await _ensure_transaction_list_for_day_range_query(
                 db, uid, transaction_list, has_other_widget, request.message
             )
+            transaction_list = await _attach_netted_totals(db, transaction_list)
             chart_data, dashboard_data = await _maybe_chart_for_this_vs_last_month_query(
                 db, uid, chart_data, dashboard_data, request.message
             )

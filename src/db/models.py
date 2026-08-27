@@ -339,6 +339,16 @@ class Transaction(Base):
     note: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[TxStatus] = mapped_column(SqlEnum(TxStatus), default=TxStatus.hoan_thanh)
     source: Mapped[TxSource] = mapped_column(SqlEnum(TxSource), default=TxSource.manual)
+    # Set on a `thu` (income) row to point back at the `chi` (expense) row it refunds —
+    # e.g. a store refund, a reversed/cancelled payment. Lets spending aggregation
+    # (see src/services/analytics.py's category_spent_range) net the two out instead of
+    # counting both as independent real income/expense, which is what was inflating
+    # budgets/reports/AI insights before this column existed. Never auto-detected from
+    # description text — only set explicitly (user action or a future reconciled bank
+    # feed), same "don't infer from free text" discipline as merchant/category above.
+    linked_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), index=True, default=None
+    )
     # external_transaction_id/reference_code are only ever set for source=sepay
     # (bank-synced) transactions. classification_confidence/status are set by any AI
     # auto-categorization call site — the SePay webhook, propose_create_transaction

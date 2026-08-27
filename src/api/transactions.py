@@ -29,6 +29,27 @@ async def _get_owned_transaction(db: AsyncSession, tx_id: int, user_id: int) -> 
     return tx
 
 
+async def _resolve_refund_link(
+    db: AsyncSession, linked_transaction_id: int | None, user_id: int, refund_tx_id: int, refund_tx_type: TxType
+) -> int | None:
+    """IDOR-safe resolution for TransactionUpdate.linked_transaction_id — same ownership
+    discipline as resolve_owned_category_id. Only a `chi` transaction owned by this same
+    user can be linked as the original payment a `thu` transaction refunds; None passes
+    through unchanged (clears the link)."""
+    if linked_transaction_id is None:
+        return None
+    if refund_tx_type != TxType.thu:
+        raise HTTPException(status_code=400, detail="Chỉ giao dịch Thu mới có thể liên kết là khoản hoàn tiền")
+    if linked_transaction_id == refund_tx_id:
+        raise HTTPException(status_code=400, detail="Không thể liên kết giao dịch với chính nó")
+    original = await db.get(Transaction, linked_transaction_id)
+    if original is None or original.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch gốc để liên kết")
+    if original.type != TxType.chi:
+        raise HTTPException(status_code=400, detail="Chỉ có thể liên kết hoàn tiền với một giao dịch Chi")
+    return original.id
+
+
 @router.get("/transactions", response_model=list[TransactionOut])
 async def list_transactions(
     type: TxType | None = None,
@@ -80,6 +101,11 @@ async def update_transaction(
     updates = payload.model_dump(exclude_unset=True)
     if "category_id" in updates:
         updates["category_id"] = await resolve_owned_category_id(db, updates["category_id"], user.id)
+    if "linked_transaction_id" in updates:
+        resolved_type = updates.get("type", tx.type)
+        updates["linked_transaction_id"] = await _resolve_refund_link(
+            db, updates["linked_transaction_id"], user.id, tx.id, resolved_type
+        )
     if "is_cash" in updates:
         is_cash = updates.pop("is_cash")
         if is_cash:

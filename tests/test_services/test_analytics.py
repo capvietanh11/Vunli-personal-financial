@@ -5,14 +5,17 @@ import pytest_asyncio
 
 from src.db.models import Category, Role, Transaction, TxType, User
 from src.services.analytics import (
+    category_spent_range,
     detect_overspend_pattern,
     detect_payday,
     detect_payday_spending_spike,
     detect_small_purchase_streak,
     income_expense_totals,
+    income_expense_totals_range,
     recent_monthly_averages,
     spending_by_category,
 )
+from src.services.period import period_bounds
 from tests.conftest import make_test_session_factory
 
 
@@ -98,6 +101,103 @@ async def test_recent_monthly_averages_empty_history(seeded_session_factory):
     async with seeded_session_factory() as session:
         months, avg_income, avg_expense = await recent_monthly_averages(session, user_id=2)
     assert (months, avg_income, avg_expense) == ([], 0, {})
+
+
+@pytest_asyncio.fixture
+async def refund_session_factory():
+    """A `chi` purchase fully refunded (linked_transaction_id -> the chi row) plus one
+    left un-refunded, and a separate partial refund — reproduces the "mua giày rồi được
+    hoàn tiền" bug report: before linked_transaction_id existed, both legs of a refund
+    counted as independent real income/expense."""
+    from src.db.base import Base
+
+    engine, test_session_local = make_test_session_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(id=1, full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=1, name="Ăn uống", icon="🍜", color="#f59e0b", type=TxType.chi, is_default=True))
+        session.add(Category(id=2, name="Mua sắm", icon="🛍️", color="#8b5cf6", type=TxType.chi, is_default=True))
+
+        shoes = Transaction(
+            user_id=1, category_id=2, tx_date=date(2025, 8, 1), description="Mua giày Shopee",
+            type=TxType.chi, amount=-500_000,
+        )
+        lunch = Transaction(
+            user_id=1, category_id=1, tx_date=date(2025, 8, 2), description="Ăn trưa",
+            type=TxType.chi, amount=-100_000,
+        )
+        jacket = Transaction(
+            user_id=1, category_id=2, tx_date=date(2025, 8, 3), description="Áo khoác",
+            type=TxType.chi, amount=-300_000,
+        )
+        session.add_all([shoes, lunch, jacket])
+        await session.flush()  # need shoes.id/jacket.id for the refunds' linked_transaction_id
+
+        session.add(
+            Transaction(
+                user_id=1, tx_date=date(2025, 8, 5), description="Hoàn tiền trả giày",
+                type=TxType.thu, amount=500_000, linked_transaction_id=shoes.id,
+            )
+        )
+        # Partial refund: only 100,000 of the 300,000 jacket comes back.
+        session.add(
+            Transaction(
+                user_id=1, tx_date=date(2025, 8, 6), description="Hoàn tiền một phần áo khoác",
+                type=TxType.thu, amount=100_000, linked_transaction_id=jacket.id,
+            )
+        )
+        # Real, unrelated income in the same month — must still count in full.
+        session.add(
+            Transaction(
+                user_id=1, category_id=None, tx_date=date(2025, 8, 10), description="Lương",
+                type=TxType.thu, amount=15_000_000,
+            )
+        )
+        await session.commit()
+
+    yield test_session_local
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_category_spent_range_nets_a_fully_refunded_purchase(refund_session_factory):
+    start, end = period_bounds("2025-08")
+    async with refund_session_factory() as session:
+        spent = await category_spent_range(session, user_id=1, category_id=2, start=start, end=end)
+    # 500,000 (giày, hoàn 100%) + 300,000 (áo, hoàn 100,000) - 500,000 - 100,000 = 200,000
+    assert spent == 200_000
+
+
+@pytest.mark.asyncio
+async def test_category_spent_range_none_nets_across_all_categories(refund_session_factory):
+    start, end = period_bounds("2025-08")
+    async with refund_session_factory() as session:
+        spent = await category_spent_range(session, user_id=1, category_id=None, start=start, end=end)
+    # 500k + 100k + 300k chi - 500k - 100k refunds = 300,000 (only the un-refunded lunch + jacket remainder)
+    assert spent == 300_000
+
+
+@pytest.mark.asyncio
+async def test_income_expense_totals_range_excludes_linked_refunds_from_income(refund_session_factory):
+    start, end = period_bounds("2025-08")
+    async with refund_session_factory() as session:
+        income, expense = await income_expense_totals_range(session, user_id=1, start=start, end=end)
+    # Refunds (500k + 100k) must NOT be counted as income — only the real 15,000,000 salary.
+    assert income == 15_000_000
+    assert expense == 300_000
+
+
+@pytest.mark.asyncio
+async def test_spending_by_category_drops_a_fully_refunded_category(refund_session_factory):
+    async with refund_session_factory() as session:
+        breakdown = await spending_by_category(session, user_id=1, period="2025-08")
+    names = {name for name, _total, _color in breakdown}
+    # "Mua sắm" nets to 200,000 (not 0) because of the un-refunded jacket remainder, so it
+    # must still appear — with the netted amount, not the gross 800,000.
+    assert ("Mua sắm", 200_000, "#8b5cf6") in breakdown
+    assert "Ăn uống" in names  # the untouched 100,000 lunch is unaffected
 
 
 @pytest_asyncio.fixture

@@ -234,10 +234,16 @@ export interface TransactionListItem {
   category_name: string | null;
   type: TxType;
   amount: number;
+  linked_transaction_id: number | null;
 }
 
 export interface TransactionListData {
   transactions: TransactionListItem[];
+  // Pre-netted by the backend against linked refunds (see routes.py's
+  // _attach_netted_totals) — null only for older cached chat history saved before this
+  // field existed, in which case the widget falls back to summing raw amounts itself.
+  total_chi_net: number | null;
+  total_thu_net: number | null;
 }
 
 export interface TransactionDetail {
@@ -446,6 +452,7 @@ export interface Transaction {
   classification_confidence: number | null;
   classification_status: ClassificationStatus | null;
   merchant: string | null;
+  linked_transaction_id: number | null;
   created_at: string;
 }
 
@@ -458,6 +465,7 @@ export interface TransactionInput {
   payment_method?: string | null;
   note?: string | null;
   is_cash?: boolean;
+  linked_transaction_id?: number | null;
 }
 
 export async function listTransactions(

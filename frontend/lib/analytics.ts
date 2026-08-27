@@ -6,15 +6,42 @@ export interface MonthBucket {
   expense: number;
 }
 
-/** Sums income/expense per calendar month across all given transactions. */
+/** Total refunded so far, keyed by the original `chi` transaction's id — a `thu` row
+ * counts toward its linked_transaction_id's total regardless of which month the refund
+ * itself landed in, mirroring the backend's category_spent_range
+ * (src/services/analytics.py) so this client-side path nets the same way. */
+function refundedTotalsByChiId(transactions: Transaction[]): Map<number, number> {
+  const totals = new Map<number, number>();
+  for (const tx of transactions) {
+    if (tx.type === 'thu' && tx.linked_transaction_id) {
+      totals.set(tx.linked_transaction_id, (totals.get(tx.linked_transaction_id) ?? 0) + tx.amount);
+    }
+  }
+  return totals;
+}
+
+/** Net spend for one `chi` transaction — gross minus any linked refunds, floored at 0. */
+function netExpenseAmount(tx: Transaction, refundedTotals: Map<number, number>): number {
+  return Math.max(Math.abs(tx.amount) - (refundedTotals.get(tx.id) ?? 0), 0);
+}
+
+/** Sums income/expense per calendar month across all given transactions. A linked
+ * refund (`thu` with linked_transaction_id set) is excluded from income — it's a
+ * reversal of an earlier expense, not new money — and its matching `chi` is netted
+ * down instead, so a fully-refunded purchase doesn't inflate both sides. */
 export function groupByMonth(transactions: Transaction[]): MonthBucket[] {
+  const refundedTotals = refundedTotalsByChiId(transactions);
   const map = new Map<string, MonthBucket>();
   for (const tx of transactions) {
     const key = tx.tx_date.slice(0, 7);
     if (!map.has(key)) map.set(key, { month: key, income: 0, expense: 0 });
     const bucket = map.get(key)!;
-    if (tx.amount > 0) bucket.income += tx.amount;
-    else bucket.expense += Math.abs(tx.amount);
+    if (tx.type === 'thu') {
+      if (tx.linked_transaction_id) continue;
+      bucket.income += tx.amount;
+    } else {
+      bucket.expense += netExpenseAmount(tx, refundedTotals);
+    }
   }
   return Array.from(map.values()).sort((a, b) => a.month.localeCompare(b.month));
 }
@@ -26,18 +53,24 @@ export interface CategoryTotal {
   color: string;
 }
 
-/** Sums expense transactions by category, optionally scoped to one "YYYY-MM" period. */
+/** Sums expense transactions by category, optionally scoped to one "YYYY-MM" period —
+ * each `chi` transaction is netted against any linked refunds first (see
+ * netExpenseAmount above), so a fully-refunded purchase drops out of the breakdown
+ * instead of still counting as real spend. */
 export function groupExpensesByCategory(
   transactions: Transaction[],
   categories: Category[],
   period?: string
 ): CategoryTotal[] {
   const byId = Object.fromEntries(categories.map(c => [c.id, c]));
+  const refundedTotals = refundedTotalsByChiId(transactions);
   const totals = new Map<number | null, number>();
   for (const tx of transactions) {
-    if (tx.amount >= 0) continue;
+    if (tx.type !== 'chi') continue;
     if (period && !tx.tx_date.startsWith(period)) continue;
-    totals.set(tx.category_id, (totals.get(tx.category_id) ?? 0) + Math.abs(tx.amount));
+    const net = netExpenseAmount(tx, refundedTotals);
+    if (net <= 0) continue;
+    totals.set(tx.category_id, (totals.get(tx.category_id) ?? 0) + net);
   }
   return Array.from(totals.entries())
     .map(([id, value]) => ({
@@ -139,7 +172,11 @@ export function estimateNextPayday(
     };
   }
 
-  const incomeDays = transactions.filter(tx => tx.amount > 0).map(tx => Number(tx.tx_date.slice(8, 10)));
+  // A linked refund isn't a payday — excluded the same way groupByMonth excludes it
+  // from income, so a refund landing near a real payday can't skew the detected day.
+  const incomeDays = transactions
+    .filter(tx => tx.type === 'thu' && !tx.linked_transaction_id)
+    .map(tx => Number(tx.tx_date.slice(8, 10)));
   if (incomeDays.length < 2) return null;
 
   const dayCounts = new Map<number, number>();
@@ -178,9 +215,13 @@ export function computeCashFlow(
   period: string,
   today: Date = new Date()
 ): CashFlowBreakdown {
+  // refundedTotals is built from the FULL transaction list, not just periodTx — a chi
+  // in this period can be refunded by a thu landing in a later period and should still
+  // net down here, same as groupByMonth/groupExpensesByCategory above.
+  const refundedTotals = refundedTotalsByChiId(transactions);
   const periodTx = transactions.filter(tx => tx.tx_date.startsWith(period));
-  const income = periodTx.filter(tx => tx.amount > 0).reduce((s, tx) => s + tx.amount, 0);
-  const totalExpense = periodTx.filter(tx => tx.amount < 0).reduce((s, tx) => s + Math.abs(tx.amount), 0);
+  const income = periodTx.filter(tx => tx.type === 'thu' && !tx.linked_transaction_id).reduce((s, tx) => s + tx.amount, 0);
+  const totalExpense = periodTx.filter(tx => tx.type === 'chi').reduce((s, tx) => s + netExpenseAmount(tx, refundedTotals), 0);
 
   const essential = recurring
     .filter(r => r.type === 'chi' && r.status === 'confirmed')

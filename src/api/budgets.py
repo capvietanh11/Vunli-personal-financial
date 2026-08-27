@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import Budget, Category, OverallBudget, Transaction, TxType, User
+from src.db.models import Budget, Category, OverallBudget, User
 from src.models.schemas import BudgetCreate, BudgetOut, BudgetUpdate, OverallBudgetCreate, OverallBudgetOut
-from src.services.analytics import income_expense_totals
+from src.services.analytics import category_spent_range, income_expense_totals
 from src.services.auth import get_current_user
 from src.services.categories import resolve_owned_category
 from src.services.period import period_bounds
@@ -23,14 +23,7 @@ async def _get_owned_budget(db: AsyncSession, budget_id: int, user_id: int) -> B
 async def _budget_out(db: AsyncSession, budget: Budget) -> BudgetOut:
     start, end = period_bounds(budget.period)
     category_name = await db.scalar(select(Category.name).where(Category.id == budget.category_id))
-    spent = await db.scalar(
-        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-            Transaction.user_id == budget.user_id,
-            Transaction.category_id == budget.category_id,
-            Transaction.type == TxType.chi,
-            Transaction.tx_date.between(start, end),
-        )
-    )
+    spent = await category_spent_range(db, budget.user_id, budget.category_id, start, end)
     return BudgetOut(
         id=budget.id, user_id=budget.user_id, category_id=budget.category_id,
         category_name=category_name or "Khác", period=budget.period,
@@ -51,14 +44,7 @@ async def list_budgets(period: str, db: AsyncSession = Depends(get_db), user: Us
 
     out = []
     for budget, category_name in rows:
-        spent = await db.scalar(
-            select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                Transaction.user_id == user.id,
-                Transaction.category_id == budget.category_id,
-                Transaction.type == TxType.chi,
-                Transaction.tx_date.between(start, end),
-            )
-        )
+        spent = await category_spent_range(db, user.id, budget.category_id, start, end)
         out.append(
             BudgetOut(
                 id=budget.id,

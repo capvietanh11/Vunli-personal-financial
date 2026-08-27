@@ -1,11 +1,17 @@
 from datetime import date, timedelta
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, Transaction, TxType
-from src.services.analytics import income_expense_totals, income_expense_totals_range, spending_by_category
+from src.services.analytics import (
+    category_spent_range,
+    income_expense_totals,
+    income_expense_totals_range,
+    net_chi_rows,
+    spending_by_category,
+)
 from src.services.period import period_bounds
 
 
@@ -140,22 +146,26 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
         """
         async with AsyncSessionLocal() as session:
             span = min(max(months or 6, 2), 24)
-            rows = (
+            income_rows = (
                 await session.execute(
-                    select(Transaction.tx_date, Transaction.amount).where(Transaction.user_id == user_id)
+                    select(Transaction.tx_date, Transaction.amount).where(
+                        Transaction.user_id == user_id,
+                        Transaction.type == TxType.thu,
+                        Transaction.linked_transaction_id.is_(None),
+                    )
                 )
             ).all()
-            if not rows:
+            expense_rows = await net_chi_rows(session, user_id)
+            if not income_rows and not expense_rows:
                 return "Người dùng chưa có giao dịch nào, không thể vẽ biểu đồ.", {}
 
             buckets: dict[str, dict[str, int]] = {}
-            for tx_date, amount in rows:
+            for tx_date, amount in income_rows:
                 key = tx_date.strftime("%Y-%m")
-                bucket = buckets.setdefault(key, {"income": 0, "expense": 0})
-                if amount > 0:
-                    bucket["income"] += amount
-                else:
-                    bucket["expense"] += abs(amount)
+                buckets.setdefault(key, {"income": 0, "expense": 0})["income"] += amount
+            for tx_date, net_amount in expense_rows:
+                key = tx_date.strftime("%Y-%m")
+                buckets.setdefault(key, {"income": 0, "expense": 0})["expense"] += net_amount
 
             recent_months = sorted(buckets)[-span:]
             points = [
@@ -219,15 +229,8 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                 points = []
                 for p in (first, second):
                     start, end = period_bounds(p)
-                    spent = await session.scalar(
-                        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                            Transaction.user_id == user_id,
-                            Transaction.category_id == cat.id,
-                            Transaction.type == TxType.chi,
-                            Transaction.tx_date.between(start, end),
-                        )
-                    )
-                    points.append({"label": _label(p), "value": int(spent or 0)})
+                    spent = await category_spent_range(session, user_id, cat.id, start, end)
+                    points.append({"label": _label(p), "value": spent})
                 summary = "; ".join(f"{pt['label']}: {pt['value']:,}đ" for pt in points)
                 content = (
                     f"Đã hiển thị biểu đồ so sánh chi tiêu '{cat.name}' giữa {_label(first)} và "
@@ -310,22 +313,14 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                 return f"Không tìm thấy danh mục chi tiêu '{category}'.", {}
 
             span = min(max(months or 6, 2), 24)
-            rows = (
-                await session.execute(
-                    select(Transaction.tx_date, Transaction.amount).where(
-                        Transaction.user_id == user_id,
-                        Transaction.category_id == cat.id,
-                        Transaction.type == TxType.chi,
-                    )
-                )
-            ).all()
+            rows = await net_chi_rows(session, user_id, category_id=cat.id)
             if not rows:
                 return f"Chưa có chi tiêu nào cho danh mục '{cat.name}'.", {}
 
             buckets: dict[str, int] = {}
-            for tx_date, amount in rows:
+            for tx_date, net_amount in rows:
                 key = tx_date.strftime("%Y-%m")
-                buckets[key] = buckets.get(key, 0) + abs(amount)
+                buckets[key] = buckets.get(key, 0) + net_amount
 
             recent_months = sorted(buckets)[-span:]
             points = [{"label": f"T{int(m.split('-')[1])}", "value": buckets[m]} for m in recent_months]
@@ -365,22 +360,14 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
             )
 
         async with AsyncSessionLocal() as session:
-            rows = (
-                await session.execute(
-                    select(Transaction.tx_date, Transaction.amount).where(
-                        Transaction.user_id == user_id,
-                        Transaction.tx_date.between(start, end),
-                        Transaction.type == TxType.chi,
-                    )
-                )
-            ).all()
+            rows = await net_chi_rows(session, user_id, start=start, end=end)
         if not rows:
             return f"Không có chi tiêu nào từ {start.isoformat()} đến {end.isoformat()}.", {}
 
         daily_totals: dict[str, int] = {}
-        for tx_date, amount in rows:
+        for tx_date, net_amount in rows:
             key = tx_date.isoformat()
-            daily_totals[key] = daily_totals.get(key, 0) + abs(amount)
+            daily_totals[key] = daily_totals.get(key, 0) + net_amount
 
         points = []
         cursor = start
@@ -438,14 +425,7 @@ def build_dashboard_tools(user_id: int) -> list[BaseTool]:
             ).scalars().all()
             over_limit = 0
             for b in budgets:
-                spent = await session.scalar(
-                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                        Transaction.user_id == user_id,
-                        Transaction.category_id == b.category_id,
-                        Transaction.type == TxType.chi,
-                        Transaction.tx_date.between(start, end),
-                    )
-                )
+                spent = await category_spent_range(session, user_id, b.category_id, start, end)
                 if b.limit_amount and spent > b.limit_amount:
                     over_limit += 1
 
@@ -516,14 +496,7 @@ def build_budget_card_tools(user_id: int) -> list[BaseTool]:
                 return f"Chưa có ngân sách cho danh mục '{cat.name}' trong tháng {resolved_period}.", {}
 
             start, end = period_bounds(resolved_period)
-            spent = await session.scalar(
-                select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                    Transaction.user_id == user_id,
-                    Transaction.category_id == cat.id,
-                    Transaction.type == TxType.chi,
-                    Transaction.tx_date.between(start, end),
-                )
-            )
+            spent = await category_spent_range(session, user_id, cat.id, start, end)
 
         remaining = budget.limit_amount - spent
         days_left = max(0, (end - date.today()).days)

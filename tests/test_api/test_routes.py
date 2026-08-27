@@ -757,9 +757,80 @@ async def test_chat_surfaces_transaction_list(client, monkeypatch):
             "category_name": "Ăn uống",
             "type": "chi",
             "amount": -65000,
+            "linked_transaction_id": None,
         }
     ]
+    # No linked refund for GD7 in this test DB, so the netted total equals the gross amount.
+    assert body["transaction_list"]["total_chi_net"] == 65000
+    assert body["transaction_list"]["total_thu_net"] == 0
     assert body["transaction_detail"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_transaction_list_nets_a_refunded_purchase(client_with_db, monkeypatch):
+    """Reproduces a user-reported bug: the transaction-list widget's own "Tổng chi"
+    header double-counted a fully-refunded purchase as real spend (client-side raw sum)
+    even though the AI's text answer (get_spending_summary) already netted it — this
+    locks in that the widget's total (routes.py's _attach_netted_totals) matches."""
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        shoes = Transaction(
+            user_id=1, category_id=1, tx_date=datetime(2025, 8, 27).date(), description="Mua giày Shoppe",
+            type=TxType.chi, amount=-500_000,
+        )
+        session.add(shoes)
+        await session.flush()
+        session.add(
+            Transaction(
+                user_id=1, tx_date=datetime(2025, 8, 29).date(), description="Hoàn tiền trả giày",
+                type=TxType.thu, amount=500_000, linked_transaction_id=shoes.id,
+            )
+        )
+        # A real, un-refunded expense so the netted total isn't trivially zero.
+        lunch = Transaction(
+            user_id=1, category_id=1, tx_date=datetime(2025, 8, 2).date(), description="Ăn trưa",
+            type=TxType.chi, amount=-65_000,
+        )
+        session.add(lunch)
+        await session.commit()
+        shoes_id, lunch_id = shoes.id, lunch.id
+
+    class _FakeRefundedListAgent:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content=f"GD{shoes_id} | 2025-08-27 | Mua giày Shoppe | Ăn uống | -500,000đ",
+                        name="get_transactions",
+                        tool_call_id="call_tx_2",
+                        artifact={
+                            "transactions": [
+                                {
+                                    "code": f"GD{shoes_id}", "tx_date": "2025-08-27", "description": "Mua giày Shoppe",
+                                    "category_name": "Ăn uống", "type": "chi", "amount": -500_000,
+                                },
+                                {
+                                    "code": f"GD{lunch_id}", "tx_date": "2025-08-02", "description": "Ăn trưa",
+                                    "category_name": "Ăn uống", "type": "chi", "amount": -65_000,
+                                },
+                            ]
+                        },
+                    ),
+                    AIMessage(content="Đây là các giao dịch chi tiêu tháng 8 của bạn."),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeRefundedListAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Liệt kê chi tiêu tháng 8"})
+    assert r.status_code == 200
+    total_chi_net = r.json()["transaction_list"]["total_chi_net"]
+    # 500,000 (fully refunded, nets to 0) + 65,000 (untouched) = 65,000 — NOT the raw 565,000.
+    assert total_chi_net == 65_000
 
 
 @pytest.mark.asyncio

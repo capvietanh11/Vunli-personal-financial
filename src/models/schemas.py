@@ -107,10 +107,22 @@ class TransactionListItem(BaseModel):
     category_name: str | None = None
     type: TxType
     amount: int
+    linked_transaction_id: int | None = Field(
+        default=None, description="Set trên một dòng `thu` là refund của dòng `chi` này — dùng để net tổng widget"
+    )
 
 
 class TransactionListData(BaseModel):
     transactions: list[TransactionListItem]
+    total_chi_net: int | None = Field(
+        default=None,
+        description="Tổng chi ĐÃ NET hoàn tiền trên đúng tập giao dịch cuối cùng hiển thị — tính lại ở "
+        "routes.py sau khi mọi bước lọc/sửa xong, không lấy từ artifact gốc của tool (có thể đã bị lọc "
+        "lại). None nếu danh sách rỗng.",
+    )
+    total_thu_net: int | None = Field(
+        default=None, description="Tổng thu, loại trừ các dòng là hoàn tiền đã liên kết. None nếu danh sách rỗng."
+    )
 
 
 class TopExpenseCompare(BaseModel):
@@ -347,6 +359,11 @@ class TransactionUpdate(BaseModel):
     status: TxStatus | None = None
     merchant: str | None = Field(default=None, max_length=120)
     is_cash: bool | None = Field(default=None, description="None = không đổi; True/False = gắn/bỏ khỏi ví Tiền mặt")
+    linked_transaction_id: int | None = Field(
+        default=None,
+        description="Chỉ set trên giao dịch Thu — id giao dịch Chi gốc mà khoản này hoàn tiền lại. "
+        "Gửi null để bỏ liên kết.",
+    )
 
 
 class TransactionOut(BaseModel):
@@ -369,6 +386,7 @@ class TransactionOut(BaseModel):
     classification_confidence: float | None = None
     classification_status: ClassificationStatus | None = None
     merchant: str | None = None
+    linked_transaction_id: int | None = None
     created_at: datetime
 
 

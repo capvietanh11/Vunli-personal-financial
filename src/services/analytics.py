@@ -42,22 +42,85 @@ def _week_bucket(day: int) -> int:
     return min((day - 1) // 7, 3)
 
 
+async def category_spent_range(
+    session: AsyncSession, user_id: int, category_id: int | None, start: date, end: date
+) -> int:
+    """Net chi (expense) total for one category over a date range — or, when
+    category_id is None, across ALL categories (used for the overall/total budget).
+
+    "Net" means gross chi minus any linked refunds: `thu` rows whose
+    linked_transaction_id points at one of the chi rows counted here (see
+    Transaction.linked_transaction_id). A refund is matched by which chi transaction
+    it corrects, not by its own date — so re-checking a past period after a later
+    refund shows the corrected number, the same way a real ledger would. Floored at 0
+    so an over-refund (edge case, not expected in normal use) can't show negative
+    spend."""
+    filters = [Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end)]
+    if category_id is not None:
+        filters.append(Transaction.category_id == category_id)
+    chi_ids = select(Transaction.id).where(*filters)
+
+    gross = await session.scalar(
+        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(Transaction.id.in_(chi_ids))
+    )
+    refunded = await session.scalar(
+        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+            Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids)
+        )
+    )
+    return max(int(gross or 0) - int(refunded or 0), 0)
+
+
+async def net_chi_rows(
+    session: AsyncSession, user_id: int, category_id: int | None = None,
+    start: date | None = None, end: date | None = None,
+) -> list[tuple[date, int]]:
+    """(tx_date, net_amount) for every `chi` transaction in scope, each already netted
+    against its own linked refunds (same rule as category_spent_range) — for callers
+    building a per-month/per-day time series (the AI chat's chart tools) who need one
+    netted number per transaction rather than one pre-aggregated total. category_id=None
+    means all categories; start/end=None means no date bound on the chi side."""
+    filters = [Transaction.user_id == user_id, Transaction.type == TxType.chi]
+    if category_id is not None:
+        filters.append(Transaction.category_id == category_id)
+    if start is not None and end is not None:
+        filters.append(Transaction.tx_date.between(start, end))
+    rows = (await session.execute(select(Transaction.id, Transaction.tx_date, Transaction.amount).where(*filters))).all()
+    if not rows:
+        return []
+
+    chi_ids = [row[0] for row in rows]
+    refund_rows = (
+        await session.execute(
+            select(Transaction.linked_transaction_id, Transaction.amount).where(
+                Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids)
+            )
+        )
+    ).all()
+    refunded: dict[int, int] = {}
+    for linked_id, amount in refund_rows:
+        refunded[linked_id] = refunded.get(linked_id, 0) + amount
+
+    return [(tx_date, max(abs(amount) - refunded.get(tx_id, 0), 0)) for tx_id, tx_date, amount in rows]
+
+
 async def income_expense_totals_range(session: AsyncSession, user_id: int, start: date, end: date) -> tuple[int, int]:
-    """(total_income, total_expense) for an arbitrary inclusive date range, both summed
-    in SQL — the range-based counterpart of `income_expense_totals`, for callers that
-    need something other than a whole calendar month (e.g. a custom day range, or a
-    period-vs-period comparison)."""
+    """(total_income, total_expense) for an arbitrary inclusive date range — the
+    range-based counterpart of `income_expense_totals`, for callers that need something
+    other than a whole calendar month (e.g. a custom day range, or a period-vs-period
+    comparison). Income excludes `thu` rows that are linked refunds (they're a reversal
+    of an earlier expense, not new income); expense is netted the same way via
+    `category_spent_range`."""
     income = await session.scalar(
         select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-            Transaction.user_id == user_id, Transaction.type == TxType.thu, Transaction.tx_date.between(start, end)
+            Transaction.user_id == user_id,
+            Transaction.type == TxType.thu,
+            Transaction.tx_date.between(start, end),
+            Transaction.linked_transaction_id.is_(None),
         )
     )
-    expense = await session.scalar(
-        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-            Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end)
-        )
-    )
-    return int(income or 0), int(expense or 0)
+    expense = await category_spent_range(session, user_id, None, start, end)
+    return int(income or 0), expense
 
 
 async def income_expense_totals(session: AsyncSession, user_id: int, period: str) -> tuple[int, int]:
@@ -76,7 +139,9 @@ async def spending_by_category_range(
     callers that need something other than whole calendar month(s) (e.g. a custom day
     range, or one side of a period-vs-period comparison). Uncategorized transactions
     (category_id NULL) group under "Khác", matching how the rest of the app treats
-    them."""
+    them. Each category's total is netted against any linked refunds the same way
+    `category_spent_range` does, so a fully-refunded category doesn't show up as real
+    spend (its slice is dropped once netted to 0)."""
     rows = (
         await session.execute(
             select(Transaction, Category.name, Category.color)
@@ -90,12 +155,28 @@ async def spending_by_category_range(
     ).all()
 
     totals: dict[str, list] = {}
+    chi_id_to_name: dict[int, str] = {}
     for tx, cat_name, cat_color in rows:
         name = cat_name or "Khác"
         bucket = totals.setdefault(name, [0, cat_color or "#94a3b8"])
         bucket[0] += abs(tx.amount)
+        chi_id_to_name[tx.id] = name
 
-    return sorted(((name, total, color) for name, (total, color) in totals.items()), key=lambda t: -t[1])
+    if chi_id_to_name:
+        refund_rows = (
+            await session.execute(
+                select(Transaction.linked_transaction_id, Transaction.amount).where(
+                    Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_id_to_name.keys())
+                )
+            )
+        ).all()
+        for linked_id, refund_amount in refund_rows:
+            name = chi_id_to_name[linked_id]
+            totals[name][0] = max(totals[name][0] - refund_amount, 0)
+
+    return sorted(
+        ((name, total, color) for name, (total, color) in totals.items() if total > 0), key=lambda t: -t[1]
+    )
 
 
 async def spending_by_category(

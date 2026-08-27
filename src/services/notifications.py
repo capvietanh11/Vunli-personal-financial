@@ -7,7 +7,7 @@ notification already raised for this exact budget/goal. Only insert a new row
 when the tier actually changed, so re-saving within the same tier doesn't spam.
 """
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import (
@@ -18,9 +18,8 @@ from src.db.models import (
     NotificationSeverity,
     NotificationType,
     OverallBudget,
-    Transaction,
-    TxType,
 )
+from src.services.analytics import category_spent_range
 from src.services.period import period_bounds
 
 _TIER_TYPE = {
@@ -72,14 +71,7 @@ async def evaluate_budget_notification(db: AsyncSession, user_id: int, category_
         return
 
     start, end = period_bounds(period)
-    spent = await db.scalar(
-        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-            Transaction.user_id == user_id,
-            Transaction.category_id == category_id,
-            Transaction.type == TxType.chi,
-            Transaction.tx_date.between(start, end),
-        )
-    )
+    spent = await category_spent_range(db, user_id, category_id, start, end)
     pct = round((spent / budget.limit_amount) * 100)
     tier = _budget_tier(pct)
     if tier is None:
@@ -112,13 +104,7 @@ async def evaluate_overall_budget_notification(db: AsyncSession, user_id: int, p
         return
 
     start, end = period_bounds(period)
-    spent = await db.scalar(
-        select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-            Transaction.user_id == user_id,
-            Transaction.type == TxType.chi,
-            Transaction.tx_date.between(start, end),
-        )
-    )
+    spent = await category_spent_range(db, user_id, None, start, end)
     pct = round((spent / overall.limit_amount) * 100)
     tier = _budget_tier(pct)
     if tier is None:

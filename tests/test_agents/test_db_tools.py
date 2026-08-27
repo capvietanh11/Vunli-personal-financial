@@ -79,6 +79,74 @@ async def test_get_transactions_limit_is_capped_regardless_of_request(seeded_ses
 
 
 @pytest.mark.asyncio
+async def test_get_transactions_period_scoped_defaults_to_all_not_just_20(seeded_session_factory, monkeypatch):
+    """Reproduces a user-reported bug: asking about a whole month's transactions
+    silently came back capped at 20, even though the month itself (25 here) bounds the
+    result just fine — a period/date-range-scoped query with no explicit `limit` should
+    return everything up to MAX_TRANSACTIONS_LIMIT, not the smaller unscoped default."""
+    from src.agents.tools import db_tools
+
+    monkeypatch.setattr(db_tools, "MAX_TRANSACTIONS_LIMIT", 100)
+    async with seeded_session_factory() as session:
+        for i in range(25):
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date(2025, 8, 2), description=f"tx{i}", type=TxType.chi, amount=-1000,
+                )
+            )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transactions").ainvoke({"period": "2025-08"})
+    tx_lines = [line for line in result.splitlines() if line.startswith("GD")]
+    assert len(tx_lines) == 26  # 25 new + the 1 seeded "Bún bò Huế"
+    assert "CHƯA đầy đủ" not in result
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_unscoped_still_defaults_to_20(seeded_session_factory):
+    """No period/date-range at all ('giao dịch gần đây của tôi') stays capped at the
+    smaller default — that query is genuinely open-ended across all history, unlike a
+    period-scoped one which is naturally bounded by the period itself."""
+    async with seeded_session_factory() as session:
+        for i in range(25):
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date(2025, 1 + i % 7, 2), description=f"tx{i}", type=TxType.chi, amount=-1000,
+                )
+            )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transactions").ainvoke({})
+    tx_lines = [line for line in result.splitlines() if line.startswith("GD")]
+    assert len(tx_lines) == 20
+    assert "CHƯA đầy đủ" in result
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_notes_truncation_when_still_exceeding_the_cap(seeded_session_factory, monkeypatch):
+    from src.agents.tools import db_tools
+
+    monkeypatch.setattr(db_tools, "MAX_TRANSACTIONS_LIMIT", 5)
+    async with seeded_session_factory() as session:
+        for i in range(10):
+            session.add(
+                Transaction(
+                    user_id=1, tx_date=date(2025, 8, 2), description=f"tx{i}", type=TxType.chi, amount=-1000,
+                )
+            )
+        await session.commit()
+
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "get_transactions").ainvoke({"period": "2025-08"})
+    tx_lines = [line for line in result.splitlines() if line.startswith("GD")]
+    assert len(tx_lines) == 5
+    assert "CHƯA đầy đủ" in result
+    assert "get_spending_summary" in result
+
+
+@pytest.mark.asyncio
 async def test_get_spending_summary_totals(seeded_session_factory):
     async with seeded_session_factory() as session:
         session.add(
@@ -335,6 +403,7 @@ async def test_get_transactions_artifact_includes_clickable_codes(seeded_session
             "category_name": "Ăn uống",
             "type": "chi",
             "amount": -65000,
+            "linked_transaction_id": None,
         }
     ]
 

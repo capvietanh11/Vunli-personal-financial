@@ -87,10 +87,13 @@ export default function Reports() {
   const monthBuckets = groupByMonth(transactions);
   const currentIdx = monthBuckets.findIndex(b => b.month === selectedPeriod);
   const prevBucket = currentIdx > 0 ? monthBuckets[currentIdx - 1] : null;
+  const currentBucket = currentIdx >= 0 ? monthBuckets[currentIdx] : null;
 
   const currentMonthTx = transactions.filter(tx => tx.tx_date.startsWith(selectedPeriod));
-  const totalIncome = currentMonthTx.filter(tx => tx.amount > 0).reduce((s, tx) => s + tx.amount, 0);
-  const totalExpense = currentMonthTx.filter(tx => tx.amount < 0).reduce((s, tx) => s + Math.abs(tx.amount), 0);
+  // Reuses groupByMonth's already-netted totals (linked refunds excluded from income,
+  // their matching chi netted down) instead of re-summing raw amounts here.
+  const totalIncome = currentBucket?.income ?? 0;
+  const totalExpense = currentBucket?.expense ?? 0;
   const balance = totalIncome - totalExpense;
   const savingsRate = totalIncome ? Math.round((balance / totalIncome) * 100) : 0;
 

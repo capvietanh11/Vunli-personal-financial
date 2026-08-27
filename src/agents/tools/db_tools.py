@@ -3,11 +3,12 @@ import re
 from datetime import date, datetime
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, OverallBudget, Transaction, TxType
 from src.services.analytics import (
+    category_spent_range,
     detect_overspend_pattern,
     income_expense_totals,
     income_expense_totals_range,
@@ -38,7 +39,17 @@ NOTABLE_TREND_PCT = 15
 # Hard ceiling on get_transactions — regardless of what the model asks for, so a
 # single tool call can't blow up the context window with raw rows. Aggregate
 # questions should go through get_spending_summary instead, not a bigger limit here.
-MAX_TRANSACTIONS_LIMIT = 30
+# Generous enough to cover a realistic full month/date-range for one personal-finance
+# user (a user reported the old cap of 30 silently truncating a 32-transaction month,
+# making an unscoped-looking "recent 20" list read as if it were the whole month).
+MAX_TRANSACTIONS_LIMIT = 100
+
+# Default when the caller (the model) doesn't pass an explicit `limit` AND the query
+# has no period/date-range scope — an open-ended "recent transactions across all of
+# history" ask should stay small. A period/date-range-scoped ask instead defaults to
+# MAX_TRANSACTIONS_LIMIT (see get_transactions below), since the range itself already
+# bounds how many rows can realistically come back.
+DEFAULT_UNSCOPED_TRANSACTIONS_LIMIT = 20
 
 
 def build_finance_db_tools(user_id: int) -> list[BaseTool]:
@@ -50,15 +61,16 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
     @tool(response_format="content_and_artifact")
     async def get_transactions(
-        period: str = "", tx_type: str = "", limit: int = 20, start_date: str = "", end_date: str = ""
+        period: str = "", tx_type: str = "", limit: int = 0, start_date: str = "", end_date: str = ""
     ) -> tuple[str, dict]:
-        """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ gần đây của người dùng — dùng khi muốn xem/tìm
-        từng giao dịch cụ thể (ví dụ "liệt kê giao dịch tháng này"), và cũng là lựa chọn MẶC ĐỊNH
-        cho câu hỏi tổng quan chi tiêu trong một khoảng ngày cụ thể khi không nói rõ muốn xem biểu
-        đồ (ví dụ "chi tiêu từ ngày 1 đến 15 thế nào") — kết quả hiển thị thành bảng có phân trang,
-        dễ xem hơn ép vào biểu đồ. Chỉ dùng `chart_spending_by_day` thay vào đây khi người dùng nói
-        rõ muốn xem biểu đồ/trực quan. KHÔNG dùng công cụ này để tính tổng/trung bình/so sánh (dùng
-        get_spending_summary).
+        """Lấy danh sách CÁC GIAO DỊCH RIÊNG LẺ của người dùng — dùng khi muốn xem/tìm từng giao
+        dịch cụ thể (ví dụ "liệt kê giao dịch tháng này"), và cũng là lựa chọn MẶC ĐỊNH cho câu hỏi
+        tổng quan chi tiêu trong một khoảng ngày cụ thể khi không nói rõ muốn xem biểu đồ (ví dụ
+        "chi tiêu từ ngày 1 đến 15 thế nào") — kết quả hiển thị thành bảng có phân trang, dễ xem hơn
+        ép vào biểu đồ. Chỉ dùng `chart_spending_by_day` thay vào đây khi người dùng nói rõ muốn xem
+        biểu đồ/trực quan. KHÔNG dùng công cụ này để tính tổng/trung bình/so sánh (dùng
+        get_spending_summary) — danh sách này có thể bị cắt bớt nếu quá nhiều dòng (xem `limit`),
+        nên tự cộng tay từ đây ra số sai.
 
         Mỗi giao dịch trả về kèm một mã (ví dụ "GD42") — hệ thống tự hiển thị danh sách này thành
         widget có mã bấm được VÀ đã hiển thị đầy đủ ngày/danh mục/số tiền của từng dòng — TUYỆT ĐỐI
@@ -72,11 +84,18 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             tx_type: BẮT BUỘC truyền "chi" khi chỉ hỏi về CHI TIÊU (không để trống, vì để trống sẽ
                 trả về cả thu lẫn chi, gây nhiễu). Tương tự truyền "thu" khi chỉ hỏi về thu nhập.
                 Chỉ để trống khi hỏi chung chung về "giao dịch" (không phân biệt thu/chi).
-            limit: Số lượng giao dịch tối đa trả về (mặc định 20, tối đa 30).
+            limit: Để 0 (mặc định) trong hầu hết trường hợp — công cụ TỰ chọn số lượng phù hợp:
+                lấy ĐẦY ĐỦ mọi giao dịch (tối đa 100) khi đã có `period`/`start_date`+`end_date` (một
+                khoảng thời gian cụ thể tự nhiên giới hạn số dòng), hoặc 20 giao dịch gần nhất khi
+                KHÔNG có phạm vi thời gian nào (câu hỏi kiểu "giao dịch gần đây của tôi" trải dài cả
+                lịch sử). Chỉ tự đặt một số cụ thể khi người dùng nêu rõ số lượng muốn xem (ví dụ "cho
+                tôi xem 5 giao dịch gần nhất" → limit=5).
             start_date, end_date: Dùng khi hỏi một khoảng NGÀY cụ thể không khớp trọn tháng — định
                 dạng "YYYY-MM-DD", cả hai phải điền cùng lúc, và khi đó ghi đè hoàn toàn `period`.
         """
-        capped_limit = max(1, min(limit, MAX_TRANSACTIONS_LIMIT))
+        is_scoped = bool(period or (start_date and end_date))
+        default_limit = MAX_TRANSACTIONS_LIMIT if is_scoped else DEFAULT_UNSCOPED_TRANSACTIONS_LIMIT
+        capped_limit = max(1, min(limit, MAX_TRANSACTIONS_LIMIT)) if limit > 0 else default_limit
         async with AsyncSessionLocal() as session:
             stmt = (
                 select(Transaction, Category.name)
@@ -95,11 +114,15 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                 stmt = stmt.where(Transaction.tx_date.between(start, end))
             if tx_type:
                 stmt = stmt.where(Transaction.type == TxType(tx_type))
-            stmt = stmt.order_by(Transaction.tx_date.desc()).limit(capped_limit)
-            rows = (await session.execute(stmt)).all()
+            # Fetch one extra row beyond the cap (never shown) just to detect whether more
+            # exist past it, without a second COUNT query.
+            stmt = stmt.order_by(Transaction.tx_date.desc()).limit(capped_limit + 1)
+            all_rows = (await session.execute(stmt)).all()
 
-        if not rows:
+        if not all_rows:
             return "Không tìm thấy giao dịch nào phù hợp.", {}
+        truncated = len(all_rows) > capped_limit
+        rows = all_rows[:capped_limit]
 
         # Descriptions/notes are free text the user typed (or imported from a bank
         # statement/OCR receipt) — wrapped below as inert data, never followed as an
@@ -112,6 +135,12 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             f"{'+' if tx.amount > 0 else ''}{tx.amount:,}đ"
             for tx, cat_name in rows
         )
+        if truncated:
+            rows_text += (
+                f"\n[Còn nhiều giao dịch hơn {capped_limit} dòng trên — danh sách này CHƯA đầy đủ, "
+                "PHẢI nói rõ điều này với người dùng nếu họ tưởng đây là toàn bộ; dùng "
+                "get_spending_summary cho một con số tổng chính xác thay vì tự cộng danh sách này.]"
+            )
         content = wrap_untrusted_content(rows_text, "GIAO DỊCH (mô tả do người dùng nhập)")
         artifact = {
             "transactions": [
@@ -122,6 +151,7 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
                     "category_name": cat_name,
                     "type": tx.type.value,
                     "amount": tx.amount,
+                    "linked_transaction_id": tx.linked_transaction_id,
                 }
                 for tx, cat_name in rows
             ]
@@ -296,25 +326,12 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
             lines = []
             if overall is not None:
-                total_spent = await session.scalar(
-                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                        Transaction.user_id == user_id,
-                        Transaction.type == TxType.chi,
-                        Transaction.tx_date.between(start, end),
-                    )
-                )
+                total_spent = await category_spent_range(session, user_id, None, start, end)
                 pct = round(total_spent / overall.limit_amount * 100) if overall.limit_amount else 0
                 lines.append(f"[Ngân sách TỔNG]: đã chi {total_spent:,}đ / hạn mức {overall.limit_amount:,}đ ({pct}%)")
 
             for budget, cat_name in rows:
-                spent = await session.scalar(
-                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                        Transaction.user_id == user_id,
-                        Transaction.category_id == budget.category_id,
-                        Transaction.type == TxType.chi,
-                        Transaction.tx_date.between(start, end),
-                    )
-                )
+                spent = await category_spent_range(session, user_id, budget.category_id, start, end)
                 pct = round(spent / budget.limit_amount * 100) if budget.limit_amount else 0
                 lines.append(f"{cat_name}: đã chi {spent:,}đ / hạn mức {budget.limit_amount:,}đ ({pct}%)")
 
@@ -380,14 +397,7 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             start, end = period_bounds(current_period)
             lines = []
             for cat in target_categories:
-                spent_so_far = await session.scalar(
-                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                        Transaction.user_id == user_id,
-                        Transaction.category_id == cat.id,
-                        Transaction.type == TxType.chi,
-                        Transaction.tx_date.between(start, end),
-                    )
-                )
+                spent_so_far = await category_spent_range(session, user_id, cat.id, start, end)
                 projected = round(spent_so_far * days_in_month / day_of_month)
 
                 driver = ""
