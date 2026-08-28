@@ -256,7 +256,12 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden font-rhythm">
+    // h-dvh, not h-screen: iOS Safari's 100vh is sized to the toolbar-collapsed viewport
+    // even while the address bar/bottom toolbar is showing, so h-screen made this shell
+    // taller than what was actually visible — the fixed bottom tab bar and the chat
+    // input above it would shift as Safari's chrome showed/hid on scroll. 100dvh tracks
+    // the real visible viewport instead.
+    <div className="flex h-dvh bg-slate-50 overflow-hidden font-rhythm">
       {/* Sidebar — desktop only (lg+); below lg, navigation moves to the bottom tab bar */}
       <aside className={`hidden lg:flex flex-col bg-white border-r border-slate-100 flex-shrink-0 lg:static lg:transition-[width] ${collapsed ? 'lg:w-[72px]' : 'lg:w-60'}`}>
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>

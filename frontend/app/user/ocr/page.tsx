@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Camera, Info, Receipt, Sparkles } from 'lucide-react';
+import { Camera, ChevronRight, Info, Receipt, Sparkles, Upload } from 'lucide-react';
 import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan } from '@/lib/api';
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
@@ -26,6 +26,7 @@ interface ReviewForm {
 export default function Ocr() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [stage, setStage] = useState<Stage>('upload');
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
@@ -136,26 +137,61 @@ export default function Ocr() {
       )}
 
       {stage === 'upload' && (
-        <div
-          onDragOver={e => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={e => {
-            e.preventDefault();
-            setDragging(false);
-            const file = e.dataTransfer.files?.[0];
-            if (file) handleFile(file);
-          }}
-          className={`border-2 border-dashed rounded-2xl p-12 text-center transition-fast cursor-pointer ${dragging ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-slate-100'}`}
-          onClick={() => fileInputRef.current?.click()}>
+        <>
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
             onChange={e => { const file = e.target.files?.[0]; if (file) handleFile(file); e.target.value = ''; }} />
-          <Camera className="w-10 h-10 mb-4 mx-auto text-slate-400" />
-          <p className="font-semibold text-slate-900 mb-1">Kéo & thả hóa đơn vào đây</p>
-          <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file (JPG, PNG, WEBP)</p>
-          <button className="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-fast">
-            Chọn file
-          </button>
-        </div>
+          {/* Separate from fileInputRef above: accept + capture="environment" opens the
+              device camera directly instead of the generic photo/file picker — same trick
+              already used for the camera button in the ai-chat upload menu. */}
+          <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden"
+            onChange={e => { const file = e.target.files?.[0]; if (file) handleFile(file); e.target.value = ''; }} />
+
+          {/* Mobile: two explicit actions (scan vs. upload) instead of a drag-and-drop
+              zone that assumes a mouse. Desktop keeps the drag-and-drop zone below. */}
+          <div className="lg:hidden flex flex-col gap-2.5">
+            <button onClick={() => cameraInputRef.current?.click()}
+              className="flex items-center gap-3 rounded-2xl p-4 text-left bg-gradient-to-br from-emerald-600 to-emerald-500 hover-lift transition-fast">
+              <span className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center flex-shrink-0">
+                <Camera className="w-5 h-5 text-white" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold text-white text-sm">Quét hóa đơn</span>
+                <span className="block text-xs text-emerald-50">Mở camera, chụp trực tiếp</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-white/70 flex-shrink-0" />
+            </button>
+            <button onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-3 rounded-2xl p-4 text-left bg-slate-50 border border-slate-200 hover-lift transition-fast">
+              <span className="w-11 h-11 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0">
+                <Upload className="w-5 h-5 text-emerald-600" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold text-slate-900 text-sm">Tải ảnh lên</span>
+                <span className="block text-xs text-slate-500">Chọn ảnh có sẵn trong máy</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-300 flex-shrink-0" />
+            </button>
+          </div>
+
+          <div
+            onDragOver={e => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={e => {
+              e.preventDefault();
+              setDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) handleFile(file);
+            }}
+            className={`hidden lg:block border-2 border-dashed rounded-2xl p-12 text-center transition-fast cursor-pointer ${dragging ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-slate-100'}`}
+            onClick={() => fileInputRef.current?.click()}>
+            <Camera className="w-10 h-10 mb-4 mx-auto text-slate-400" />
+            <p className="font-semibold text-slate-900 mb-1">Kéo & thả hóa đơn vào đây</p>
+            <p className="text-sm text-slate-500 mb-4">hoặc nhấn để chọn file (JPG, PNG, WEBP)</p>
+            <button className="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-fast">
+              Chọn file
+            </button>
+          </div>
+        </>
       )}
 
       {(stage === 'scanning' || stage === 'review' || stage === 'confirming') && (

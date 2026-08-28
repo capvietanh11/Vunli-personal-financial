@@ -34,7 +34,7 @@ const plans: Plan[] = [
     featured: true,
     inheritsFrom: "Free",
     features: [
-      "AI chat không giới hạn, dùng model chính",
+      "AI chat tới 300 tin/tháng, dùng model chính",
       "Đồng bộ ngân hàng / ví điện tử tự động",
       "Quét hoá đơn bằng camera (OCR)",
       "Mục tiêu tiết kiệm không giới hạn",
@@ -49,7 +49,7 @@ const plans: Plan[] = [
     cta: "Nâng cấp lên Pro",
     inheritsFrom: "Plus",
     features: [
-      "Chế độ giọng nói không giới hạn",
+      "Giọng nói AI đọc câu trả lời — tới 60 phút/tháng",
       "Cảnh báo rủi ro chi tiêu chủ động hàng tuần",
       "Ưu tiên xử lý, không rớt về model dự phòng",
       "Lưu trữ lịch sử trò chuyện không giới hạn",
