@@ -19,6 +19,7 @@ from src.db.models import (
     AgentLog,
     AgentStatus,
     AgentToolCall,
+    AuditLog,
     Category,
     ChatMessage,
     ChatRole,
@@ -131,6 +132,7 @@ def _extract_user_input_request(messages: list) -> UserInputRequest | None:
 _CHART_TOOL_NAMES = {
     "chart_spending_by_category", "chart_income_vs_expense", "chart_period_comparison",
     "chart_goal_progress", "chart_category_over_time", "chart_spending_by_day",
+    "contribute_to_goal",
 }
 
 
@@ -1271,12 +1273,25 @@ async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatM
             .order_by(ChatMessage.created_at, ChatMessage.id)
         )
     ).all()
+
+    # Looked up fresh every time history is replayed — a message's stored `content`
+    # text is a snapshot from when it was written ("đang chờ bạn phê duyệt") and never
+    # rewrites itself once the proposal is actually resolved, so the frontend needs the
+    # proposal's current state separately to show the right badge (see ChatMessageOut.
+    # proposal_approval's docstring).
+    proposal_ids = {row.proposal_id for row in rows if row.proposal_id is not None}
+    approvals: dict[int, str] = {}
+    if proposal_ids:
+        audit_rows = (await db.scalars(select(AuditLog).where(AuditLog.id.in_(proposal_ids)))).all()
+        approvals = {a.id: a.approval for a in audit_rows}
+
     return [
         ChatMessageOut(
             id=row.id,
             role=row.role,
             content=row.content,
             proposal_id=row.proposal_id,
+            proposal_approval=approvals.get(row.proposal_id) if row.proposal_id is not None else None,
             feedback=row.feedback,
             created_at=row.created_at,
             citations=_deserialize_citations(row.citations_json),

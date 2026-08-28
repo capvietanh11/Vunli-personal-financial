@@ -6,6 +6,17 @@ export interface MonthBucket {
   expense: number;
 }
 
+/** Mirrors the backend's REAL_MONEY_FILTERS (src/services/analytics.py): a transaction
+ * only represents real, settled money if it's actually settled (not cho_xu_ly/that_bai —
+ * see api.ts's TxStatus) and isn't one leg of a transfer between the user's own accounts
+ * (that's not real income or expense at all, unlike a refund which nets against its
+ * original chi instead of being excluded outright). Every aggregator below filters
+ * through this first so a function added later doesn't have to remember both rules
+ * independently. */
+export function isRealMoney(tx: Transaction): boolean {
+  return tx.status === 'hoan_thanh' && !tx.is_internal_transfer;
+}
+
 /** Total refunded so far, keyed by the original `chi` transaction's id — a `thu` row
  * counts toward its linked_transaction_id's total regardless of which month the refund
  * itself landed in, mirroring the backend's category_spent_range
@@ -13,7 +24,7 @@ export interface MonthBucket {
 function refundedTotalsByChiId(transactions: Transaction[]): Map<number, number> {
   const totals = new Map<number, number>();
   for (const tx of transactions) {
-    if (tx.type === 'thu' && tx.linked_transaction_id) {
+    if (tx.type === 'thu' && tx.linked_transaction_id && isRealMoney(tx)) {
       totals.set(tx.linked_transaction_id, (totals.get(tx.linked_transaction_id) ?? 0) + tx.amount);
     }
   }
@@ -33,6 +44,7 @@ export function groupByMonth(transactions: Transaction[]): MonthBucket[] {
   const refundedTotals = refundedTotalsByChiId(transactions);
   const map = new Map<string, MonthBucket>();
   for (const tx of transactions) {
+    if (!isRealMoney(tx)) continue;
     const key = tx.tx_date.slice(0, 7);
     if (!map.has(key)) map.set(key, { month: key, income: 0, expense: 0 });
     const bucket = map.get(key)!;
@@ -66,7 +78,7 @@ export function groupExpensesByCategory(
   const refundedTotals = refundedTotalsByChiId(transactions);
   const totals = new Map<number | null, number>();
   for (const tx of transactions) {
-    if (tx.type !== 'chi') continue;
+    if (tx.type !== 'chi' || !isRealMoney(tx)) continue;
     if (period && !tx.tx_date.startsWith(period)) continue;
     const net = netExpenseAmount(tx, refundedTotals);
     if (net <= 0) continue;
@@ -175,7 +187,7 @@ export function estimateNextPayday(
   // A linked refund isn't a payday — excluded the same way groupByMonth excludes it
   // from income, so a refund landing near a real payday can't skew the detected day.
   const incomeDays = transactions
-    .filter(tx => tx.type === 'thu' && !tx.linked_transaction_id)
+    .filter(tx => tx.type === 'thu' && !tx.linked_transaction_id && isRealMoney(tx))
     .map(tx => Number(tx.tx_date.slice(8, 10)));
   if (incomeDays.length < 2) return null;
 
@@ -219,7 +231,7 @@ export function computeCashFlow(
   // in this period can be refunded by a thu landing in a later period and should still
   // net down here, same as groupByMonth/groupExpensesByCategory above.
   const refundedTotals = refundedTotalsByChiId(transactions);
-  const periodTx = transactions.filter(tx => tx.tx_date.startsWith(period));
+  const periodTx = transactions.filter(tx => tx.tx_date.startsWith(period) && isRealMoney(tx));
   const income = periodTx.filter(tx => tx.type === 'thu' && !tx.linked_transaction_id).reduce((s, tx) => s + tx.amount, 0);
   const totalExpense = periodTx.filter(tx => tx.type === 'chi').reduce((s, tx) => s + netExpenseAmount(tx, refundedTotals), 0);
 
@@ -244,13 +256,35 @@ export interface SafeToSpend {
   perDay: number;
   daysUntilPayday: number;
   payday: PaydayEstimate;
+  /** True when availableBalance (not the monthly cash-flow rate) was the tighter
+   * constraint — i.e. money committed to savings goals is the reason perDay is lower
+   * than cashFlow.free alone would suggest. */
+  limitedByGoalCommitment: boolean;
 }
 
 /** Safe daily spend for the rest of the cycle — the "free" slice of cash flow spread
- * evenly over the days left until payday. Null when payday can't be estimated. */
-export function computeSafeToSpend(cashFlow: CashFlowBreakdown, payday: PaydayEstimate | null): SafeToSpend | null {
+ * evenly over the days left until payday, capped so it never recommends spending more
+ * than what's actually available in the wallet once money committed to savings goals
+ * (available_balance from GET /wallet — see src/services/wallet.py's
+ * get_goal_committed_amount) is accounted for. Null when payday can't be estimated.
+ *
+ * availableBalance is a snapshot (stock), cashFlow.free is a monthly rate (flow) — the
+ * cap intentionally doesn't touch cashFlow.free/goalTarget's own math, it only bounds
+ * the final per-day number so a large one-time goal commitment can't be silently
+ * ignored just because this month's flow alone would allow more spending. */
+export function computeSafeToSpend(
+  cashFlow: CashFlowBreakdown, payday: PaydayEstimate | null, availableBalance?: number
+): SafeToSpend | null {
   if (!payday) return null;
-  return { perDay: Math.max(0, Math.floor(cashFlow.free / payday.daysUntil)), daysUntilPayday: payday.daysUntil, payday };
+  const flowPerDay = cashFlow.free / payday.daysUntil;
+  const balancePerDay = availableBalance !== undefined ? availableBalance / payday.daysUntil : Infinity;
+  const limitedByGoalCommitment = balancePerDay < flowPerDay;
+  return {
+    perDay: Math.max(0, Math.floor(Math.min(flowPerDay, balancePerDay))),
+    daysUntilPayday: payday.daysUntil,
+    payday,
+    limitedByGoalCommitment,
+  };
 }
 
 export interface Insight {

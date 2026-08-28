@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from src.db.models import Category, Role, Transaction, TxType, User
+from src.db.models import Category, Role, Transaction, TxStatus, TxType, User
 
 
 @pytest.mark.asyncio
@@ -205,6 +205,121 @@ async def test_link_refund_rejects_other_users_transaction(client_with_db):
     assert r.status_code == 404
 
 
+async def _seed_pending_transaction(session_factory, **overrides) -> int:
+    """No creation path (API, CSV, OCR, AI agent, SePay) ever produces a `cho_xu_ly` row
+    today — and hoan_thanh is terminal, so the API itself can't transition one into
+    pending either (see test_status_transition_rejects_leaving_terminal_states). Seeding
+    directly at the DB layer is the only way to get a transaction INTO pending state to
+    exercise what happens once it resolves — this is standing in for the future
+    active-payment feature (see models.py's TxStatus) that will create these for real."""
+    fields = {
+        "user_id": 1, "tx_date": date(2025, 8, 1), "description": "Đang chờ xử lý",
+        "type": TxType.thu, "amount": 100000, "status": TxStatus.cho_xu_ly,
+    }
+    fields.update(overrides)
+    async with session_factory() as session:
+        tx = Transaction(**fields)
+        session.add(tx)
+        await session.commit()
+        return tx.id
+
+
+@pytest.mark.asyncio
+async def test_status_transition_pending_to_completed_is_valid(client_with_db):
+    client, session_factory = client_with_db
+    tx_id = await _seed_pending_transaction(session_factory)
+
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"status": "hoan_thanh"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "hoan_thanh"
+
+
+@pytest.mark.asyncio
+async def test_status_transition_pending_to_failed_is_valid(client_with_db):
+    client, session_factory = client_with_db
+    tx_id = await _seed_pending_transaction(session_factory)
+
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"status": "that_bai"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "that_bai"
+
+
+@pytest.mark.asyncio
+async def test_status_transition_rejects_leaving_terminal_states(client):
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Nạp tiền", "type": "thu", "amount": 100000},
+    )
+    tx_id = r.json()["id"]  # created hoan_thanh — already terminal
+
+    # hoan_thanh can't be moved back to pending or forward to failed.
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"status": "cho_xu_ly"})
+    assert r.status_code == 400
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"status": "that_bai"})
+    assert r.status_code == 400
+
+    # that_bai is likewise terminal — can't be revived back to pending or completed.
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"status": "cho_xu_ly"})
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_pending_and_failed_transactions_excluded_from_budget_spent(client_with_db):
+    client, session_factory = client_with_db
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Mua sắm", "type": "chi", "category_id": 1, "amount": -300000},
+    )
+    r = await client.post("/api/v1/budgets", json={"category_id": 1, "period": "2025-08", "limit_amount": 1000000})
+    budget_id = r.json()["id"]
+    r = await client.get("/api/v1/budgets", params={"period": "2025-08"})
+    assert r.json()[0]["spent"] == 300000
+
+    # A pending (not yet settled) expense shouldn't count as real spend at all.
+    pending_id = await _seed_pending_transaction(
+        session_factory, category_id=1, type=TxType.chi, amount=-50000, description="Đang xử lý"
+    )
+    r = await client.get("/api/v1/budgets", params={"period": "2025-08"})
+    assert r.json()[0]["spent"] == 300000  # unchanged — the pending row doesn't count yet
+
+    # Nor should one that ultimately failed.
+    r = await client.put(f"/api/v1/transactions/{pending_id}", json={"status": "that_bai"})
+    assert r.status_code == 200
+    r = await client.get("/api/v1/budgets", params={"period": "2025-08"})
+    assert r.json()[0]["spent"] == 300000
+
+    await client.delete(f"/api/v1/budgets/{budget_id}")
+
+
+@pytest.mark.asyncio
+async def test_internal_transfer_excluded_from_income_and_expense(client):
+    """A transfer between two of the user's own accounts must net out of both sides of
+    the overall budget's income/expense — it's not real spending or real income."""
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Chuyển sang TK khác", "type": "chi", "amount": -1000000},
+    )
+    chi_id = r.json()["id"]
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Nhận từ TK kia", "type": "thu", "amount": 1000000},
+    )
+    thu_id = r.json()["id"]
+
+    r = await client.put("/api/v1/budgets/overall", json={"period": "2025-08", "limit_amount": 5000000})
+    assert r.status_code == 200
+    assert r.json()["spent"] == 1000000  # counted as real spend before being flagged
+
+    r = await client.put(f"/api/v1/transactions/{chi_id}", json={"is_internal_transfer": True})
+    assert r.status_code == 200
+    assert r.json()["is_internal_transfer"] is True
+    r = await client.put(f"/api/v1/transactions/{thu_id}", json={"is_internal_transfer": True})
+    assert r.status_code == 200
+
+    r = await client.get("/api/v1/budgets/overall", params={"period": "2025-08"})
+    assert r.json()["spent"] == 0
+
+
 @pytest.mark.asyncio
 async def test_overall_budget_flow(client):
     r = await client.get("/api/v1/budgets/overall", params={"period": "2025-08"})
@@ -264,6 +379,36 @@ async def test_goal_flow(client):
     r = await client.delete(f"/api/v1/goals/{goal_id}")
     assert r.status_code == 204
     assert (await client.get("/api/v1/goals")).json() == []
+
+
+@pytest.mark.asyncio
+async def test_create_goal_without_deadline_has_no_feasibility_warning(client):
+    r = await client.post("/api/v1/goals", json={"name": "Quỹ khẩn cấp", "target_amount": 1_000_000})
+    assert r.status_code == 201
+    assert r.json()["feasibility_warning"] is None
+
+
+@pytest.mark.asyncio
+async def test_create_goal_with_deadline_returns_warning_but_still_creates_it(client):
+    # No wallet balance at all (0đ, fixture seeds no transactions) — any positive
+    # target with a deadline is immediately infeasible by balance, but creation must
+    # never be blocked by this — it's advisory only.
+    r = await client.post(
+        "/api/v1/goals", json={"name": "Mua nhà", "target_amount": 5_000_000_000, "deadline": "2027-01-01"}
+    )
+    assert r.status_code == 201
+    body = r.json()
+    assert body["feasibility_warning"] is not None
+    assert "vượt quá số dư ví" in body["feasibility_warning"]
+    # Regression: the goal is already committed to the DB by the time feasibility is
+    # checked, so the check must exclude the goal's own id — otherwise its remaining
+    # amount gets counted twice (once via the DB query, once via the explicit total).
+    assert "5,000,000,000đ" in body["feasibility_warning"]
+    assert "10,000,000,000đ" not in body["feasibility_warning"]
+
+    # Still actually created despite the warning.
+    r2 = await client.get("/api/v1/goals")
+    assert len(r2.json()) == 1
 
 
 async def _seed_other_users_personal_category(session_factory) -> int:

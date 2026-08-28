@@ -2,7 +2,7 @@ import json
 from datetime import date
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 
 from src.config import get_settings
 from src.db.base import AsyncSessionLocal
@@ -13,12 +13,14 @@ from src.db.models import (
     Budget,
     Category,
     ClassificationStatus,
+    Goal,
     OverallBudget,
-    Transaction,
     TxType,
 )
+from src.services.analytics import category_spent_range
 from src.services.categorization import suggest_category_for_transaction
-from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
+from src.services.goal_feasibility import build_feasibility_warning, check_goal_feasibility
+from src.services.notifications import evaluate_budget_notification, evaluate_goal_notification, evaluate_overall_budget_notification
 from src.services.period import period_bounds
 
 
@@ -132,21 +134,10 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
 
             start, end = period_bounds(period)
             if category is not None:
-                spent = await session.scalar(
-                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                        Transaction.user_id == user_id,
-                        Transaction.category_id == category.id,
-                        Transaction.type == TxType.chi,
-                        Transaction.tx_date.between(start, end),
-                    )
-                )
+                spent = await category_spent_range(session, user_id, category.id, start, end)
                 await evaluate_budget_notification(session, user_id, category.id, period)
             else:
-                spent = await session.scalar(
-                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
-                        Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end)
-                    )
-                )
+                spent = await category_spent_range(session, user_id, None, start, end)
                 await evaluate_overall_budget_notification(session, user_id, period)
 
         remaining = new_limit_amount - spent
@@ -202,6 +193,16 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
         lịch chọn ngày để bấm. Nếu câu trả lời của bạn sắp chứa một câu hỏi về ngày/hạn, đó chính
         là dấu hiệu phải gọi `request_user_input` ngay lượt này thay vì viết câu hỏi đó ra.
 
+        Nếu người dùng nói hạn theo KHOẢNG THỜI GIAN thay vì ngày cụ thể (ví dụ "tiết kiệm
+        trong 6 tháng", "trong 2 tuần nữa"), TỰ TÍNH `deadline` = ngày hệ thống hiện tại
+        (trong system prompt) cộng thêm đúng khoảng đó rồi gọi thẳng công cụ này — không cần
+        hỏi lại qua `request_user_input` trong trường hợp đó, vì người dùng đã nói rõ đủ.
+
+        Công cụ tự kiểm tra tính khả thi (theo nhịp để dành trung bình thật VÀ theo tổng số
+        dư ví so với mọi mục tiêu đang có) trước khi tạo đề xuất — nếu không khả thi, câu trả
+        lời trả về sẽ nói rõ lý do; PHẢI đọc và hỏi lại người dùng có muốn giữ nguyên không,
+        không tự ý sửa lại số tiền/hạn thay người dùng.
+
         Args:
             name: Tên mục tiêu tiết kiệm (ví dụ: "Mua xe máy").
             target_amount: Số tiền mục tiêu cần đạt được (VND nguyên, dương).
@@ -243,11 +244,66 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             await session.commit()
             await session.refresh(proposal)
 
+            feasibility = await check_goal_feasibility(session, user_id, target_amount, 0, parsed_deadline)
+
+        warning_text = build_feasibility_warning(feasibility)
+        warning = f" ⚠️ CẢNH BÁO CHƯA CHẮC KHẢ THI: {warning_text}. Bạn vẫn muốn giữ nguyên chứ?" if warning_text else ""
+
         return (
             f"Đã tạo đề xuất #{proposal.id}: tạo mục tiêu tiết kiệm '{name}' với số tiền mục tiêu "
             f"{target_amount:,}đ, hạn {deadline_display}. Đề xuất đang chờ bạn phê duyệt trong khung chat — "
-            "chưa có gì được tạo."
+            "chưa có gì được tạo." + warning
         )
+
+    @tool(response_format="content_and_artifact")
+    async def contribute_to_goal(goal_name: str, amount: int) -> tuple[str, dict]:
+        """Ghi nhận NGAY việc người dùng để dành thêm tiền vào một mục tiêu tiết kiệm đã có
+        — không qua HITL, giống `create_or_update_budget`: đây chỉ là con số theo dõi tiến độ,
+        KHÔNG di chuyển tiền hay tạo giao dịch thật nào, nên áp dụng ngay thay vì bắt người
+        dùng phê duyệt thêm. Dùng khi người dùng nói kiểu "tôi vừa để dành 2 triệu cho mục
+        tiêu mua xe", "góp thêm 500k vào quỹ du lịch".
+
+        LƯU Ý: vì không phải tiền di chuyển thật, số dư VÍ không đổi — nhưng "số dư khả dụng"
+        (số tiền thật sự tự do để chi, đã trừ phần còn thiếu của các mục tiêu có hạn) sẽ TĂNG
+        lên đúng bằng số tiền vừa góp, vì phần còn thiếu của mục tiêu đó giảm đi. Nói rõ điều
+        này khi trả lời nếu mục tiêu có hạn hoàn thành.
+
+        Args:
+            goal_name: Tên mục tiêu tiết kiệm cần góp thêm tiền (ví dụ "Mua xe máy").
+            amount: Số tiền góp thêm (VND nguyên, dương).
+        """
+        if amount <= 0:
+            return "Số tiền góp thêm phải lớn hơn 0.", {}
+
+        async with AsyncSessionLocal() as session:
+            goals = (await session.scalars(select(Goal).where(Goal.user_id == user_id))).all()
+            goal = next((g for g in goals if g.name.lower() == goal_name.lower()), None)
+            if goal is None:
+                return f"Không tìm thấy mục tiêu tiết kiệm '{goal_name}'.", {}
+
+            old_saved = goal.saved_amount
+            goal.saved_amount += amount
+            await session.commit()
+            await evaluate_goal_notification(session, user_id, goal.id)
+
+            remaining_note = ""
+            if goal.deadline is not None:
+                remaining_note = (
+                    f" Số dư khả dụng của bạn vừa tăng thêm {amount:,}đ vì phần còn thiếu của mục tiêu này giảm."
+                )
+
+            all_goals = (await session.scalars(select(Goal).where(Goal.user_id == user_id))).all()
+            points = [
+                {"label": g.name, "value": g.saved_amount, "target": g.target_amount}
+                for g in sorted(all_goals, key=lambda g: g.saved_amount / g.target_amount if g.target_amount else 0)
+            ]
+
+        pct = round(goal.saved_amount / goal.target_amount * 100) if goal.target_amount else 0
+        content = (
+            f"Đã góp thêm {amount:,}đ vào mục tiêu '{goal.name}' — từ {old_saved:,}đ lên {goal.saved_amount:,}đ "
+            f"({pct}% mục tiêu {goal.target_amount:,}đ)." + remaining_note
+        )
+        return content, {"chart_type": "bar", "title": "Tiến độ mục tiêu tiết kiệm", "data": points}
 
     @tool
     async def propose_create_transaction(
@@ -431,6 +487,7 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
     return [
         create_or_update_budget,
         propose_create_goal,
+        contribute_to_goal,
         propose_create_transaction,
         propose_create_category,
     ]

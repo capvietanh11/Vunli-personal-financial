@@ -3,8 +3,20 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models import Category, Transaction, TxType
+from src.db.models import Category, Transaction, TxStatus, TxType
 from src.services.period import period_bounds
+
+# Shared "this row is real, settled money" gate — excludes transactions that haven't
+# actually settled (cho_xu_ly/that_bai; see models.py's TxStatus — infrastructure ahead
+# of an active-payment feature, no creation path reaches these today) and internal
+# transfers between the user's own accounts (not real income or expense at all, unlike a
+# refund which nets against its original chi rather than being excluded outright).
+# Applied to every income/expense aggregation query in this file (and, where a query
+# can't go through one of these helpers, imported directly by callers like ui_tools.py)
+# so it doesn't have to be remembered independently at each call site. NOT for balance
+# queries (src/services/wallet.py) — a specific account's balance must still reflect an
+# internal transfer's own leg, only the status half of this applies there.
+REAL_MONEY_FILTERS = (Transaction.status == TxStatus.hoan_thanh, Transaction.is_internal_transfer.is_(False))
 
 WEEK_BUCKET_DAY_RANGES = ["1-7", "8-14", "15-21", "22-cuối tháng"]
 
@@ -55,7 +67,10 @@ async def category_spent_range(
     refund shows the corrected number, the same way a real ledger would. Floored at 0
     so an over-refund (edge case, not expected in normal use) can't show negative
     spend."""
-    filters = [Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end)]
+    filters = [
+        Transaction.user_id == user_id, Transaction.type == TxType.chi, Transaction.tx_date.between(start, end),
+        *REAL_MONEY_FILTERS,
+    ]
     if category_id is not None:
         filters.append(Transaction.category_id == category_id)
     chi_ids = select(Transaction.id).where(*filters)
@@ -65,7 +80,7 @@ async def category_spent_range(
     )
     refunded = await session.scalar(
         select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-            Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids)
+            Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids), *REAL_MONEY_FILTERS
         )
     )
     return max(int(gross or 0) - int(refunded or 0), 0)
@@ -80,7 +95,7 @@ async def net_chi_rows(
     building a per-month/per-day time series (the AI chat's chart tools) who need one
     netted number per transaction rather than one pre-aggregated total. category_id=None
     means all categories; start/end=None means no date bound on the chi side."""
-    filters = [Transaction.user_id == user_id, Transaction.type == TxType.chi]
+    filters = [Transaction.user_id == user_id, Transaction.type == TxType.chi, *REAL_MONEY_FILTERS]
     if category_id is not None:
         filters.append(Transaction.category_id == category_id)
     if start is not None and end is not None:
@@ -93,7 +108,7 @@ async def net_chi_rows(
     refund_rows = (
         await session.execute(
             select(Transaction.linked_transaction_id, Transaction.amount).where(
-                Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids)
+                Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_ids), *REAL_MONEY_FILTERS
             )
         )
     ).all()
@@ -117,6 +132,7 @@ async def income_expense_totals_range(session: AsyncSession, user_id: int, start
             Transaction.type == TxType.thu,
             Transaction.tx_date.between(start, end),
             Transaction.linked_transaction_id.is_(None),
+            *REAL_MONEY_FILTERS,
         )
     )
     expense = await category_spent_range(session, user_id, None, start, end)
@@ -150,6 +166,7 @@ async def spending_by_category_range(
                 Transaction.user_id == user_id,
                 Transaction.type == TxType.chi,
                 Transaction.tx_date.between(start, end),
+                *REAL_MONEY_FILTERS,
             )
         )
     ).all()
@@ -166,7 +183,9 @@ async def spending_by_category_range(
         refund_rows = (
             await session.execute(
                 select(Transaction.linked_transaction_id, Transaction.amount).where(
-                    Transaction.type == TxType.thu, Transaction.linked_transaction_id.in_(chi_id_to_name.keys())
+                    Transaction.type == TxType.thu,
+                    Transaction.linked_transaction_id.in_(chi_id_to_name.keys()),
+                    *REAL_MONEY_FILTERS,
                 )
             )
         ).all()
@@ -210,20 +229,23 @@ async def recent_monthly_averages(
     income_rows = (
         await session.execute(
             select(Transaction.tx_date, Transaction.amount).where(
-                Transaction.user_id == user_id, Transaction.type == TxType.thu
+                Transaction.user_id == user_id,
+                Transaction.type == TxType.thu,
+                Transaction.linked_transaction_id.is_(None),
+                *REAL_MONEY_FILTERS,
             )
         )
     ).all()
     expense_rows = (
         await session.execute(
-            select(Transaction, Category.name)
+            select(Transaction.id, Transaction.tx_date, Transaction.amount, Category.name)
             .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(Transaction.user_id == user_id, Transaction.type == TxType.chi)
+            .where(Transaction.user_id == user_id, Transaction.type == TxType.chi, *REAL_MONEY_FILTERS)
         )
     ).all()
 
     all_months = {tx_date.strftime("%Y-%m") for tx_date, _ in income_rows} | {
-        tx.tx_date.strftime("%Y-%m") for tx, _ in expense_rows
+        tx_date.strftime("%Y-%m") for _, tx_date, _, _ in expense_rows
     }
     all_months.discard(exclude_period)
     months_with_data = sorted(all_months)[-max_months:]
@@ -233,12 +255,31 @@ async def recent_monthly_averages(
 
     income_total = sum(amount for tx_date, amount in income_rows if tx_date.strftime("%Y-%m") in month_set)
 
+    # Net each chi row against its own linked refunds (same rule as category_spent_range)
+    # before bucketing by category — a fully-refunded purchase shouldn't inflate the
+    # category's "typical spend" baseline any more than it should inflate a live total.
+    in_scope_ids = [tx_id for tx_id, tx_date, _, _ in expense_rows if tx_date.strftime("%Y-%m") in month_set]
+    refunded: dict[int, int] = {}
+    if in_scope_ids:
+        refund_rows = (
+            await session.execute(
+                select(Transaction.linked_transaction_id, Transaction.amount).where(
+                    Transaction.type == TxType.thu,
+                    Transaction.linked_transaction_id.in_(in_scope_ids),
+                    *REAL_MONEY_FILTERS,
+                )
+            )
+        ).all()
+        for linked_id, refund_amount in refund_rows:
+            refunded[linked_id] = refunded.get(linked_id, 0) + refund_amount
+
     expense_totals: dict[str, int] = {}
-    for tx, cat_name in expense_rows:
-        if tx.tx_date.strftime("%Y-%m") not in month_set:
+    for tx_id, tx_date, amount, cat_name in expense_rows:
+        if tx_date.strftime("%Y-%m") not in month_set:
             continue
         name = cat_name or "Khác"
-        expense_totals[name] = expense_totals.get(name, 0) + abs(tx.amount)
+        net_amount = max(abs(amount) - refunded.get(tx_id, 0), 0)
+        expense_totals[name] = expense_totals.get(name, 0) + net_amount
 
     n = len(months_with_data)
     avg_income = round(income_total / n)
@@ -259,13 +300,7 @@ async def detect_overspend_pattern(
 
     Returns None when there isn't enough history (< MIN_MONTHS_FOR_PATTERN completed
     months) or no bucket stands out past PATTERN_THRESHOLD_PCT."""
-    rows = (
-        await session.execute(
-            select(Transaction.tx_date, Transaction.amount).where(
-                Transaction.user_id == user_id, Transaction.type == TxType.chi
-            )
-        )
-    ).all()
+    rows = await net_chi_rows(session, user_id)
 
     all_months = {tx_date.strftime("%Y-%m") for tx_date, _ in rows}
     all_months.discard(exclude_period)
@@ -275,10 +310,10 @@ async def detect_overspend_pattern(
     month_set = set(months_used)
 
     bucket_totals = [0, 0, 0, 0]
-    for tx_date, amount in rows:
+    for tx_date, net_amount in rows:
         if tx_date.strftime("%Y-%m") not in month_set:
             continue
-        bucket_totals[_week_bucket(tx_date.day)] += abs(amount)
+        bucket_totals[_week_bucket(tx_date.day)] += net_amount
 
     n = len(months_used)
     bucket_avgs = [round(total / n) for total in bucket_totals]
@@ -313,7 +348,12 @@ async def detect_payday(session: AsyncSession, user_id: int) -> int | None:
     instead of requiring an exact day match."""
     rows = (
         await session.execute(
-            select(Transaction.tx_date).where(Transaction.user_id == user_id, Transaction.type == TxType.thu)
+            select(Transaction.tx_date).where(
+                Transaction.user_id == user_id,
+                Transaction.type == TxType.thu,
+                Transaction.linked_transaction_id.is_(None),
+                *REAL_MONEY_FILTERS,
+            )
         )
     ).all()
     days = [tx_date.day for (tx_date,) in rows]
@@ -347,13 +387,7 @@ async def detect_payday_spending_spike(
     if payday is None:
         return None
 
-    rows = (
-        await session.execute(
-            select(Transaction.tx_date, Transaction.amount).where(
-                Transaction.user_id == user_id, Transaction.type == TxType.chi
-            )
-        )
-    ).all()
+    rows = await net_chi_rows(session, user_id)
     all_months = {tx_date.strftime("%Y-%m") for tx_date, _ in rows}
     all_months.discard(exclude_period)
     months_used = sorted(all_months)[-max_months:]
@@ -366,13 +400,13 @@ async def detect_payday_spending_spike(
     rest_days = max(31 - window_days, 1)
 
     window_total, rest_total = 0, 0
-    for tx_date, amount in rows:
+    for tx_date, net_amount in rows:
         if tx_date.strftime("%Y-%m") not in month_set:
             continue
         if payday <= tx_date.day <= window_end_day:
-            window_total += abs(amount)
+            window_total += net_amount
         else:
-            rest_total += abs(amount)
+            rest_total += net_amount
 
     n = len(months_used)
     window_avg_per_day = window_total / n / window_days
@@ -403,16 +437,8 @@ async def detect_small_purchase_streak(
     transactions, no model involved."""
     today = today or date.today()
     window_start = today - timedelta(days=SMALL_PURCHASE_STREAK_WINDOW_DAYS - 1)
-    rows = (
-        await session.execute(
-            select(Transaction.amount).where(
-                Transaction.user_id == user_id,
-                Transaction.type == TxType.chi,
-                Transaction.tx_date.between(window_start, today),
-            )
-        )
-    ).all()
-    small_amounts = [abs(amount) for (amount,) in rows if abs(amount) <= SMALL_PURCHASE_MAX_AMOUNT]
+    rows = await net_chi_rows(session, user_id, start=window_start, end=today)
+    small_amounts = [net_amount for _, net_amount in rows if net_amount <= SMALL_PURCHASE_MAX_AMOUNT]
     if len(small_amounts) < SMALL_PURCHASE_STREAK_MIN_COUNT:
         return None
 

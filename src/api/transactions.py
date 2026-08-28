@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.base import get_db
-from src.db.models import Transaction, TxType, User
+from src.db.models import Transaction, TxStatus, TxType, User
 from src.models.schemas import TransactionCreate, TransactionOut, TransactionUpdate
 from src.services.auth import get_current_user
 from src.services.categories import resolve_owned_category_id
@@ -48,6 +48,28 @@ async def _resolve_refund_link(
     if original.type != TxType.chi:
         raise HTTPException(status_code=400, detail="Chỉ có thể liên kết hoàn tiền với một giao dịch Chi")
     return original.id
+
+
+# hoan_thanh/that_bai are terminal — a settled or failed transaction doesn't go back to
+# pending. cho_xu_ly can only resolve one way or the other. Same value -> same value is
+# allowed (a no-op update shouldn't error).
+_VALID_STATUS_TRANSITIONS: dict[TxStatus, set[TxStatus]] = {
+    TxStatus.cho_xu_ly: {TxStatus.cho_xu_ly, TxStatus.hoan_thanh, TxStatus.that_bai},
+    TxStatus.hoan_thanh: {TxStatus.hoan_thanh},
+    TxStatus.that_bai: {TxStatus.that_bai},
+}
+
+
+def _resolve_status_transition(current: TxStatus, new: TxStatus) -> TxStatus:
+    """Validates a TransactionUpdate.status change against the transition rules above —
+    infrastructure ahead of an active-payment feature (see models.py's TxStatus), not
+    reachable from any transaction-creation flow today, but a manual PUT could otherwise
+    move a settled/failed row back to pending with no rule stopping it."""
+    if new not in _VALID_STATUS_TRANSITIONS.get(current, set()):
+        raise HTTPException(
+            status_code=400, detail=f"Không thể chuyển trạng thái từ '{current.value}' sang '{new.value}'"
+        )
+    return new
 
 
 @router.get("/transactions", response_model=list[TransactionOut])
@@ -106,6 +128,8 @@ async def update_transaction(
         updates["linked_transaction_id"] = await _resolve_refund_link(
             db, updates["linked_transaction_id"], user.id, tx.id, resolved_type
         )
+    if "status" in updates:
+        updates["status"] = _resolve_status_transition(tx.status, updates["status"])
     if "is_cash" in updates:
         is_cash = updates.pop("is_cash")
         if is_cash:

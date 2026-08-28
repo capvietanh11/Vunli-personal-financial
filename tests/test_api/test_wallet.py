@@ -1,4 +1,8 @@
+from datetime import date
+
 import pytest
+
+from src.db.models import Transaction, TxStatus, TxType
 
 
 @pytest.mark.asyncio
@@ -38,6 +42,45 @@ async def test_withdraw_wallet_decreases_balance(client_with_db):
     r = await client.post("/api/v1/wallet/transfer", json={"amount": 300_000, "direction": "out"})
     assert r.status_code == 200
     assert r.json()["balance"] == 700_000
+
+
+@pytest.mark.asyncio
+async def test_wallet_balance_excludes_pending_and_failed(client_with_db):
+    """No creation path produces a `cho_xu_ly` row today (and hoan_thanh is terminal, so
+    the API can't transition an existing row into pending either) — seeded directly at
+    the DB layer, standing in for the future active-payment feature that will create
+    these for real (see models.py's TxStatus)."""
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        tx = Transaction(
+            user_id=1, tx_date=date(2025, 8, 1), description="Đang xử lý", type=TxType.thu,
+            amount=1_000_000, status=TxStatus.cho_xu_ly,
+        )
+        session.add(tx)
+        await session.commit()
+
+    r = await client.get("/api/v1/wallet")
+    assert r.json()["balance"] == 0  # not yet settled — shouldn't count toward balance
+
+
+@pytest.mark.asyncio
+async def test_wallet_balance_still_includes_internal_transfer_legs(client_with_db):
+    """Unlike income/expense reporting (which excludes internal transfers entirely so
+    they don't look like real spend/income), the wallet's own balance must still reflect
+    a transfer leg — the money genuinely left this account, regardless of where it went."""
+    client, _ = client_with_db
+    r = await client.post(
+        "/api/v1/transactions",
+        json={"tx_date": "2025-08-01", "description": "Chuyển sang TK khác", "type": "chi", "amount": -400_000},
+    )
+    tx_id = r.json()["id"]
+    r = await client.get("/api/v1/wallet")
+    assert r.json()["balance"] == -400_000
+
+    r = await client.put(f"/api/v1/transactions/{tx_id}", json={"is_internal_transfer": True})
+    assert r.status_code == 200
+    r = await client.get("/api/v1/wallet")
+    assert r.json()["balance"] == -400_000  # still reflected — not excluded like a report total would be
 
 
 @pytest.mark.asyncio
@@ -133,3 +176,58 @@ async def test_updating_is_cash_to_false_unlinks_the_cash_account(client_with_db
     # — only the cash breakdown changes.
     assert r.json()["balance"] == -50_000
     assert r.json()["cash"]["balance"] == 0
+
+
+@pytest.mark.asyncio
+async def test_available_balance_equals_balance_with_no_goals(client_with_db):
+    client, _ = client_with_db
+    await client.post("/api/v1/wallet/transfer", json={"amount": 1_000_000, "direction": "in"})
+    r = await client.get("/api/v1/wallet")
+    body = r.json()
+    assert body["available_balance"] == body["balance"] == 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_available_balance_ignores_goal_without_deadline(client_with_db):
+    client, _ = client_with_db
+    await client.post("/api/v1/wallet/transfer", json={"amount": 1_000_000, "direction": "in"})
+    await client.post("/api/v1/goals", json={"name": "Không hạn", "target_amount": 800_000})
+
+    r = await client.get("/api/v1/wallet")
+    body = r.json()
+    assert body["available_balance"] == body["balance"] == 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_available_balance_deducts_remaining_amount_of_goal_with_deadline(client_with_db):
+    client, _ = client_with_db
+    await client.post("/api/v1/wallet/transfer", json={"amount": 5_000_000, "direction": "in"})
+    r = await client.post("/api/v1/goals", json={"name": "Mua xe máy", "target_amount": 2_000_000, "deadline": "2027-01-01"})
+    assert r.status_code == 201
+
+    r = await client.get("/api/v1/wallet")
+    body = r.json()
+    assert body["balance"] == 5_000_000
+    # saved_amount is 0 at creation, so the FULL target is reserved — not just what's
+    # already saved.
+    assert body["available_balance"] == 3_000_000
+
+
+@pytest.mark.asyncio
+async def test_available_balance_increases_after_goal_contribution(client_with_db):
+    client, _ = client_with_db
+    await client.post("/api/v1/wallet/transfer", json={"amount": 5_000_000, "direction": "in"})
+    r = await client.post("/api/v1/goals", json={"name": "Mua xe máy", "target_amount": 2_000_000, "deadline": "2027-01-01"})
+    goal_id = r.json()["id"]
+
+    r = await client.get("/api/v1/wallet")
+    assert r.json()["available_balance"] == 3_000_000
+
+    # Contributing shrinks the remaining/unfunded amount, which grows the available
+    # balance — even though the real wallet balance itself never moves.
+    await client.patch(f"/api/v1/goals/{goal_id}/contribute", json={"amount": 500_000})
+
+    r = await client.get("/api/v1/wallet")
+    body = r.json()
+    assert body["balance"] == 5_000_000
+    assert body["available_balance"] == 3_500_000

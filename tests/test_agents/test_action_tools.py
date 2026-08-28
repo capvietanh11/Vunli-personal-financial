@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 import pytest
 import pytest_asyncio
@@ -191,6 +192,89 @@ async def test_propose_create_goal_rejects_invalid_date(seeded_session_factory):
 
     async with seeded_session_factory() as session:
         assert (await session.execute(select(AuditLog))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_propose_create_goal_warns_when_infeasible_by_balance(seeded_session_factory):
+    # Fixture seeds no transactions at all — wallet balance is 0đ, so any positive
+    # target immediately exceeds it. Deadline far in the future keeps the pace signal
+    # out of it (no income/expense history at all -> "can't assess", not "fails").
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_goal")
+
+    result = await propose.ainvoke({"name": "Mua nhà", "target_amount": 5_000_000, "deadline": "2030-01-01"})
+    assert "đề xuất #" in result  # still proposes — warning never blocks
+    assert "⚠️ CẢNH BÁO CHƯA CHẮC KHẢ THI" in result
+    assert "vượt quá số dư ví" in result
+
+    async with seeded_session_factory() as session:
+        # The proposal itself is still created despite the warning.
+        proposal = (await session.execute(select(AuditLog))).scalar_one()
+        assert proposal.approval == ApprovalStatus.pending
+
+
+@pytest.mark.asyncio
+async def test_propose_create_goal_no_warning_when_feasible(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date(2026, 1, 1), description="Lương", type=TxType.thu, amount=100_000_000))
+        await session.commit()
+
+    tools = build_action_tools(user_id=1)
+    propose = next(t for t in tools if t.name == "propose_create_goal")
+
+    result = await propose.ainvoke({"name": "Quỹ khẩn cấp", "target_amount": 5_000_000, "deadline": "2030-01-01"})
+    assert "⚠️" not in result
+
+
+@pytest.mark.asyncio
+async def test_contribute_to_goal_applies_immediately_and_updates_saved_amount(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(Goal(id=1, user_id=1, name="Mua xe máy", target_amount=10_000_000, saved_amount=2_000_000, deadline=date(2030, 1, 1)))
+        await session.commit()
+
+    tools = build_action_tools(user_id=1)
+    content, artifact = await _tool(tools, "contribute_to_goal").coroutine(goal_name="mua xe máy", amount=1_000_000)  # case-insensitive lookup
+
+    assert "2,000,000đ" in content
+    assert "3,000,000đ" in content
+    assert "30%" in content  # 3,000,000 / 10,000,000
+    assert "Số dư khả dụng" in content  # goal has a deadline -> remaining note included
+    assert artifact["chart_type"] == "bar"
+    assert {"label": "Mua xe máy", "value": 3_000_000, "target": 10_000_000} in artifact["data"]
+
+    async with seeded_session_factory() as session:
+        goal = (await session.execute(select(Goal))).scalar_one()
+        assert goal.saved_amount == 3_000_000
+
+        # No real money moved — contribute_to_goal must never create a Transaction.
+        assert (await session.execute(select(Transaction))).scalars().first() is None
+
+
+@pytest.mark.asyncio
+async def test_contribute_to_goal_without_deadline_omits_available_balance_note(seeded_session_factory):
+    async with seeded_session_factory() as session:
+        session.add(Goal(id=1, user_id=1, name="Quỹ khẩn cấp", target_amount=10_000_000, saved_amount=0, deadline=None))
+        await session.commit()
+
+    tools = build_action_tools(user_id=1)
+    content, _ = await _tool(tools, "contribute_to_goal").coroutine(goal_name="Quỹ khẩn cấp", amount=500_000)
+    assert "Số dư khả dụng" not in content
+
+
+@pytest.mark.asyncio
+async def test_contribute_to_goal_unknown_goal(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    content, artifact = await _tool(tools, "contribute_to_goal").coroutine(goal_name="Không tồn tại", amount=500_000)
+    assert "Không tìm thấy mục tiêu" in content
+    assert artifact == {}
+
+
+@pytest.mark.asyncio
+async def test_contribute_to_goal_rejects_non_positive_amount(seeded_session_factory):
+    tools = build_action_tools(user_id=1)
+    content, artifact = await _tool(tools, "contribute_to_goal").coroutine(goal_name="Bất kỳ", amount=0)
+    assert "phải lớn hơn 0" in content
+    assert artifact == {}
 
 
 @pytest.mark.asyncio

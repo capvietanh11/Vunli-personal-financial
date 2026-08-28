@@ -20,8 +20,10 @@ present in /admin/stats's cost_today_usd. New code, so it's done right here.
 """
 
 import hashlib
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,48 +63,107 @@ async def _active_user_ids_since(db: AsyncSession, since: datetime | None) -> se
     return tx_ids | chat_ids
 
 
-async def get_user_metrics(db: AsyncSession, days: int = 30) -> UserMetricsOut:
+def _as_date(value: date | str) -> date:
+    """`func.date(...)` comes back as a native `date` on some drivers and an ISO
+    string on others — normalize before using it in date arithmetic/bisect."""
+    return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+
+def _bucket_ranges(today: date, granularity: Literal["day", "week", "month"], periods: int) -> list[tuple[date, date]]:
+    """`periods` contiguous (start_inclusive, end_exclusive) buckets, oldest first,
+    the most recent one ending the day after `today`. Month buckets are calendar
+    months (so admins read "Tháng 8" the way they'd expect); day/week buckets are
+    fixed-size windows ending today, since there's no natural calendar anchor for those."""
+    if granularity == "day":
+        start = today - timedelta(days=periods - 1)
+        return [(start + timedelta(days=i), start + timedelta(days=i + 1)) for i in range(periods)]
+    if granularity == "week":
+        end = today + timedelta(days=1)
+        ranges = []
+        for _ in range(periods):
+            start = end - timedelta(days=7)
+            ranges.append((start, end))
+            end = start
+        ranges.reverse()
+        return ranges
+    # month: walk back `periods` calendar months from the current one
+    ranges = []
+    year, month = today.year, today.month
+    for _ in range(periods):
+        start = date(year, month, 1)
+        end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+        ranges.append((start, end))
+        month -= 1
+        if month == 0:
+            month, year = 12, year - 1
+    ranges.reverse()
+    return ranges
+
+
+def _bucket_index(d: date, bucket_starts: list[date]) -> int | None:
+    idx = bisect_right(bucket_starts, d) - 1
+    return idx if idx >= 0 else None
+
+
+async def get_user_metrics(
+    db: AsyncSession, granularity: Literal["day", "week", "month"] = "day", periods: int = 30
+) -> UserMetricsOut:
     today = datetime.utcnow().date()
-    start_day = today - timedelta(days=days - 1)
-    start_dt = datetime.combine(start_day, time.min)
+    bucket_ranges = _bucket_ranges(today, granularity, periods)
+    bucket_starts = [start for start, _ in bucket_ranges]
+    start_dt = datetime.combine(bucket_ranges[0][0], time.min)
+    end_dt = datetime.combine(bucket_ranges[-1][1], time.min)
 
     new_rows = (
         await db.execute(
             select(func.date(User.created_at), func.count(User.id))
-            .where(User.created_at >= start_dt)
+            .where(User.created_at >= start_dt, User.created_at < end_dt)
             .group_by(func.date(User.created_at))
         )
     ).all()
-    new_by_day = {str(d): c for d, c in new_rows}
+    new_by_bucket: dict[int, int] = defaultdict(int)
+    for d, c in new_rows:
+        idx = _bucket_index(_as_date(d), bucket_starts)
+        if idx is not None:
+            new_by_bucket[idx] += c
 
     tx_rows = (
         await db.execute(
-            select(Transaction.user_id, func.date(Transaction.created_at)).where(Transaction.created_at >= start_dt)
+            select(Transaction.user_id, func.date(Transaction.created_at)).where(
+                Transaction.created_at >= start_dt, Transaction.created_at < end_dt
+            )
         )
     ).all()
     chat_rows = (
         await db.execute(
             select(ChatMessage.user_id, func.date(ChatMessage.created_at)).where(
-                ChatMessage.created_at >= start_dt, ChatMessage.role == ChatRole.user
+                ChatMessage.created_at >= start_dt,
+                ChatMessage.created_at < end_dt,
+                ChatMessage.role == ChatRole.user,
             )
         )
     ).all()
-    active_by_day: dict[str, set[int]] = defaultdict(set)
+    # Sets (not counts) per bucket so a user active on several days within the same
+    # week/month bucket is still counted once — summing daily active counts would
+    # overcount anyone who returns more than once in the period.
+    active_by_bucket: dict[int, set[int]] = defaultdict(set)
     for uid, d in tx_rows:
-        active_by_day[str(d)].add(uid)
+        idx = _bucket_index(_as_date(d), bucket_starts)
+        if idx is not None:
+            active_by_bucket[idx].add(uid)
     for uid, d in chat_rows:
-        active_by_day[str(d)].add(uid)
+        idx = _bucket_index(_as_date(d), bucket_starts)
+        if idx is not None:
+            active_by_bucket[idx].add(uid)
 
-    daily = []
-    for i in range(days):
-        day_key = (start_day + timedelta(days=i)).isoformat()
-        daily.append(
-            UserMetricsPoint(
-                day=day_key,
-                new_users=new_by_day.get(day_key, 0),
-                active_users=len(active_by_day.get(day_key, set())),
-            )
+    daily = [
+        UserMetricsPoint(
+            day=bucket_starts[i].isoformat(),
+            new_users=new_by_bucket.get(i, 0),
+            active_users=len(active_by_bucket.get(i, set())),
         )
+        for i in range(len(bucket_ranges))
+    ]
 
     total_users = await db.scalar(select(func.count(User.id))) or 0
     active_7 = await _active_user_ids_since(db, datetime.combine(today - timedelta(days=6), time.min))

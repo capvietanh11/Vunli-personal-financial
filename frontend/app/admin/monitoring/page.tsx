@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { Activity, DollarSign, TrendingUp, UserCheck, UserMinus, Users } from 'lucide-react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  type FeatureUsage, type RevenueMock, type UserMetrics,
+  type FeatureUsage, type RevenueMock, type UserMetrics, type UserMetricsGranularity,
   adminGetFeatureUsage, adminGetRevenue, adminGetUserMetrics,
 } from '@/lib/api';
 
@@ -11,12 +12,42 @@ const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 const fmtInt = (n: number) => n.toLocaleString('vi-VN');
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-const formatWeekday = (iso: string) => WEEKDAY_VI[new Date(`${iso}T00:00:00`).getDay()];
+const asDate = (iso: string) => new Date(`${iso}T00:00:00`);
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
-const DAY_FILTER_OPTIONS = [7, 14, 30, 90];
+// Chart x-axis ticks and tooltip labels read differently per bucket size — a day
+// point shows its weekday, a week point shows its start date, a month point shows
+// the month name. Each range option below carries its own pair of formatters.
+const TICK_LABEL_BY_GRANULARITY: Record<UserMetricsGranularity, { tick: (iso: string) => string; label: (iso: string) => string }> = {
+  day: {
+    tick: iso => WEEKDAY_VI[asDate(iso).getDay()],
+    label: iso => { const d = asDate(iso); return `${WEEKDAY_VI[d.getDay()]}, ${d.toLocaleDateString('vi-VN')}`; },
+  },
+  week: {
+    tick: iso => { const d = asDate(iso); return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`; },
+    label: iso => {
+      const start = asDate(iso);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 6);
+      const fmt = (d: Date) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+      return `Tuần ${fmt(start)} – ${fmt(end)}`;
+    },
+  },
+  month: {
+    tick: iso => `Thg ${asDate(iso).getMonth() + 1}`,
+    label: iso => { const d = asDate(iso); return `Tháng ${d.getMonth() + 1}/${d.getFullYear()}`; },
+  },
+};
+
+const RANGE_OPTIONS: { key: string; label: string; granularity: UserMetricsGranularity; periods: number }[] = [
+  { key: 'day7', label: '7 ngày qua', granularity: 'day', periods: 7 },
+  { key: 'week12', label: '12 tuần qua', granularity: 'week', periods: 12 },
+  { key: 'month12', label: '12 tháng qua', granularity: 'month', periods: 12 },
+];
 
 export default function AdminMonitoring() {
-  const [daysFilter, setDaysFilter] = useState(30);
+  const [rangeKey, setRangeKey] = useState(RANGE_OPTIONS[0].key);
+  const rangeOption = RANGE_OPTIONS.find(o => o.key === rangeKey) ?? RANGE_OPTIONS[0];
   const [userMetrics, setUserMetrics] = useState<UserMetrics | null>(null);
   const [featureUsage, setFeatureUsage] = useState<FeatureUsage | null>(null);
   const [revenue, setRevenue] = useState<RevenueMock | null>(null);
@@ -24,8 +55,8 @@ export default function AdminMonitoring() {
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Feature usage and revenue aren't scoped by day range, so only fetch them once —
-  // the day filter only needs to re-fetch user-metrics.
+  // Feature usage and revenue aren't scoped by the range filter, so only fetch them once —
+  // the range filter only needs to re-fetch user-metrics.
   useEffect(() => {
     (async () => {
       setLoading(true);
@@ -46,22 +77,20 @@ export default function AdminMonitoring() {
     (async () => {
       setMetricsLoading(true);
       try {
-        setUserMetrics(await adminGetUserMetrics(daysFilter));
+        setUserMetrics(await adminGetUserMetrics(rangeOption.granularity, rangeOption.periods));
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Không thể tải dữ liệu giám sát.');
       } finally {
         setMetricsLoading(false);
       }
     })();
-  }, [daysFilter]);
+  }, [rangeOption.granularity, rangeOption.periods]);
 
   if (loading || !userMetrics || !featureUsage || !revenue) {
     return <div className="p-6 text-center text-slate-400 text-sm">{error || 'Đang tải dữ liệu giám sát...'}</div>;
   }
 
-  const maxDailyValue = Math.max(...userMetrics.daily.flatMap(d => [d.new_users, d.active_users]), 1);
-  // Thin out weekday labels once there are too many bars to stay legible.
-  const labelEvery = userMetrics.daily.length > 30 ? 5 : userMetrics.daily.length > 14 ? 2 : 1;
+  const { tick: formatTick, label: formatTooltipLabel } = TICK_LABEL_BY_GRANULARITY[rangeOption.granularity];
   const maxFeatureCount = Math.max(...featureUsage.items.map(i => i.count), 1);
   const maxPeriodRevenue = Math.max(...revenue.by_period.map(p => p.revenue), 1);
 
@@ -94,31 +123,34 @@ export default function AdminMonitoring() {
         ))}
       </div>
 
-      {/* New vs active users, daily */}
+      {/* New vs active users over time */}
       <div className="bg-white rounded-2xl border border-slate-100 p-5 hover-lift transition-fast">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-          <h3 className="text-slate-900 font-semibold text-base">Người dùng mới &amp; hoạt động theo ngày</h3>
+          <h3 className="text-slate-900 font-semibold text-base">Người dùng mới &amp; hoạt động</h3>
           <div className="flex items-center gap-4">
             <div className="flex gap-4 text-xs text-slate-500">
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-violet-500" />Mới</span>
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Hoạt động</span>
             </div>
-            <select value={daysFilter} onChange={e => setDaysFilter(Number(e.target.value))}
+            <select value={rangeKey} onChange={e => setRangeKey(e.target.value)}
               className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500">
-              {DAY_FILTER_OPTIONS.map(d => <option key={d} value={d}>{d} ngày</option>)}
+              {RANGE_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
           </div>
         </div>
-        <div className={`flex items-end gap-1.5 h-[160px] transition-opacity ${metricsLoading ? 'opacity-40' : ''}`}>
-          {userMetrics.daily.map((d, i) => (
-            <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end min-w-0">
-              <div className="w-full flex items-end justify-center gap-0.5 flex-1">
-                <div className="flex-1 bg-violet-500 rounded-t-sm" style={{ height: `${Math.max(2, Math.round((d.new_users / maxDailyValue) * 100))}%` }} title={`${d.day}: ${d.new_users} người dùng mới`} />
-                <div className="flex-1 bg-emerald-500 rounded-t-sm" style={{ height: `${Math.max(2, Math.round((d.active_users / maxDailyValue) * 100))}%` }} title={`${d.day}: ${d.active_users} người hoạt động`} />
-              </div>
-              <span className="text-[10px] font-mono text-slate-400">{i % labelEvery === 0 ? formatWeekday(d.day) : ''}</span>
-            </div>
-          ))}
+        <div className={`h-[200px] transition-opacity ${metricsLoading ? 'opacity-40' : ''}`}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={userMetrics.daily} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+              <XAxis dataKey="day" tickFormatter={formatTick}
+                interval={0} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={32} />
+              <Tooltip formatter={(v) => fmtInt(Number(v))} labelFormatter={(iso) => formatTooltipLabel(String(iso))}
+                contentStyle={{ borderRadius: 12, border: '1px solid #f1f5f9', fontSize: 12 }} />
+              <Line type="monotone" dataKey="new_users" name="Mới" stroke="#8b5cf6" strokeWidth={2} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+              <Line type="monotone" dataKey="active_users" name="Hoạt động" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+            </LineChart>
+          </ResponsiveContainer>
         </div>
       </div>
 

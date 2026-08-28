@@ -51,6 +51,7 @@ class TxType(enum.StrEnum):
 class TxStatus(enum.StrEnum):
     hoan_thanh = "hoan_thanh"
     cho_xu_ly = "cho_xu_ly"
+    that_bai = "that_bai"
 
 
 class TxSource(enum.StrEnum):
@@ -349,6 +350,14 @@ class Transaction(Base):
     linked_transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id", ondelete="SET NULL"), index=True, default=None
     )
+    # True on BOTH legs of a transfer between two of this same user's own accounts (e.g.
+    # bank A -> bank B) — unlike a refund, a transfer isn't "net spending minus a
+    # correction", it's not real income or real expense at all, so aggregation excludes
+    # these rows entirely rather than netting them (see analytics.py). Never
+    # auto-detected from description text — only set explicitly by the user confirming a
+    # suggested match (see findInternalTransferSuggestion), same discipline as
+    # linked_transaction_id above.
+    is_internal_transfer: Mapped[bool] = mapped_column(default=False)
     # external_transaction_id/reference_code are only ever set for source=sepay
     # (bank-synced) transactions. classification_confidence/status are set by any AI
     # auto-categorization call site — the SePay webhook, propose_create_transaction

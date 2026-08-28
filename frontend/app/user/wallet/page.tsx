@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Banknote, Landmark, Wallet as WalletIcon } from 'lucide-react';
+import { AlertTriangle, Banknote, Landmark, Wallet as WalletIcon } from 'lucide-react';
 import {
   type BankAccount, type SepayAvailableAccount, type Wallet,
   getWallet, linkBankAccount, listBankAccounts, lookupSepayAccount,
@@ -210,6 +210,24 @@ export default function WalletPage() {
           <p className="text-xs text-slate-500 font-medium mb-0.5">Số dư ví hiện tại</p>
           <p className="text-3xl font-extrabold tracking-tight text-slate-900 font-mono">{fmt(wallet?.balance ?? 0)}</p>
           <p className="text-[11px] text-slate-400 mt-0.5">Gồm tiền mặt + tất cả giao dịch, kể cả giao dịch ngân hàng tự động đồng bộ bên dưới.</p>
+          {wallet && wallet.available_balance !== wallet.balance && (
+            <p className="text-xs text-slate-600 mt-1.5">
+              Số dư khả dụng: <span className="font-semibold font-mono text-slate-900">{fmt(wallet.available_balance)}</span>
+              <span className="text-slate-400"> — số dư ví trừ phần còn thiếu của các mục tiêu có hạn</span>
+            </p>
+          )}
+          {wallet && wallet.cash.opening_balance === 0 && wallet.balance !== 0 && (
+            <p className="text-[11px] text-amber-600 mt-1.5 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+              Số dư này có thể chưa chính xác nếu bạn từng có tiền trước khi dùng Vunli —{' '}
+              <button
+                onClick={() => { setOpeningBalanceInput(String(wallet.cash.opening_balance)); setEditingCash(true); }}
+                className="underline font-semibold hover:text-amber-700"
+              >
+                thiết lập số dư ban đầu
+              </button>
+            </p>
+          )}
         </div>
       </div>
 

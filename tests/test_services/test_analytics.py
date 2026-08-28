@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 import pytest_asyncio
 
-from src.db.models import Category, Role, Transaction, TxType, User
+from src.db.models import Category, Role, Transaction, TxStatus, TxType, User
 from src.services.analytics import (
     category_spent_range,
     detect_overspend_pattern,
@@ -101,6 +101,85 @@ async def test_recent_monthly_averages_empty_history(seeded_session_factory):
     async with seeded_session_factory() as session:
         months, avg_income, avg_expense = await recent_monthly_averages(session, user_id=2)
     assert (months, avg_income, avg_expense) == ([], 0, {})
+
+
+@pytest_asyncio.fixture
+async def status_filter_session_factory():
+    """One real (hoan_thanh, non-transfer) chi and thu row, plus a decoy of each kind
+    that must be excluded from every aggregation: pending, failed, and an internal
+    transfer between the user's own accounts — all in the same period as the real rows
+    so a query that forgets to filter would silently inflate the total instead of
+    erroring."""
+    from src.db.base import Base
+
+    engine, test_session_local = make_test_session_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with test_session_local() as session:
+        session.add(User(id=1, full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user))
+        session.add(Category(id=1, name="Ăn uống", icon="🍜", color="#f59e0b", type=TxType.chi, is_default=True))
+        session.add_all(
+            [
+                Transaction(
+                    user_id=1, category_id=1, tx_date=date(2025, 8, 1), description="Real expense",
+                    type=TxType.chi, amount=-100_000, status=TxStatus.hoan_thanh,
+                ),
+                Transaction(
+                    user_id=1, category_id=1, tx_date=date(2025, 8, 2), description="Pending expense",
+                    type=TxType.chi, amount=-50_000, status=TxStatus.cho_xu_ly,
+                ),
+                Transaction(
+                    user_id=1, category_id=1, tx_date=date(2025, 8, 3), description="Failed expense",
+                    type=TxType.chi, amount=-30_000, status=TxStatus.that_bai,
+                ),
+                Transaction(
+                    user_id=1, category_id=1, tx_date=date(2025, 8, 4), description="Transfer out",
+                    type=TxType.chi, amount=-200_000, is_internal_transfer=True,
+                ),
+                Transaction(
+                    user_id=1, category_id=None, tx_date=date(2025, 8, 1), description="Real income",
+                    type=TxType.thu, amount=500_000, status=TxStatus.hoan_thanh,
+                ),
+                Transaction(
+                    user_id=1, category_id=None, tx_date=date(2025, 8, 2), description="Pending income",
+                    type=TxType.thu, amount=100_000, status=TxStatus.cho_xu_ly,
+                ),
+                Transaction(
+                    user_id=1, category_id=None, tx_date=date(2025, 8, 3), description="Transfer in",
+                    type=TxType.thu, amount=300_000, is_internal_transfer=True,
+                ),
+            ]
+        )
+        await session.commit()
+
+    yield test_session_local
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_category_spent_range_excludes_pending_failed_and_transfers(status_filter_session_factory):
+    async with status_filter_session_factory() as session:
+        start, end = period_bounds("2025-08")
+        spent = await category_spent_range(session, user_id=1, category_id=1, start=start, end=end)
+    assert spent == 100_000  # only the real, settled, non-transfer expense
+
+
+@pytest.mark.asyncio
+async def test_income_expense_totals_excludes_pending_failed_and_transfers(status_filter_session_factory):
+    async with status_filter_session_factory() as session:
+        income, expense = await income_expense_totals(session, user_id=1, period="2025-08")
+    assert income == 500_000
+    assert expense == 100_000
+
+
+@pytest.mark.asyncio
+async def test_recent_monthly_averages_excludes_pending_failed_and_transfers(status_filter_session_factory):
+    async with status_filter_session_factory() as session:
+        months, avg_income, avg_expense = await recent_monthly_averages(session, user_id=1)
+    assert months == ["2025-08"]
+    assert avg_income == 500_000
+    assert avg_expense == {"Ăn uống": 100_000}
 
 
 @pytest_asyncio.fixture

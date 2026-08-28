@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { CreditCard, Link2, TrendingDown, TrendingUp, Unlink2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, CreditCard, Link2, TrendingDown, TrendingUp, Unlink2 } from 'lucide-react';
 import {
   type Category, type Transaction, type TxType,
   createCategory, createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
@@ -24,10 +24,12 @@ const todayIso = () => {
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 10);
 };
-const STATUS_LABEL: Record<string, string> = { hoan_thanh: 'hoàn thành', cho_xu_ly: 'chờ xử lý' };
+const STATUS_LABEL: Record<string, string> = { hoan_thanh: 'hoàn thành', cho_xu_ly: 'chờ xử lý', that_bai: 'thất bại' };
 const TRANSACTIONS_PER_PAGE = 7;
 const TRANSACTIONS_POLL_MS = 30_000;
 const DISMISSED_REFUND_SUGGESTIONS_KEY = 'finmate:dismissedRefundSuggestions';
+const DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY = 'finmate:dismissedDuplicateChargeSuggestions';
+const DISMISSED_TRANSFER_SUGGESTIONS_KEY = 'finmate:dismissedTransferSuggestions';
 
 const NEW_CATEGORY_DEFAULT_ICON = '🏷️';
 const NEW_CATEGORY_COLOR_PRESETS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
@@ -52,6 +54,53 @@ function findRefundSuggestion(
     if ((refundedByOriginalId[chi.id] ?? 0) >= Math.abs(chi.amount)) continue; // already fully refunded
     const diffDays = (new Date(thu.tx_date).getTime() - new Date(chi.tx_date).getTime()) / 86_400_000;
     if (diffDays < 0 || diffDays > REFUND_SUGGESTION_WINDOW_DAYS) continue;
+    if (diffDays < bestDiffDays) { best = chi; bestDiffDays = diffDays; }
+  }
+  return best;
+}
+
+// A merchant/bank double-charge shows up as two near-identical chi rows in quick
+// succession — same amount, same account (or both untracked/manual — null on both
+// sides), a day or so apart. Day-level only: tx_time isn't populated for manual/OCR/
+// AI-created rows, so "within ~24h" is approximated as "same day or 1 day apart" rather
+// than an exact-hour window. Each pair is only ever suggested once: `candidate` must be
+// the later row (or, same-day, the higher id) so the earlier row isn't also flagged as
+// a duplicate of the later one.
+const DUPLICATE_CHARGE_WINDOW_DAYS = 1;
+
+function findDuplicateChargeSuggestion(candidate: Transaction, chiCandidates: Transaction[]): Transaction | null {
+  let best: Transaction | null = null;
+  let bestDiffDays = Infinity;
+  for (const other of chiCandidates) {
+    if (other.id === candidate.id) continue;
+    if (other.amount !== candidate.amount) continue;
+    if (other.bank_account_id !== candidate.bank_account_id) continue;
+    const isEarlier = other.tx_date < candidate.tx_date || (other.tx_date === candidate.tx_date && other.id < candidate.id);
+    if (!isEarlier) continue;
+    const diffDays = Math.abs((new Date(candidate.tx_date).getTime() - new Date(other.tx_date).getTime()) / 86_400_000);
+    if (diffDays > DUPLICATE_CHARGE_WINDOW_DAYS) continue;
+    if (diffDays < bestDiffDays) { best = other; bestDiffDays = diffDays; }
+  }
+  return best;
+}
+
+// A transfer between two of the user's own LINKED bank accounts shows up as a chi on
+// one and a matching thu on the other — exact opposite amount, different (both known)
+// bank_account_id, landing within a couple days of each other (interbank transfers
+// aren't always same-day). Requires both accounts to be known (bank_account_id set on
+// both sides) so a manual/cash entry (bank_account_id null) can't be mistaken for one
+// leg of a transfer — that's a coincidence, not evidence.
+const INTERNAL_TRANSFER_WINDOW_DAYS = 2;
+
+function findInternalTransferSuggestion(thu: Transaction, chiCandidates: Transaction[]): Transaction | null {
+  if (thu.bank_account_id === null || thu.linked_transaction_id) return null;
+  let best: Transaction | null = null;
+  let bestDiffDays = Infinity;
+  for (const chi of chiCandidates) {
+    if (chi.bank_account_id === null || chi.bank_account_id === thu.bank_account_id) continue;
+    if (chi.amount !== -thu.amount) continue;
+    const diffDays = Math.abs((new Date(thu.tx_date).getTime() - new Date(chi.tx_date).getTime()) / 86_400_000);
+    if (diffDays > INTERNAL_TRANSFER_WINDOW_DAYS) continue;
     if (diffDays < bestDiffDays) { best = chi; bestDiffDays = diffDays; }
   }
   return best;
@@ -496,6 +545,12 @@ export default function Transactions() {
   // exist during Next.js's server-side render pass of this "use client" page.
   const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<Set<number>>(new Set());
   const [confirmingSuggestionId, setConfirmingSuggestionId] = useState<number | null>(null);
+  // Same session-only "Không phải" persistence as refund suggestions above, kept as
+  // separate keys/state so dismissing one kind of suggestion doesn't also hide the other.
+  const [dismissedDuplicateChargeIds, setDismissedDuplicateChargeIds] = useState<Set<number>>(new Set());
+  const [deletingDuplicateId, setDeletingDuplicateId] = useState<number | null>(null);
+  const [dismissedTransferIds, setDismissedTransferIds] = useState<Set<number>>(new Set());
+  const [confirmingTransferId, setConfirmingTransferId] = useState<number | null>(null);
 
   const categoriesById = Object.fromEntries(categories.map(c => [c.id, c]));
   const txById = Object.fromEntries(txList.map(tx => [tx.id, tx]));
@@ -511,6 +566,25 @@ export default function Transactions() {
     .filter(tx => tx.type === 'thu' && !tx.linked_transaction_id && !dismissedSuggestionIds.has(tx.id))
     .map(thu => {
       const chi = findRefundSuggestion(thu, chiCandidates, refundedByOriginalId);
+      return chi ? { thu, chi } : null;
+    })
+    .filter((s): s is { thu: Transaction; chi: Transaction } => s !== null);
+
+  // Already-resolved chi rows (a transfer's own leg) shouldn't be re-suggested as a
+  // duplicate charge or matched again as a transfer.
+  const unresolvedChiCandidates = chiCandidates.filter(tx => !tx.is_internal_transfer);
+  const duplicateChargeSuggestions = unresolvedChiCandidates
+    .filter(tx => !dismissedDuplicateChargeIds.has(tx.id))
+    .map(candidate => {
+      const original = findDuplicateChargeSuggestion(candidate, unresolvedChiCandidates);
+      return original ? { duplicate: candidate, original } : null;
+    })
+    .filter((s): s is { duplicate: Transaction; original: Transaction } => s !== null);
+
+  const transferSuggestions = txList
+    .filter(tx => tx.type === 'thu' && !tx.is_internal_transfer && !dismissedTransferIds.has(tx.id))
+    .map(thu => {
+      const chi = findInternalTransferSuggestion(thu, unresolvedChiCandidates);
       return chi ? { thu, chi } : null;
     })
     .filter((s): s is { thu: Transaction; chi: Transaction } => s !== null);
@@ -532,6 +606,58 @@ export default function Transactions() {
       const next = new Set(prev).add(thuId);
       try {
         sessionStorage.setItem(DISMISSED_REFUND_SUGGESTIONS_KEY, JSON.stringify([...next]));
+      } catch {
+        // sessionStorage unavailable — dismissal still works for the rest of this page visit
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteDuplicateSuggestion = async (txId: number) => {
+    setDeletingDuplicateId(txId);
+    try {
+      await deleteTransaction(txId);
+      setTxList(t => t.filter(tx => tx.id !== txId));
+    } catch {
+      setError('Không thể xóa giao dịch. Vui lòng thử lại.');
+    } finally {
+      setDeletingDuplicateId(null);
+    }
+  };
+
+  const handleDismissDuplicateSuggestion = (txId: number) => {
+    setDismissedDuplicateChargeIds(prev => {
+      const next = new Set(prev).add(txId);
+      try {
+        sessionStorage.setItem(DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY, JSON.stringify([...next]));
+      } catch {
+        // sessionStorage unavailable — dismissal still works for the rest of this page visit
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmTransfer = async (thuId: number, chiId: number) => {
+    setConfirmingTransferId(thuId);
+    try {
+      // Both legs must be marked — a transfer isn't real income or expense on either side.
+      await Promise.all([
+        updateTransaction(thuId, { is_internal_transfer: true }),
+        updateTransaction(chiId, { is_internal_transfer: true }),
+      ]);
+      await loadData(true);
+    } catch {
+      setError('Không thể đánh dấu chuyển khoản nội bộ. Vui lòng thử lại.');
+    } finally {
+      setConfirmingTransferId(null);
+    }
+  };
+
+  const handleDismissTransfer = (thuId: number) => {
+    setDismissedTransferIds(prev => {
+      const next = new Set(prev).add(thuId);
+      try {
+        sessionStorage.setItem(DISMISSED_TRANSFER_SUGGESTIONS_KEY, JSON.stringify([...next]));
       } catch {
         // sessionStorage unavailable — dismissal still works for the rest of this page visit
       }
@@ -596,6 +722,18 @@ export default function Transactions() {
       if (raw) setDismissedSuggestionIds(new Set(JSON.parse(raw)));
     } catch {
       // sessionStorage unavailable (private mode etc.) — suggestions just won't stay dismissed
+    }
+    try {
+      const raw = sessionStorage.getItem(DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY);
+      if (raw) setDismissedDuplicateChargeIds(new Set(JSON.parse(raw)));
+    } catch {
+      // sessionStorage unavailable
+    }
+    try {
+      const raw = sessionStorage.getItem(DISMISSED_TRANSFER_SUGGESTIONS_KEY);
+      if (raw) setDismissedTransferIds(new Set(JSON.parse(raw)));
+    } catch {
+      // sessionStorage unavailable
     }
   }, []);
 
@@ -680,6 +818,68 @@ export default function Transactions() {
         </div>
       )}
 
+      {duplicateChargeSuggestions.length > 0 && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0" />
+            <p className="text-sm font-semibold text-red-900">
+              {duplicateChargeSuggestions.length} cặp giao dịch có thể bị trừ tiền 2 lần — không tự động xoá, bạn xác nhận từng khoản
+            </p>
+          </div>
+          <div className="space-y-2">
+            {duplicateChargeSuggestions.map(({ duplicate, original }) => (
+              <div key={duplicate.id} className="flex items-center justify-between gap-3 bg-white rounded-xl border border-red-100 px-3.5 py-2.5 flex-wrap">
+                <p className="text-sm text-slate-700 min-w-0">
+                  <span className="font-semibold text-slate-900">&quot;{duplicate.description}&quot;</span> ({fmt(duplicate.amount)}, {formatDate(duplicate.tx_date)}) trùng số tiền với{' '}
+                  <span className="font-semibold text-slate-900">&quot;{original.description}&quot;</span> ({formatDate(original.tx_date)}) — có bị trừ tiền 2 lần không?
+                </p>
+                <div className="flex gap-2 flex-shrink-0">
+                  <button onClick={() => handleDismissDuplicateSuggestion(duplicate.id)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-500 hover:bg-slate-50 transition-fast">
+                    Không phải trùng
+                  </button>
+                  <button onClick={() => handleDeleteDuplicateSuggestion(duplicate.id)} disabled={deletingDuplicateId === duplicate.id}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-fast disabled:opacity-60">
+                    {deletingDuplicateId === duplicate.id ? 'Đang xoá...' : 'Xoá khoản trùng'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {transferSuggestions.length > 0 && (
+        <div className="bg-violet-50 border border-violet-200 rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <ArrowLeftRight className="w-4 h-4 text-violet-600 flex-shrink-0" />
+            <p className="text-sm font-semibold text-violet-900">
+              {transferSuggestions.length} gợi ý chuyển khoản nội bộ — không tự động áp dụng, bạn xác nhận từng khoản
+            </p>
+          </div>
+          <div className="space-y-2">
+            {transferSuggestions.map(({ thu, chi }) => (
+              <div key={thu.id} className="flex items-center justify-between gap-3 bg-white rounded-xl border border-violet-100 px-3.5 py-2.5 flex-wrap">
+                <p className="text-sm text-slate-700 min-w-0">
+                  Khoản thu <span className="font-semibold text-slate-900">&quot;{thu.description}&quot;</span> ({fmt(thu.amount)}, {formatDate(thu.tx_date)}) có phải chuyển khoản từ{' '}
+                  <span className="font-semibold text-slate-900">&quot;{chi.description}&quot;</span> ({formatDate(chi.tx_date)}) sang tài khoản khác của bạn không?
+                </p>
+                <div className="flex gap-2 flex-shrink-0">
+                  <button onClick={() => handleDismissTransfer(thu.id)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-500 hover:bg-slate-50 transition-fast">
+                    Không phải
+                  </button>
+                  <button onClick={() => handleConfirmTransfer(thu.id, chi.id)} disabled={confirmingTransferId === thu.id}
+                    className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 transition-fast disabled:opacity-60">
+                    {confirmingTransferId === thu.id ? 'Đang đánh dấu...' : 'Đúng, chuyển khoản nội bộ'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="flex gap-3 flex-wrap">
         <input type="text" placeholder="Tìm kiếm giao dịch..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
@@ -749,6 +949,11 @@ export default function Transactions() {
                             {refundedByOriginalId[tx.id] >= Math.abs(tx.amount) ? 'Đã hoàn tiền toàn bộ' : 'Đã hoàn tiền một phần'}
                           </span>
                         )}
+                        {tx.is_internal_transfer && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-50 text-violet-600 whitespace-nowrap" title="Chuyển khoản giữa các tài khoản của chính bạn — không tính vào thu/chi khi tính tổng">
+                            Chuyển khoản nội bộ
+                          </span>
+                        )}
                       </div>
                       {tx.merchant && <div className="text-xs font-normal text-slate-400 mt-0.5">{tx.merchant}</div>}
                     </td>
@@ -766,7 +971,7 @@ export default function Transactions() {
                       {fmt(tx.amount)}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${tx.status === 'hoan_thanh' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-500'}`}>{STATUS_LABEL[tx.status]}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${tx.status === 'hoan_thanh' ? 'bg-emerald-50 text-emerald-600' : tx.status === 'that_bai' ? 'bg-red-50 text-red-500' : 'bg-amber-50 text-amber-500'}`}>{STATUS_LABEL[tx.status]}</span>
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5">

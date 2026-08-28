@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, Transaction, TxType
 from src.services.analytics import (
+    REAL_MONEY_FILTERS,
     category_spent_range,
     income_expense_totals,
     income_expense_totals_range,
@@ -152,6 +153,7 @@ def build_chart_tools(user_id: int) -> list[BaseTool]:
                         Transaction.user_id == user_id,
                         Transaction.type == TxType.thu,
                         Transaction.linked_transaction_id.is_(None),
+                        *REAL_MONEY_FILTERS,
                     )
                 )
             ).all()
@@ -398,14 +400,22 @@ def build_dashboard_tools(user_id: int) -> list[BaseTool]:
 
     @tool(response_format="content_and_artifact")
     async def request_dashboard_summary(period: str = "") -> tuple[str, dict]:
-        """Hiển thị một widget tổng quan tài chính thu gọn ngay trong khung chat: thu/chi/số
-        dư, tỉ lệ tiết kiệm, danh mục chi nhiều nhất, tình trạng ngân sách, và tiến độ mục tiêu
-        tiết kiệm — tất cả tính thẳng từ dữ liệu thật của người dùng.
+        """Hiển thị một widget tổng quan tài chính thu gọn ngay trong khung chat: thu/chi/
+        chênh lệch thu chi trong kỳ, tỉ lệ tiết kiệm, danh mục chi nhiều nhất, tình trạng
+        ngân sách, và tiến độ mục tiêu tiết kiệm — tất cả tính thẳng từ dữ liệu thật của
+        người dùng.
 
         Dùng công cụ này khi người dùng hỏi tổng quan kiểu "tình hình tài chính tháng này thế
         nào", "cho tôi xem tổng quan/dashboard", thay vì liệt kê từng con số rời rạc bằng văn
         bản dài dòng. Nếu người dùng chỉ hỏi MỘT khía cạnh cụ thể (chỉ ngân sách, chỉ mục
         tiêu, chỉ biểu đồ), dùng công cụ chuyên biệt tương ứng thay vì công cụ này.
+
+        LƯU Ý QUAN TRỌNG: artifact trả về có trường `balance` = thu trừ chi TRONG KỲ (dòng
+        tiền ròng của tháng đó) — KHÔNG PHẢI số dư tài khoản/ví thật của người dùng (số đó
+        chỉ có ở công cụ ví, không phải công cụ này). Khi nhận xét bằng lời, gọi đúng là
+        "chênh lệch thu chi"/"dòng tiền ròng tháng này", tuyệt đối không gọi là "số dư" —
+        một tháng chi nhiều hơn thu (bình thường) sẽ ra số âm ở đây, không có nghĩa là tài
+        khoản của người dùng đang âm thật.
 
         Args:
             period: Tháng cần xem, định dạng "YYYY-MM". Để trống để dùng tháng hiện tại.
@@ -447,7 +457,7 @@ def build_dashboard_tools(user_id: int) -> list[BaseTool]:
         }
         content = (
             f"Đã hiển thị tổng quan tài chính tháng {resolved_period}: thu {income:,}đ, chi {expense:,}đ, "
-            f"số dư {balance:,}đ."
+            f"chênh lệch thu chi {balance:,}đ."
         )
         return content, artifact
 

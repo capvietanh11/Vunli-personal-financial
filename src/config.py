@@ -194,6 +194,12 @@ class Settings(BaseSettings):
     # applied outright (src/services/categorization.py).
     classification_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
 
+    # Kill switch for the ML pre-filter in front of the LLM category call (CSV import,
+    # SePay webhook — see src/services/ml_categorization.py). The model was validated on
+    # synthetic training data, not live production transactions, so this is a fast way to
+    # fall back to LLM-only classification without a code rollback if it misbehaves.
+    ml_categorization_enabled: bool = Field(default=True)
+
     # Baseline per-process abuse protection. A multi-instance deployment should also
     # enforce distributed limits at the gateway/Redis layer.
     auth_rate_limit_per_minute: int = Field(default=10, ge=1)

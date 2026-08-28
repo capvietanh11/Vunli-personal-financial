@@ -79,6 +79,31 @@ class _FakeChartAgent:
         }
 
 
+class _FakeContributeGoalAgent:
+    """Simulates a turn where the agent called contribute_to_goal — it returns the same
+    artifact shape as chart_goal_progress, and must be surfaced through chart_data the
+    same way (it's in _CHART_TOOL_NAMES precisely so the existing chart widget renders it
+    without any new frontend plumbing)."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(
+                    content="Đã góp thêm 500,000đ vào mục tiêu 'Mua xe máy'.",
+                    name="contribute_to_goal",
+                    tool_call_id="call_1",
+                    artifact={
+                        "chart_type": "bar",
+                        "title": "Tiến độ mục tiêu tiết kiệm",
+                        "data": [{"label": "Mua xe máy", "value": 500000, "target": 2000000}],
+                    },
+                ),
+                AIMessage(content="Đã ghi nhận khoản góp thêm của bạn."),
+            ]
+        }
+
+
 class _FakeTransactionListAgent:
     """Simulates a turn where the agent called get_transactions — the frontend should
     get the real rows (with clickable codes) from the ToolMessage's artifact."""
@@ -738,6 +763,19 @@ async def test_chat_surfaces_chart_data(client, monkeypatch):
     chart = r.json()["chart_data"]
     assert chart["chart_type"] == "pie"
     assert chart["data"] == [{"label": "Ăn uống", "value": 260000, "income": None, "expense": None, "target": None, "color": "#f59e0b"}]
+
+
+@pytest.mark.asyncio
+async def test_chat_surfaces_chart_data_for_contribute_to_goal(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeContributeGoalAgent())
+
+    r = await client.post("/api/v1/chat", json={"message": "Tôi vừa để dành 500k cho mục tiêu mua xe máy"})
+    assert r.status_code == 200
+    chart = r.json()["chart_data"]
+    assert chart["chart_type"] == "bar"
+    assert chart["data"] == [{"label": "Mua xe máy", "value": 500000, "income": None, "expense": None, "target": 2000000, "color": None}]
 
 
 @pytest.mark.asyncio
@@ -1982,3 +2020,46 @@ async def test_chat_persists_proposal_id_on_ai_message(client, monkeypatch):
     assert history[0]["proposal_id"] is None
     assert history[1]["role"] == "ai"
     assert history[1]["proposal_id"] == 7
+
+
+@pytest.mark.asyncio
+async def test_chat_session_messages_reflect_current_proposal_approval(client_with_db):
+    """Reproduces the user-reported bug: approving a proposal and then reloading chat
+    history must show it as approved — not the stale "still pending" look a message's
+    own frozen `content` text and a bare proposal_id (with no approval state attached)
+    used to produce."""
+    from src.db.models import ActionSource, ApprovalStatus, AuditLog, ChatMessage, ChatRole, ChatSession
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        chat_session = ChatSession(user_id=1)
+        session.add(chat_session)
+        await session.flush()
+
+        proposal = AuditLog(
+            user_id=1,
+            action="Đề xuất tạo mục tiêu",
+            source=ActionSource.ai_agent,
+            approval=ApprovalStatus.pending,
+            action_payload='{"type": "create_goal", "name": "Mua xe", "target_amount": 30000000}',
+        )
+        session.add(proposal)
+        await session.flush()
+
+        session.add(
+            ChatMessage(
+                user_id=1, session_id=chat_session.id, role=ChatRole.ai,
+                content="Đã tạo đề xuất, vui lòng phê duyệt.", proposal_id=proposal.id,
+            )
+        )
+        await session.commit()
+        session_id, proposal_id = chat_session.id, proposal.id
+
+    r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
+    assert r.json()[0]["proposal_approval"] == "pending"
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
+    assert r.json()[0]["proposal_approval"] == "approved"

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   type Budget, type Category, type Goal, type RecurringTransaction, type Transaction,
-  apiGetMe, confirmRecurringTransaction, dismissRecurringTransaction, listBudgets, listCategories,
+  apiGetMe, confirmRecurringTransaction, dismissRecurringTransaction, getWallet, listBudgets, listCategories,
   listGoals, listRecurringTransactions, listTransactions,
 } from '@/lib/api';
 import {
@@ -125,6 +125,7 @@ export default function Dashboard() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
   const [paydayDayOfMonth, setPaydayDayOfMonth] = useState<number | null>(null);
+  const [availableBalance, setAvailableBalance] = useState<number | null>(null);
   const [period, setPeriod] = useState(currentPeriod);
   const [showPeriodMenu, setShowPeriodMenu] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -136,18 +137,20 @@ export default function Dashboard() {
       setLoading(true);
       setError('');
       try {
-        const [tx, cats, goalList, recurringList, me] = await Promise.all([
+        const [tx, cats, goalList, recurringList, me, wallet] = await Promise.all([
           listTransactions({ per_page: 500 }),
           listCategories(),
           listGoals(),
           listRecurringTransactions(),
           apiGetMe(),
+          getWallet(),
         ]);
         setTransactions(tx);
         setCategories(cats);
         setGoals(goalList);
         setRecurring(recurringList.filter(r => r.status !== 'dismissed'));
         setPaydayDayOfMonth(me.payday_day_of_month);
+        setAvailableBalance(wallet.available_balance);
         const newestTransactionPeriod = tx
           .map(item => item.tx_date.slice(0, 7))
           .sort((a, b) => b.localeCompare(a))[0];
@@ -194,7 +197,7 @@ export default function Dashboard() {
 
   const payday = estimateNextPayday(transactions, recurring, new Date(), paydayDayOfMonth);
   const cashFlow = computeCashFlow(transactions, recurring, goals, period);
-  const safeToSpend = computeSafeToSpend(cashFlow, payday);
+  const safeToSpend = computeSafeToSpend(cashFlow, payday, availableBalance ?? undefined);
   const insights = buildInsights(transactions, categories, recurring, budgets, goals, period);
 
   const today = todayStr();
@@ -267,6 +270,9 @@ export default function Dashboard() {
               <p className="mt-2 text-white/70 text-[14px] leading-relaxed max-w-xl">
                 Đã giữ chỗ {fmt(cashFlow.essential)} cho hóa đơn cố định
                 {cashFlow.goalTarget > 0 && <> và {fmt(cashFlow.goalTarget)} cho mục tiêu tiết kiệm</>} — phần còn lại vẫn đủ nếu bạn giữ đúng nhịp này.
+                {safeToSpend.limitedByGoalCommitment && (
+                  <> Con số này đã trừ tiền đang cam kết cho các mục tiêu có hạn — xem chi tiết ở trang Ví.</>
+                )}
               </p>
             </>
           ) : (

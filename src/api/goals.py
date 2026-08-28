@@ -6,6 +6,7 @@ from src.db.base import get_db
 from src.db.models import Goal, User
 from src.models.schemas import GoalContribution, GoalCreate, GoalOut, GoalUpdate
 from src.services.auth import get_current_user
+from src.services.goal_feasibility import build_feasibility_warning, check_goal_feasibility
 from src.services.notifications import evaluate_goal_notification
 
 router = APIRouter()
@@ -32,7 +33,13 @@ async def create_goal(
     db.add(goal)
     await db.commit()
     await db.refresh(goal)
-    return goal
+
+    feasibility = await check_goal_feasibility(
+        db, user.id, goal.target_amount, goal.saved_amount, goal.deadline, exclude_goal_id=goal.id
+    )
+    out = GoalOut.model_validate(goal)
+    out.feasibility_warning = build_feasibility_warning(feasibility)
+    return out
 
 
 @router.patch("/goals/{goal_id}/contribute", response_model=GoalOut)

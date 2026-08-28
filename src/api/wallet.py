@@ -7,16 +7,19 @@ from src.db.base import get_db
 from src.db.models import Transaction, TxSource, TxType, User
 from src.models.schemas import CashAccountOut, CashAccountUpdate, WalletOut, WalletTransferRequest
 from src.services.auth import get_current_user
-from src.services.wallet import get_cash_balance, get_or_create_cash_account, get_wallet_balance
+from src.services.wallet import get_cash_balance, get_goal_committed_amount, get_or_create_cash_account, get_wallet_balance
 
 router = APIRouter()
 
 
 async def _wallet_out(db: AsyncSession, user_id: int) -> WalletOut:
     cash_account = await get_or_create_cash_account(db, user_id)
+    balance = await get_wallet_balance(db, user_id)
+    committed = await get_goal_committed_amount(db, user_id)
     return WalletOut(
         user_id=user_id,
-        balance=await get_wallet_balance(db, user_id),
+        balance=balance,
+        available_balance=balance - committed,
         cash=CashAccountOut(
             id=cash_account.id,
             name=cash_account.name,

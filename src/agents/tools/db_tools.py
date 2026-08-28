@@ -208,28 +208,34 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
     @tool
     async def get_spending_summary(period: str = "", group_by: str = "") -> str:
-        """Lấy tổng thu nhập, tổng chi tiêu, số dư — ĐÃ ĐƯỢC TÍNH SẴN bằng SQL trên toàn bộ
-        dữ liệu thật, không phải cộng thủ công. LUÔN dùng công cụ này (không phải
-        get_transactions) cho câu hỏi CHỈ CẦN một con số tổng: "tháng này tôi chi bao nhiêu",
-        "tôi còn dư bao nhiêu". KHÔNG dùng công cụ này (kể cả group_by="category") cho câu hỏi
-        muốn XEM danh sách/breakdown theo danh mục (ví dụ "tháng 7 tôi chi nhiều cho danh mục
-        nào nhất", "chi tiêu theo danh mục thế nào") — những câu đó PHẢI dùng
-        `chart_spending_by_category` thay vào đây, vì công cụ đó hiển thị thành widget có danh
-        sách từng danh mục kèm số tiền để người dùng tự đối chiếu, thay vì chỉ một câu văn bản.
+        """Lấy tổng thu nhập, tổng chi tiêu, chênh lệch thu chi — ĐÃ ĐƯỢC TÍNH SẴN bằng SQL
+        trên toàn bộ dữ liệu thật, không phải cộng thủ công. LUÔN dùng công cụ này (không
+        phải get_transactions) cho câu hỏi CHỈ CẦN một con số tổng: "tháng này tôi chi bao
+        nhiêu". KHÔNG dùng công cụ này (kể cả group_by="category") cho câu hỏi muốn XEM danh
+        sách/breakdown theo danh mục (ví dụ "tháng 7 tôi chi nhiều cho danh mục nào nhất",
+        "chi tiêu theo danh mục thế nào") — những câu đó PHẢI dùng `chart_spending_by_category`
+        thay vào đây, vì công cụ đó hiển thị thành widget có danh sách từng danh mục kèm số
+        tiền để người dùng tự đối chiếu, thay vì chỉ một câu văn bản.
+
+        LƯU Ý: "chênh lệch thu chi" ở đây là thu trừ chi TRONG KỲ (dòng tiền ròng của
+        khoảng thời gian được hỏi) — KHÔNG PHẢI số dư tài khoản/ví thật của người dùng (số
+        đó chỉ có ở công cụ ví). Một tháng chi nhiều hơn thu (bình thường) sẽ ra số âm ở
+        đây, không có nghĩa là tài khoản đang âm thật — tuyệt đối không gọi con số này là
+        "số dư" khi trả lời người dùng.
 
         Args:
             period: Tháng cần xem, định dạng "YYYY-MM". Để trống để dùng tháng hiện tại.
             group_by: "category" để chia nhỏ tổng chi tiêu theo từng danh mục — CHỈ dùng khi cần
                 con số này cho một phép tính/so sánh nội bộ khác, không phải để hiển thị danh sách
                 cho người dùng xem (dùng chart_spending_by_category cho việc đó). Để trống để chỉ
-                lấy tổng thu/chi/số dư của cả tháng.
+                lấy tổng thu/chi/chênh lệch của cả tháng.
         """
         resolved_period = period or date.today().strftime("%Y-%m")
         async with AsyncSessionLocal() as session:
             income, expense = await income_expense_totals(session, user_id, resolved_period)
             lines = [
                 f"Tháng {resolved_period}: tổng thu {income:,}đ, tổng chi {expense:,}đ, "
-                f"số dư {income - expense:,}đ."
+                f"chênh lệch thu chi {income - expense:,}đ."
             ]
             if group_by == "category":
                 breakdown = await spending_by_category(session, user_id, resolved_period)
@@ -244,14 +250,18 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
 
     @tool
     async def get_multi_month_summary(months_back: int = 6) -> str:
-        """Lấy tổng thu/chi/số dư CỘNG DỒN qua NHIỀU tháng liên tiếp gần đây (ví dụ "6
-        tháng qua", "3 tháng gần nhất", "nửa năm nay") — tính sẵn bằng SQL cho cả khoảng
-        gộp lẫn từng tháng riêng, không phải tự cộng nhiều lần gọi `get_spending_summary`
+        """Lấy tổng thu/chi/chênh lệch thu chi CỘNG DỒN qua NHIỀU tháng liên tiếp gần đây
+        (ví dụ "6 tháng qua", "3 tháng gần nhất", "nửa năm nay") — tính sẵn bằng SQL cho cả
+        khoảng gộp lẫn từng tháng riêng, không phải tự cộng nhiều lần gọi `get_spending_summary`
         trong đầu. BẮT BUỘC dùng công cụ này (không phải `get_spending_summary`, và không
         được tự nhớ lại số liệu từng thấy ở lượt trước trong cuộc trò chuyện) cho MỌI câu
         hỏi nhắc tới nhiều tháng cùng lúc — `get_spending_summary` chỉ tính đúng một tháng
         mỗi lần gọi nên không đủ cho loại câu hỏi này, và số liệu đã hiển thị trước đó có
         thể không còn đúng phạm vi (tháng/năm) người dùng vừa hỏi.
+
+        LƯU Ý: "chênh lệch thu chi" là thu trừ chi CỘNG DỒN trong khoảng đã chọn — KHÔNG
+        PHẢI số dư tài khoản/ví thật (xem lưu ý tương tự ở `get_spending_summary`) —
+        tuyệt đối không gọi là "số dư" khi trả lời.
 
         Args:
             months_back: Số tháng tính lùi từ tháng hiện tại, TÍNH CẢ tháng hiện tại (ví
@@ -268,7 +278,7 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             income, expense = await income_expense_totals_range(session, user_id, range_start, range_end)
             lines = [
                 f"{months_back} tháng qua ({start_period} đến {current_period}): tổng thu "
-                f"{income:,}đ, tổng chi {expense:,}đ, số dư {income - expense:,}đ."
+                f"{income:,}đ, tổng chi {expense:,}đ, chênh lệch thu chi {income - expense:,}đ."
             ]
             monthly_lines = []
             for i in range(months_back):

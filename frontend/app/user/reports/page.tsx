@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bot, MessageCircle, PieChart as PieChartIcon, PiggyBank, TrendingDown, Wallet, type LucideIcon } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { type Category, type Transaction, listCategories, listTransactions } from '@/lib/api';
-import { groupByMonth, groupExpensesByCategory, monthShortLabel, pctChange } from '@/lib/analytics';
+import { groupByMonth, groupExpensesByCategory, isRealMoney, monthShortLabel, pctChange } from '@/lib/analytics';
 
 const currentCalendarPeriod = () => {
   const now = new Date();
@@ -121,7 +121,7 @@ export default function Reports() {
   const catData = currentCatTotals.map(c => ({ ...c, prev: prevByName[c.name] ?? 0 }));
 
   const topTx = [...currentMonthTx]
-    .filter(tx => tx.amount < 0)
+    .filter(tx => tx.amount < 0 && isRealMoney(tx))
     .sort((a, b) => a.amount - b.amount)
     .slice(0, 5);
 

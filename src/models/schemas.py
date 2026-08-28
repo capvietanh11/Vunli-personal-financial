@@ -272,6 +272,12 @@ class ChatMessageOut(BaseModel):
     role: ChatRole
     content: str
     proposal_id: int | None
+    # The proposal's CURRENT approval state, looked up fresh each time history is
+    # replayed (see src/api/routes.py's _session_messages_out) — None whenever
+    # proposal_id is None. Lets the frontend show "Đã phê duyệt/Đã từ chối" correctly
+    # after a page reload instead of a stale "Xem đề xuất" button for something already
+    # resolved (the message's own stored `content` text never rewrites itself).
+    proposal_approval: ApprovalStatus | None = None
     feedback: Literal["up", "down"] | None = None
     created_at: datetime
     # Deserialized from ChatMessage.widget_json (see src/api/routes.py
@@ -346,6 +352,11 @@ class TransactionCreate(BaseModel):
         description="Đánh dấu giao dịch này thuộc ví Tiền mặt — resolve thành cash_account_id ở server, "
         "không nhận id trực tiếp từ client (tránh IDOR).",
     )
+    is_internal_transfer: bool = Field(
+        default=False,
+        description="True nếu đây là chuyển khoản nội bộ giữa các tài khoản của chính người dùng "
+        "(loại khỏi cả thu lẫn chi khi tính tổng).",
+    )
 
 
 class TransactionUpdate(BaseModel):
@@ -363,6 +374,11 @@ class TransactionUpdate(BaseModel):
         default=None,
         description="Chỉ set trên giao dịch Thu — id giao dịch Chi gốc mà khoản này hoàn tiền lại. "
         "Gửi null để bỏ liên kết.",
+    )
+    is_internal_transfer: bool | None = Field(
+        default=None,
+        description="True/False = đánh dấu/bỏ đánh dấu là chuyển khoản nội bộ giữa các tài khoản của "
+        "chính người dùng (loại khỏi cả thu lẫn chi khi tính tổng). None = không đổi.",
     )
 
 
@@ -387,6 +403,7 @@ class TransactionOut(BaseModel):
     classification_status: ClassificationStatus | None = None
     merchant: str | None = None
     linked_transaction_id: int | None = None
+    is_internal_transfer: bool = False
     created_at: datetime
 
 
@@ -456,6 +473,10 @@ class GoalOut(BaseModel):
     saved_amount: int
     deadline: date | None
     created_at: datetime
+    # Only ever populated by POST /goals right after creation (see check_goal_feasibility)
+    # — advisory only, never blocks creation. None on every other response (list/update),
+    # not recomputed there.
+    feasibility_warning: str | None = None
 
 
 class CashAccountOut(BaseModel):
@@ -474,6 +495,12 @@ class CashAccountUpdate(BaseModel):
 class WalletOut(BaseModel):
     user_id: int
     balance: int = Field(..., description="Tính live từ tổng các giao dịch (thu - chi) cộng số dư đầu kỳ tiền mặt")
+    available_balance: int = Field(
+        ...,
+        description="balance trừ đi phần CÒN THIẾU (target_amount - saved_amount) của mọi mục tiêu có hạn hoàn "
+        "thành — tiền đang \"cam kết\" cho mục tiêu, không tự do để chi. Tăng dần khi góp thêm tiền vào mục tiêu "
+        "(phần còn thiếu giảm), dù balance không đổi vì góp tiền không di chuyển tiền thật.",
+    )
     cash: CashAccountOut
 
 

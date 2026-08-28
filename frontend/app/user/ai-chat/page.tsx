@@ -89,9 +89,38 @@ const TIER_BADGE_CLASS: Record<WebCitation['source_tier'], string> = {
 // collapsed rail reads as "citations", not the magnifying glass "search" affordance.
 function AiAvatar({ className }: { className?: string }) {
   return (
-    <div className={`rounded-lg overflow-hidden flex-shrink-0 ${className ?? ''}`}>
+    <div className={`rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0 ${className ?? ''}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/vunli.png" alt="Vunli AI" className="w-full h-full object-cover" />
+      <img src="/vunli.png" alt="Vunli AI" className="w-[78%] h-[78%] object-contain" />
+    </div>
+  );
+}
+
+// Big welcome card shown only for a brand-new, empty conversation — replaces the old
+// plain chat-bubble greeting with the mascot + a few real conversation starters
+// (each just sends a real question through the normal chat path, same as any typed message).
+function GreetingCard({ name, onPick }: { name: string; onPick: (text: string) => void }) {
+  const starters = ['Tháng này mình tiêu bao nhiêu rồi?', 'Lập ngân sách mới', 'Mẹo tiết kiệm cho mình'];
+  return (
+    <div className="flex items-end gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-b from-emerald-50 to-white px-6 pt-5 overflow-hidden">
+      <div className="flex-1 min-w-0 pb-5 flex flex-col gap-4">
+        <div>
+          <h3 className="text-lg font-bold text-slate-900">Chào {name || 'bạn'}, mình là Vunli!</h3>
+          <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+            Hỏi mình bất cứ điều gì về chi tiêu, ngân sách hay mục tiêu tiết kiệm của bạn nhé.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {starters.map(s => (
+            <button key={s} onClick={() => onPick(s)}
+              className="px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/mascot.png" alt="Vunli" className="w-28 flex-shrink-0 -mb-1" />
     </div>
   );
 }
@@ -292,7 +321,7 @@ function MiniDashboard({ data }: { data: DashboardSummary }) {
           <p className="text-sm font-bold text-red-600 font-mono">{fmtVnd(data.expense)}</p>
         </div>
         <div className="rounded-xl bg-slate-50 p-2.5">
-          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Số dư</p>
+          <p className="text-[10px] text-slate-500 font-medium mb-0.5">Chênh lệch thu chi</p>
           <p className={`text-sm font-bold font-mono ${data.balance >= 0 ? 'text-slate-900' : 'text-red-600'}`}>{fmtVnd(data.balance)}</p>
         </div>
         <div className="rounded-xl bg-slate-50 p-2.5">
@@ -504,7 +533,7 @@ const TX_SOURCE_LABEL: Record<string, string> = { manual: 'Nhập tay', csv_impo
 
 function MiniTransactionDetail({ data }: { data: TransactionDetail }) {
   const isIncome = data.type === 'thu';
-  const statusLabel = data.status === 'hoan_thanh' ? 'Hoàn thành' : 'Chờ xử lý';
+  const statusLabel = data.status === 'hoan_thanh' ? 'Hoàn thành' : data.status === 'that_bai' ? 'Thất bại' : 'Chờ xử lý';
 
   return (
     <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[380px] hover-lift transition-fast">
@@ -1197,12 +1226,13 @@ function renderAiText(text: string) {
 const WELCOME_MESSAGE: Message = {
   id: 0,
   role: 'ai',
-  text: 'Xin chào! Tôi là **Vunli AI**, trợ lý tài chính thông minh của bạn. Tôi có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và đề xuất cách tiết kiệm. Hỏi tôi bất cứ điều gì!\n\n🎤 Bạn có thể **nói chuyện trực tiếp** với mình — mình nghe và đọc câu trả lời lại.\n📷 Hoặc **chụp ảnh hóa đơn**, mình tự đọc bằng OCR và điền sẵn giao dịch cho bạn xác nhận.',
+  text: 'Mình là **Vunli**, trợ lý tài chính của bạn. Mình có thể giúp bạn phân tích chi tiêu, theo dõi ngân sách và gợi ý cách tiết kiệm — cứ hỏi mình bất cứ điều gì nhé.\n\nBạn cũng có thể **nói chuyện trực tiếp** với mình, hoặc **chụp ảnh hóa đơn** để mình tự đọc bằng OCR và điền sẵn giao dịch cho bạn xác nhận.',
 };
 
 function messageFromRow(r: ChatMessageOut): Message {
   return {
     id: r.id, role: r.role, text: r.content, proposalId: r.proposal_id ?? undefined,
+    proposalStatus: r.proposal_approval === 'approved' || r.proposal_approval === 'rejected' ? r.proposal_approval : undefined,
     messageId: r.id, feedback: r.feedback ?? undefined,
     chartData: r.chart_data ?? undefined,
     dashboardData: r.dashboard_data ?? undefined,
@@ -1642,10 +1672,13 @@ export default function AiChat() {
     <div className="flex h-full bg-slate-50 relative overflow-hidden">
     <div className="flex flex-col flex-1 min-w-0">
       <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
-        <AiAvatar className="w-9 h-9" />
+        <AiAvatar className="w-11 h-11" />
         <div className="flex-1">
-          <h2 className="font-semibold text-slate-900">Vunli AI</h2>
-          <p className="text-xs text-emerald-600 font-mono uppercase tracking-wide">● Đang hoạt động</p>
+          <h2 className="font-bold text-slate-900">Vunli AI</h2>
+          <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0" />
+            Sẵn sàng trò chuyện cùng bạn
+          </p>
         </div>
         <button onClick={toggleVoiceMode} title={voiceMode ? 'Tắt trò chuyện bằng giọng nói — AI thôi đọc câu trả lời' : 'Bật trò chuyện bằng giọng nói — AI tự đọc câu trả lời thành tiếng'}
           className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${voiceMode ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}>
@@ -1669,7 +1702,11 @@ export default function AiChat() {
         {historyLoading && (
           <div className="text-center text-slate-400 text-sm py-8">Đang tải cuộc trò chuyện...</div>
         )}
+        {!historyLoading && messages.length === 1 && messages[0].id === 0 && (
+          <GreetingCard name={userFirstName} onPick={sendMessage} />
+        )}
         {!historyLoading && messages.map(msg => (
+          msg.id === 0 && messages.length === 1 ? null :
           <div key={msg.id} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {msg.role === 'ai' && (
               <AiAvatar className="w-8 h-8 mt-0.5" />
@@ -1694,12 +1731,6 @@ export default function AiChat() {
                   <p className="text-sm text-white">{msg.text}</p>
                 )}
               </div>
-              {msg.role === 'ai' && (
-                <p className="text-xs text-slate-400 mt-1 px-1 flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3 flex-shrink-0" />
-                  Thông tin mang tính hỗ trợ quản lý chi tiêu, không phải tư vấn đầu tư.
-                </p>
-              )}
               {msg.role === 'ai' && (
                 <div className="flex items-center gap-1 mt-1 px-1">
                   <button onClick={() => speakText(msg.text)} aria-label="Nghe câu trả lời này"
@@ -1751,20 +1782,6 @@ export default function AiChat() {
               {msg.spendingPersonality && <MiniSpendingPersonality data={msg.spendingPersonality} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
-              {msg.id === 0 && messages.length === 1 && (
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {speechSupported && (
-                    <button onClick={toggleListening}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
-                      <Mic className="w-3.5 h-3.5" /> Thử nói chuyện
-                    </button>
-                  )}
-                  <button onClick={() => cameraInputRef.current?.click()}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
-                    <Camera className="w-3.5 h-3.5" /> Thử chụp hóa đơn
-                  </button>
-                </div>
-              )}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>
@@ -1783,15 +1800,14 @@ export default function AiChat() {
           );
         })()}
         {loading && (
-          <div className="flex gap-3 justify-start">
-            <AiAvatar className="w-8 h-8" />
-            <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-md px-4 py-3 flex items-center gap-2.5">
-              <span className="text-sm text-slate-500">
-                Vunli AI đang chuẩn bị câu trả lời{userFirstName ? ` cho ${userFirstName}` : ''}, bạn chờ tí nhé
-              </span>
-              <div className="flex gap-1 items-center h-5">
+          <div className="flex justify-start">
+            <div className="bg-white border border-slate-200 shadow-sm rounded-2xl rounded-tl-md pl-4 pr-3 py-2 flex items-center gap-2">
+              <span className="text-sm text-slate-500">Vunli AI đang suy nghĩ để trả lời câu hỏi của bạn</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/searching.png" alt="Vunli đang xử lý" className="w-14 h-[76px] object-contain -my-3.5" />
+              <div className="flex gap-1 items-center">
                 {[0, 1, 2].map(i => (
-                  <span key={i} className="w-2 h-2 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
+                  <span key={i} className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
                 ))}
               </div>
             </div>
@@ -1801,8 +1817,9 @@ export default function AiChat() {
       </div>
 
       {/* Input */}
-      <div className="p-4 border-t border-slate-100 bg-white flex-shrink-0">
-        <div className="flex gap-2.5">
+      <div className="border-t border-slate-100 bg-white flex-shrink-0">
+        <p className="text-center text-[11px] text-slate-400 pt-2">Vunli hỗ trợ quản lý chi tiêu, không thay thế tư vấn đầu tư.</p>
+        <div className="p-4 flex gap-2.5">
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
           <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm ảnh hóa đơn hoặc file sao kê CSV/Excel/TXT"
             className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">

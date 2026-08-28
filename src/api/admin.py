@@ -4,6 +4,7 @@ import json
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Integer, cast, func, or_, select
@@ -328,12 +329,21 @@ async def get_tool_stats(db: AsyncSession = Depends(get_db)):
 # ---- System & User Monitoring ----
 
 
+_USER_METRICS_MAX_PERIODS: dict[str, int] = {"day": 90, "week": 26, "month": 24}
+
+
 @router.get("/user-metrics", response_model=UserMetricsOut)
-async def get_user_metrics_endpoint(days: int = 30, db: AsyncSession = Depends(get_db)):
-    """New/active users per day, plus 7d/30d active counts and never-active (registered
-    but zero transactions/chat ever) — all real, computed straight from users/transactions/
-    chat_messages. No login-timestamp column exists, so "active" = did something that day."""
-    return await get_user_metrics(db, days=max(1, min(days, 90)))
+async def get_user_metrics_endpoint(
+    granularity: Literal["day", "week", "month"] = "day", periods: int = 30, db: AsyncSession = Depends(get_db)
+):
+    """New/active users bucketed by day, week, or calendar month, plus 7d/30d active
+    counts and never-active (registered but zero transactions/chat ever) — all real,
+    computed straight from users/transactions/chat_messages. No login-timestamp column
+    exists, so "active" = did something that day. Week/month active counts are distinct
+    users per bucket, not a sum of daily counts, so a user active on several days in the
+    same bucket is still only counted once."""
+    capped = max(1, min(periods, _USER_METRICS_MAX_PERIODS[granularity]))
+    return await get_user_metrics(db, granularity=granularity, periods=capped)
 
 
 @router.get("/feature-usage", response_model=FeatureUsageOut)

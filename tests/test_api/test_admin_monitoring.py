@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -18,7 +18,7 @@ async def test_user_metrics_counts_active_and_inactive(admin_client_with_db):
         )
         await session.commit()
 
-    r = await client.get("/api/v1/admin/user-metrics?days=7")
+    r = await client.get("/api/v1/admin/user-metrics?granularity=day&periods=7")
     assert r.status_code == 200
     body = r.json()
     assert body["total_users"] == 2
@@ -31,6 +31,44 @@ async def test_user_metrics_counts_active_and_inactive(admin_client_with_db):
     assert body["daily"][-1]["day"] == datetime.utcnow().date().isoformat()
     assert body["daily"][-1]["active_users"] == 1
     assert sum(d["new_users"] for d in body["daily"]) <= body["total_users"]
+
+
+async def test_user_metrics_week_bucket_dedupes_active_users(admin_client_with_db):
+    """A user active on two different days within the same week bucket must still
+    count once — summing daily active counts would double-count them."""
+    client, session_factory = admin_client_with_db
+    today = datetime.utcnow().date()
+    async with session_factory() as session:
+        session.add(
+            Transaction(
+                user_id=1, tx_date=today, description="today", type=TxType.chi, amount=-10000,
+                source=TxSource.manual,
+            )
+        )
+        session.add(
+            Transaction(
+                user_id=1, tx_date=today, description="yesterday", type=TxType.chi, amount=-5000,
+                source=TxSource.manual, created_at=datetime.combine(today, datetime.min.time()) - timedelta(hours=20),
+            )
+        )
+        await session.commit()
+
+    r = await client.get("/api/v1/admin/user-metrics?granularity=week&periods=4")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["daily"]) == 4
+    assert sum(d["active_users"] for d in body["daily"]) == 1
+
+
+async def test_user_metrics_month_bucket_uses_calendar_months(admin_client_with_db):
+    client, _ = admin_client_with_db
+    r = await client.get("/api/v1/admin/user-metrics?granularity=month&periods=3")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["daily"]) == 3
+    # Each bucket's `day` is the 1st of its calendar month.
+    for point in body["daily"]:
+        assert point["day"].endswith("-01")
 
 
 async def test_feature_usage_counts_by_source(admin_client_with_db):

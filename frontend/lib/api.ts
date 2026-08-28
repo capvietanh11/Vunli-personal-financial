@@ -313,6 +313,10 @@ export interface ChatMessageOut {
   role: ChatMessageRole;
   content: string;
   proposal_id: number | null;
+  // The proposal's current state, looked up fresh on every history load — null exactly
+  // when proposal_id is null. 'pending' still means "not yet decided", same as null did
+  // before this field existed.
+  proposal_approval: 'pending' | 'approved' | 'rejected' | null;
   feedback: 'up' | 'down' | null;
   created_at: string;
   // Whichever ONE widget this message rendered live (see backend _pick_single_widget) —
@@ -430,7 +434,7 @@ export async function deleteMemory(id: number): Promise<void> {
 
 // ---- Transactions ----
 
-export type TxStatus = 'hoan_thanh' | 'cho_xu_ly';
+export type TxStatus = 'hoan_thanh' | 'cho_xu_ly' | 'that_bai';
 
 export type ClassificationStatus = 'classified' | 'needs_review' | 'failed' | 'skipped';
 
@@ -453,6 +457,7 @@ export interface Transaction {
   classification_status: ClassificationStatus | null;
   merchant: string | null;
   linked_transaction_id: number | null;
+  is_internal_transfer: boolean;
   created_at: string;
 }
 
@@ -466,6 +471,7 @@ export interface TransactionInput {
   note?: string | null;
   is_cash?: boolean;
   linked_transaction_id?: number | null;
+  is_internal_transfer?: boolean;
 }
 
 export async function listTransactions(
@@ -545,6 +551,9 @@ export interface Goal {
   saved_amount: number;
   deadline: string | null;
   created_at: string;
+  // Only ever set right after POST /goals — advisory, never blocks creation. null on
+  // every other response (list/update).
+  feasibility_warning: string | null;
 }
 
 export async function listGoals(): Promise<Goal[]> {
@@ -667,8 +676,10 @@ export interface UserMetrics {
   inactive_users: number;
 }
 
-export async function adminGetUserMetrics(days = 30): Promise<UserMetrics> {
-  return request(`/api/v1/admin/user-metrics${toQueryString({ days })}`);
+export type UserMetricsGranularity = 'day' | 'week' | 'month';
+
+export async function adminGetUserMetrics(granularity: UserMetricsGranularity = 'day', periods = 30): Promise<UserMetrics> {
+  return request(`/api/v1/admin/user-metrics${toQueryString({ granularity, periods })}`);
 }
 
 export interface FeatureUsageItem {
@@ -1149,6 +1160,9 @@ export interface CashAccount {
 export interface Wallet {
   user_id: number;
   balance: number;
+  // balance trừ phần còn thiếu (target_amount - saved_amount) của mọi mục tiêu có hạn —
+  // tiền đang "cam kết" cho mục tiêu, không tự do để chi. Xem GoalCommittedAmount ở backend.
+  available_balance: number;
   cash: CashAccount;
 }
 
