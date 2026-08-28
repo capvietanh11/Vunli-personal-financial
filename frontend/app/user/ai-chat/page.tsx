@@ -204,7 +204,20 @@ function SourcesPanel({ citations, collapsed, onToggle }: { citations: WebCitati
   );
 }
 
-function MiniChart({ chart }: { chart: ChartData }) {
+function AnalyzeChartButton({ chart, onAnalyze, disabled }: { chart: ChartData; onAnalyze?: (text: string, chartContext?: ChartData) => void; disabled?: boolean }) {
+  if (!onAnalyze) return null;
+  return (
+    <button
+      onClick={() => onAnalyze(`Phân tích chi tiết biểu đồ "${chart.title}" giúp tôi`, chart)}
+      disabled={disabled}
+      className="mt-2.5 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100 transition-fast disabled:opacity-50 disabled:cursor-not-allowed">
+      <Sparkles className="w-3 h-3" />
+      Hỏi AI phân tích biểu đồ này
+    </button>
+  );
+}
+
+function MiniChart({ chart, onAnalyze, disabled }: { chart: ChartData; onAnalyze?: (text: string, chartContext?: ChartData) => void; disabled?: boolean }) {
   if (chart.chart_type === 'pie') {
     return (
       <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[340px] hover-lift transition-fast">
@@ -234,6 +247,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
             {fmtVnd(chart.data.reduce((sum, d) => sum + (d.value ?? 0), 0))}
           </span>
         </div>
+        <AnalyzeChartButton chart={chart} onAnalyze={onAnalyze} disabled={disabled} />
       </div>
     );
   }
@@ -251,6 +265,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
             <Line type="monotone" dataKey="value" name="Giá trị" stroke="#10b981" strokeWidth={2} dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }} activeDot={{ r: 5 }} />
           </LineChart>
         </ResponsiveContainer>
+        <AnalyzeChartButton chart={chart} onAnalyze={onAnalyze} disabled={disabled} />
       </div>
     );
   }
@@ -300,6 +315,7 @@ function MiniChart({ chart }: { chart: ChartData }) {
           )}
         </BarChart>
       </ResponsiveContainer>
+      <AnalyzeChartButton chart={chart} onAnalyze={onAnalyze} disabled={disabled} />
     </div>
   );
 }
@@ -1551,7 +1567,7 @@ export default function AiChat() {
     }
   };
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string, chartContext?: ChartData) => {
     if (!text.trim() || loading || historyLoading) return;
     // Snapshot which thread this send belongs to — if the user switches threads
     // (new chat / pick another session) before the reply lands, activeThreadToken
@@ -1564,7 +1580,7 @@ export default function AiChat() {
     setInput('');
     setLoading(true);
     try {
-      const { session_id, used_fallback_model, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, spending_personality, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode);
+      const { session_id, used_fallback_model, response, message_id, proposal_ids, user_input_request, chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail, top_expense_compare, spending_personality, suggested_replies, citations } = await sendChatMessage(text, sentForSessionId, voiceMode, chartContext);
       if (activeThreadToken.current !== myThreadToken) return;
       setCurrentSessionId(session_id);
       const aiMsg: Message = {
@@ -1671,29 +1687,29 @@ export default function AiChat() {
   return (
     <div className="flex h-full bg-slate-50 relative overflow-hidden">
     <div className="flex flex-col flex-1 min-w-0">
-      <div className="p-5 border-b border-slate-100 bg-white flex items-center gap-3 flex-shrink-0">
-        <AiAvatar className="w-11 h-11" />
-        <div className="flex-1">
-          <h2 className="font-bold text-slate-900">Vunli AI</h2>
-          <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+      <div className="p-3 sm:p-5 border-b border-slate-100 bg-white flex items-center gap-2 sm:gap-3 flex-shrink-0">
+        <AiAvatar className="w-9 h-9 sm:w-11 sm:h-11 flex-shrink-0" />
+        <div className="flex-1 min-w-0">
+          <h2 className="font-bold text-slate-900 text-sm sm:text-base">Vunli AI</h2>
+          <p className="text-xs text-slate-500 mt-0.5 hidden sm:flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0" />
-            Sẵn sàng trò chuyện cùng bạn
+            <span className="truncate">Sẵn sàng trò chuyện cùng bạn</span>
           </p>
         </div>
         <button onClick={toggleVoiceMode} title={voiceMode ? 'Tắt trò chuyện bằng giọng nói — AI thôi đọc câu trả lời' : 'Bật trò chuyện bằng giọng nói — AI tự đọc câu trả lời thành tiếng'}
-          className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${voiceMode ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}>
+          className={`text-xs font-semibold flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg transition-fast flex-shrink-0 ${voiceMode ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}>
           {voiceMode ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-          Trò chuyện với AI
+          <span className="hidden md:inline">Trò chuyện với AI</span>
         </button>
         <button onClick={toggleHistoryPanel} title="Lịch sử hoạt động"
-          className={`text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-fast ${historyPanelOpen ? 'text-emerald-600 bg-emerald-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`}>
+          className={`text-xs font-semibold flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg transition-fast flex-shrink-0 ${historyPanelOpen ? 'text-emerald-600 bg-emerald-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-          Lịch sử
+          <span className="hidden md:inline">Lịch sử</span>
         </button>
         <button onClick={handleClearHistory} title="Xóa cuộc trò chuyện"
-          className="text-xs font-semibold text-slate-400 hover:text-red-500 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition-fast">
+          className="text-xs font-semibold text-slate-400 hover:text-red-500 flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition-fast flex-shrink-0">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2 0 01-2,2H7a2,2 0 01-2-2V6m3,0V4a2,2 0 012-2h4a2,2 0 012,2v2"/></svg>
-          Xóa
+          <span className="hidden md:inline">Xóa</span>
         </button>
       </div>
 
@@ -1772,7 +1788,7 @@ export default function AiChat() {
               {msg.userInputRequest !== undefined && !loading && msg.id === messages[messages.length - 1].id && (
                 <MiniUserInput req={msg.userInputRequest} onAnswer={sendMessage} />
               )}
-              {msg.chartData && <MiniChart chart={msg.chartData} />}
+              {msg.chartData && <MiniChart chart={msg.chartData} onAnalyze={sendMessage} disabled={loading} />}
               {msg.dashboardData && <MiniDashboard data={msg.dashboardData} />}
               {msg.budgetCard && <MiniBudgetCard card={msg.budgetCard} />}
               {msg.goalSimulation && <MiniGoalSimulation data={msg.goalSimulation} />}

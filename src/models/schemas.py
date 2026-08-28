@@ -39,6 +39,14 @@ class ChatRequest(BaseModel):
         "agent cần mô tả bằng lời các số liệu/nhận định chính khi gọi tool biểu đồ/widget, thay vì chỉ nói "
         "'đã hiển thị' như khi trả lời dạng chữ (người dùng không nhìn thấy màn hình lúc đó).",
     )
+    chart_context: "ChartData | None" = Field(
+        default=None,
+        description="Đính kèm khi người dùng bấm nút 'Hỏi AI phân tích biểu đồ này' — đúng dữ liệu của "
+        "biểu đồ đang hiển thị trên màn hình, do frontend gửi lại thay vì để agent tự suy luận lại từ "
+        "tiêu đề. Khi có mặt, backend trả lời bằng một lần gọi LLM tổng hợp riêng, tách khỏi agent chính, "
+        "để tránh xung đột với các quy tắc 'trả lời ngắn gọn, không liệt kê số liệu' áp dụng cho lượt "
+        "hiển thị biểu đồ ban đầu.",
+    )
 
 
 class UserInputRequest(BaseModel):
@@ -60,6 +68,9 @@ class ChartData(BaseModel):
     chart_type: Literal["pie", "bar", "line"]
     title: str
     data: list[ChartPoint]
+
+
+ChatRequest.model_rebuild()
 
 
 class DashboardCategoryStat(BaseModel):

@@ -146,6 +146,69 @@ def _extract_chart_data(messages: list) -> ChartData | None:
     return None
 
 
+def _format_chart_summary(chart: ChartData) -> str:
+    """Same shape as the summary string the chart_* tools already put in their own
+    ToolMessage content — reused here so a chart re-quoted from the client (via
+    chart_context, see `_chart_analysis_messages`) grounds the model in numbers
+    formatted exactly the way it already trusts.
+
+    Every percentage the model might want to quote (pie share of total, expense as a
+    share of income, goal completion) is computed here and handed over pre-formatted —
+    live-tested asking the model to derive a pie share itself instead, and across
+    otherwise-correct output it silently miscalculated one category's share (29% quoted
+    for a value that was actually 38% of the total). This project keeps arithmetic in
+    code for exactly this reason (see finance-agent spec: HITL + code-tool-only math) —
+    the model's job here is to narrate numbers, not compute them."""
+    total = sum(p.value or 0 for p in chart.data) if chart.chart_type == "pie" else 0
+    parts = []
+    for p in chart.data:
+        if p.income is not None or p.expense is not None:
+            income, expense = p.income or 0, p.expense or 0
+            pct = f", chi tiêu bằng {round(expense / income * 100)}% thu nhập" if income > 0 else ""
+            parts.append(f"{p.label}: thu {income:,}đ, chi {expense:,}đ{pct}")
+        elif p.target is not None:
+            pct = f" ({round((p.value or 0) / p.target * 100)}% mục tiêu)" if p.target > 0 else ""
+            parts.append(f"{p.label}: {p.value or 0:,}đ/{p.target:,}đ{pct}")
+        elif total > 0:
+            parts.append(f"{p.label}: {p.value or 0:,}đ ({round((p.value or 0) / total * 100)}%)")
+        else:
+            parts.append(f"{p.label}: {p.value or 0:,}đ")
+    return "; ".join(parts)
+
+
+def _chart_analysis_messages(chart: ChartData) -> list[SystemMessage]:
+    """Per-turn override for the 'Hỏi AI phân tích biểu đồ này' button — placed as its
+    own SystemMessage right next to the user's turn (same trick as voice_mode_messages
+    below) instead of folded into graph.py's big SYSTEM_PROMPT.
+
+    This exists because the prompt-only version of this rule (an exception clause
+    inside graph.py's QUY TẮC BIỂU ĐỒ) was live-tested against gpt-4o-mini and reliably
+    lost to that same prompt's own repeated 'chỉ nhận xét ngắn gọn, không liệt kê lại số
+    liệu' instructions — the model called the right chart tool again but then emitted a
+    truncated one-line teaser ending in ':' instead of the requested analysis, byte-for-
+    byte identical across multiple prompt rewrites and fresh server restarts. Handing the
+    exact numbers to the model directly (so it never needs to call a chart tool this
+    turn, sidestepping that instruction entirely) plus scoping the override to a single
+    throwaway message right before the human turn — rather than a paragraph buried in an
+    800-line system prompt the model has to recall from a comparatively distant, less
+    salient position — was the version that actually worked in live testing."""
+    return [
+        SystemMessage(
+            content=(
+                f"Người dùng vừa bấm nút 'Hỏi AI phân tích biểu đồ này' trên biểu đồ '{chart.title}' "
+                f"đang hiển thị trên màn hình. Dữ liệu chính xác của biểu đồ đó (tỉ lệ % đã tính sẵn, "
+                f"trích dẫn lại nguyên văn — KHÔNG tự tính lại phần trăm khác): {_format_chart_summary(chart)}. "
+                "Đây là yêu cầu phân tích chủ động của người dùng cho ĐÚNG lượt này — quy tắc 'chỉ nhận xét "
+                "ngắn gọn, không liệt kê lại số liệu' KHÔNG áp dụng ở đây. Viết một đoạn phân tích 2-4 câu "
+                "bằng tiếng Việt, trích dẫn số liệu cụ thể (số tiền, tỉ lệ % lấy đúng từ dữ liệu trên) và "
+                "so sánh giữa các mục/kỳ, dựa đúng vào dữ liệu vừa nêu — KHÔNG gọi lại bất kỳ tool biểu đồ/"
+                "widget nào vì dữ liệu đã "
+                "có sẵn ở đây rồi, KHÔNG hỏi lại người dùng muốn xem biểu đồ nào."
+            )
+        )
+    ]
+
+
 def _extract_dashboard_data(messages: list) -> DashboardSummary | None:
     """If the agent called request_dashboard_summary this turn, read the numbers off the
     ToolMessage's artifact — computed server-side straight from the DB — same as charts."""
@@ -1025,6 +1088,9 @@ async def chat(
             if request.voice_mode
             else []
         )
+        chart_analysis_messages = (
+            _chart_analysis_messages(request.chart_context) if request.chart_context is not None else []
+        )
 
         # Today's date/time is injected fresh on every call via graph.py's
         # build_runtime_prompt (Vietnam-timezone-aware), not baked in here.
@@ -1033,7 +1099,7 @@ async def chat(
         result = await agent.ainvoke(
             {
                 "messages": [
-                    *memory_messages, *history_messages, *voice_mode_messages,
+                    *memory_messages, *history_messages, *voice_mode_messages, *chart_analysis_messages,
                     HumanMessage(content=request.message),
                 ]
             },
@@ -1075,7 +1141,11 @@ async def chat(
             citations: list[WebCitation] = []
         else:
             top_expense_compare = None
-            chart_data = _extract_chart_data(messages)
+            # `or request.chart_context`: the analysis turn is instructed not to call a
+            # chart tool again (the exact numbers are already handed to it inline, see
+            # `_chart_analysis_messages`), so re-show the same chart the user clicked
+            # "analyze" on instead of leaving the widget blank for that reply.
+            chart_data = _extract_chart_data(messages) or request.chart_context
             dashboard_data = _extract_dashboard_data(messages)
             budget_card = _extract_budget_card(messages)
             goal_simulation = _extract_goal_simulation(messages)

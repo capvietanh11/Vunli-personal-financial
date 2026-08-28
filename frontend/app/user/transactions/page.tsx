@@ -918,17 +918,22 @@ export default function Transactions() {
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50">
                   {['Ngày', 'Nội dung', 'Loại', 'Danh mục', 'Số tiền', 'Trạng thái', 'Thao tác'].map(h => (
-                    <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide font-semibold text-slate-500">{h}</th>
+                    <th key={h} className={`text-left py-3 px-2 sm:px-4 text-xs font-mono uppercase tracking-wide font-semibold text-slate-500 ${
+                      h === 'Loại' || h === 'Trạng thái' ? 'hidden md:table-cell' : h === 'Danh mục' ? 'hidden sm:table-cell' : ''
+                    }`}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {paged.map(tx => (
                   <tr key={tx.id} className={`border-b border-slate-100 transition-all ${highlightedId === tx.id ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300' : 'hover:bg-slate-50'}`}>
-                    <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">{formatDate(tx.tx_date)}</td>
-                    <td className="py-3.5 px-4 font-medium text-slate-900">
+                    <td className="py-3.5 px-2 sm:px-4 text-xs text-slate-400 whitespace-nowrap">{formatDate(tx.tx_date)}</td>
+                    <td className="py-3.5 px-2 sm:px-4 font-medium text-slate-900">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span>{tx.description}</span>
+                        <span className={`sm:hidden text-xs px-2 py-0.5 rounded-full font-medium ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
+                          {tx.type === 'thu' ? 'Thu' : 'Chi'}
+                        </span>
                         {tx.source === 'sepay' && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-600 whitespace-nowrap">SePay</span>
                         )}
@@ -957,23 +962,23 @@ export default function Transactions() {
                       </div>
                       {tx.merchant && <div className="text-xs font-normal text-slate-400 mt-0.5">{tx.merchant}</div>}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="hidden md:table-cell py-3.5 px-2 sm:px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tx.type === 'thu' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
                         {tx.type === 'thu' ? 'Thu nhập' : 'Chi tiêu'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="hidden sm:table-cell py-3.5 px-2 sm:px-4">
                       <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
                         {tx.category_id ? categoriesById[tx.category_id]?.name ?? 'Khác' : 'Khác'}
                       </span>
                     </td>
-                    <td className={`py-3.5 px-4 font-semibold font-mono whitespace-nowrap ${tx.amount > 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+                    <td className={`py-3.5 px-2 sm:px-4 font-semibold font-mono whitespace-nowrap ${tx.amount > 0 ? 'text-emerald-600' : 'text-red-500'}`}>
                       {fmt(tx.amount)}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="hidden md:table-cell py-3.5 px-2 sm:px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full ${tx.status === 'hoan_thanh' ? 'bg-emerald-50 text-emerald-600' : tx.status === 'that_bai' ? 'bg-red-50 text-red-500' : 'bg-amber-50 text-amber-500'}`}>{STATUS_LABEL[tx.status]}</span>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-2 sm:px-4">
                       <div className="flex items-center gap-1.5">
                         {tx.type === 'thu' && (
                           tx.linked_transaction_id ? (

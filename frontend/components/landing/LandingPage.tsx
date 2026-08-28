@@ -2,6 +2,7 @@ import { Header } from "./Header";
 import { Hero } from "./Hero";
 import { FeatureGrid } from "./FeatureGrid";
 import { HowItWorks } from "./HowItWorks";
+import { Pricing } from "./Pricing";
 import { TrustApprove } from "./TrustApprove";
 import { TrustChat } from "./TrustChat";
 import { Faq } from "./Faq";
@@ -16,6 +17,7 @@ export function LandingPage() {
       <Hero />
       <FeatureGrid />
       <HowItWorks />
+      <Pricing />
       <TrustApprove />
       <TrustChat />
       <Faq />

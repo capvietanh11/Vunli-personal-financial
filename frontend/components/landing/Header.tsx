@@ -3,6 +3,7 @@ import { Logo } from "./Logo";
 const links = [
   { href: "#features", label: "Tính năng" },
   { href: "#how", label: "Cách hoạt động" },
+  { href: "#pricing", label: "Bảng giá" },
   { href: "#an-toan", label: "An toàn" },
   { href: "#faq", label: "Câu hỏi thường gặp" },
 ];

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { MessageCircle, Menu, PanelLeft } from 'lucide-react';
+import { MessageCircle, MoreHorizontal, PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
 import { askVunliAi } from '@/lib/chatHandoff';
@@ -27,6 +27,26 @@ const navItems = [
 ] as const;
 
 const secondaryItems = [
+  { href: '/user/getting-started', label: 'Bắt đầu', icon: <StartIcon /> },
+  { href: '/user/ocr', label: 'OCR Hóa đơn', icon: <OcrIcon /> },
+] as const;
+
+// Bottom tab bar (mobile, below lg): the 4 highest-traffic destinations get a
+// permanent slot, everything else (the rest of navItems + secondaryItems) lives
+// behind "Thêm" in a bottom sheet — mirrors the reviewed mobile mockup 1:1.
+const mobileTabItems = [
+  { href: '/user/dashboard', label: 'Tổng quan', icon: <HomeIcon /> },
+  { href: '/user/transactions', label: 'Giao dịch', icon: <TxIcon /> },
+  { href: '/user/ai-chat', label: 'Vunli AI', icon: <AiIcon />, center: true },
+  { href: '/user/wallet', label: 'Ví', icon: <WalletNavIcon /> },
+] as const;
+
+const moreSheetItems = [
+  { href: '/user/budget', label: 'Ngân sách', icon: <BudgetIcon /> },
+  { href: '/user/reports', label: 'Báo cáo', icon: <ChartIcon /> },
+  { href: '/user/goals', label: 'Mục tiêu', icon: <GoalIcon /> },
+  { href: '/user/usage', label: 'Mức sử dụng', icon: <UsageIcon /> },
+  { href: '/user/settings', label: 'Cài đặt', icon: <SettingsIcon /> },
   { href: '/user/getting-started', label: 'Bắt đầu', icon: <StartIcon /> },
   { href: '/user/ocr', label: 'OCR Hóa đơn', icon: <OcrIcon /> },
 ] as const;
@@ -216,7 +236,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   const pathname = usePathname();
   const { fullName } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const { notifications, setNotifications, toasts, dismissToast } = useNotificationsWithToasts();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -224,8 +244,8 @@ export default function UserSidebarLayout({ logout, children }: Props) {
     setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
   }, []);
 
-  // Close the mobile drawer whenever the route changes (link click, back button, ...).
-  useEffect(() => { setMobileOpen(false); }, [pathname]);
+  // Close the "more" sheet whenever the route changes (link click, back button, ...).
+  useEffect(() => { setMoreOpen(false); }, [pathname]);
 
   const toggleCollapsed = () => {
     setCollapsed(prev => {
@@ -237,14 +257,10 @@ export default function UserSidebarLayout({ logout, children }: Props) {
 
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden font-rhythm">
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileOpen(false)} />
-      )}
-
-      {/* Sidebar — off-canvas drawer below lg, static (collapsible) sidebar at lg+ */}
-      <aside className={`flex flex-col bg-white border-r border-slate-100 flex-shrink-0 fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-200 lg:static lg:translate-x-0 lg:transition-[width] ${collapsed ? 'lg:w-[72px]' : 'lg:w-60'} ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      {/* Sidebar — desktop only (lg+); below lg, navigation moves to the bottom tab bar */}
+      <aside className={`hidden lg:flex flex-col bg-white border-r border-slate-100 flex-shrink-0 lg:static lg:transition-[width] ${collapsed ? 'lg:w-[72px]' : 'lg:w-60'}`}>
         <div className={`flex items-center border-b border-slate-100 h-16 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
-          {(!collapsed || mobileOpen) && (
+          {!collapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
               <img src="/logo.png" alt="Vunli" className="w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
               <div className="min-w-0">
@@ -254,12 +270,8 @@ export default function UserSidebarLayout({ logout, children }: Props) {
             </div>
           )}
           <button onClick={toggleCollapsed} title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            className="hidden lg:flex w-9 h-9 rounded-lg items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
+            className="flex w-9 h-9 rounded-lg items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
             <PanelLeft className="w-[18px] h-[18px]" />
-          </button>
-          <button onClick={() => setMobileOpen(false)} aria-label="Đóng menu"
-            className="flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
-            <XIcon />
           </button>
         </div>
 
@@ -316,10 +328,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         {/* Top bar */}
         <header className="bg-white border-b border-slate-100 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <button onClick={() => setMobileOpen(true)} aria-label="Mở menu"
-              className="flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-slate-500 hover:bg-slate-100 transition-colors flex-shrink-0">
-              <Menu className="w-5 h-5" />
-            </button>
+            <img src="/logo.png" alt="Vunli" className="lg:hidden w-8 h-8 rounded-lg flex-shrink-0 object-cover" />
             <div className="min-w-0">
               <h2 className="font-semibold text-slate-900 text-base truncate">
                 Xin chào, <span className="text-rhythm-900">{fullName ?? '...'}</span> 👋
@@ -344,14 +353,69 @@ export default function UserSidebarLayout({ logout, children }: Props) {
         </header>
 
         {/* Page content — pb-6 keeps the last card clear of the floating BackToTop button
-            once scrolled all the way down, instead of the two visually touching. */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-6">
+            once scrolled all the way down, instead of the two visually touching; below lg
+            it needs extra clearance for the fixed bottom tab bar too. */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-6">
           {children}
         </div>
       </main>
 
       <BackToTop containerRef={scrollRef} liftPx={toasts.length > 0 ? toasts.length * 96 + 24 : 0} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Bottom tab bar — replaces the sidebar as primary navigation below lg. */}
+      <nav className="mobile-tab-bar lg:hidden fixed inset-x-0 bottom-0 z-30 flex items-end justify-around bg-white border-t border-slate-100 px-1.5 pt-1.5 pb-2.5">
+        {mobileTabItems.map(item => {
+          const active = pathname === item.href;
+          if ('center' in item && item.center) {
+            return (
+              <Link key={item.href} href={item.href}
+                className={`flex-1 flex flex-col items-center gap-0.5 -mt-6 text-[10px] font-semibold ${active ? 'text-emerald-700' : 'text-slate-400'}`}>
+                <span className="w-[46px] h-[46px] rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 shadow-lg shadow-emerald-500/40 flex items-center justify-center text-white mb-0.5">
+                  {item.icon}
+                </span>
+                {item.label}
+              </Link>
+            );
+          }
+          return (
+            <Link key={item.href} href={item.href}
+              className={`flex-1 flex flex-col items-center gap-1 py-1 text-[10px] font-semibold ${active ? 'text-emerald-700' : 'text-slate-400'}`}>
+              {item.icon}
+              {item.label}
+            </Link>
+          );
+        })}
+        <button onClick={() => setMoreOpen(true)}
+          className="flex-1 flex flex-col items-center gap-1 py-1 text-[10px] font-semibold text-slate-400">
+          <MoreHorizontal className="w-4 h-4" />
+          Thêm
+        </button>
+      </nav>
+
+      {/* "More" bottom sheet — the rest of navItems + secondaryItems, below lg only. */}
+      {moreOpen && (
+        <div className="lg:hidden fixed inset-0 z-40 bg-black/40" onClick={() => setMoreOpen(false)}>
+          <div
+            className="mobile-tab-bar absolute inset-x-0 bottom-0 bg-white rounded-t-2xl pt-2 pb-3 px-2 max-h-[70vh] overflow-y-auto"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="w-9 h-1 rounded-full bg-slate-200 mx-auto mb-3" />
+            {moreSheetItems.map(item => (
+              <Link key={item.href} href={item.href}
+                className="flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-800 active:bg-slate-50">
+                <span className="text-slate-400">{item.icon}</span>
+                {item.label}
+              </Link>
+            ))}
+            <button onClick={logout}
+              className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-red-500 active:bg-red-50">
+              <LogoutIcon />
+              Đăng xuất
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

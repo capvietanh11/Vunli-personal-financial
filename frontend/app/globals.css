@@ -238,3 +238,21 @@ body {
     animation: none;
   }
 }
+
+/* Mobile bottom tab bar (UserSidebarLayout, below lg) — sits inside the safe area on
+   notched phones (home-indicator gesture bar on iOS) instead of under it. */
+.mobile-tab-bar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* BackToTop's own bottom offset (--lift, from the toast stack) plus, only below lg
+   where the tab bar exists, its height + safe area — keeps the button clear of both
+   without the toast-stack math (JS-computed) needing to know about the tab bar. */
+.back-to-top {
+  bottom: calc(1.5rem + var(--lift, 0px));
+}
+@media (max-width: 63.999rem) {
+  .back-to-top {
+    bottom: calc(1.5rem + var(--lift, 0px) + 68px + env(safe-area-inset-bottom, 0px));
+  }
+}

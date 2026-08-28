@@ -1,5 +1,4 @@
 import { Bot } from "lucide-react";
-import { Logo } from "./Logo";
 
 export function Hero() {
   return (
@@ -49,40 +48,14 @@ export function Hero() {
           </p>
         </div>
 
-        <div className="relative">
-          <div className="ml-auto max-w-[380px] rounded-[22px] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_8px_24px_rgba(15,23,42,0.08)]">
-            <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
-              <Logo size={30} withWordmark={false} />
-              <span className="text-sm font-semibold text-navy">Vunli AI</span>
-              <span className="ml-auto text-[11px] text-muted">vừa xong</span>
-            </div>
-
-            <div className="mt-3.5 rounded-2xl rounded-bl-sm bg-surface px-3.5 py-3">
-              <p className="text-[13.5px] leading-relaxed text-slate-700">
-                Tháng này bạn đã chi <strong className="text-navy">82%</strong>{" "}
-                ngân sách Ăn uống. Muốn mình đề xuất điều chỉnh không?
-              </p>
-            </div>
-
-            <div className="mt-3 rounded-2xl border border-slate-100 p-3.5">
-              <div className="mb-2 flex justify-between text-xs text-muted">
-                <span>Ngân sách Ăn uống</span>
-                <span className="font-semibold text-navy">2.460.000 / 3.000.000₫</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-200">
-                <div className="h-full w-[82%] rounded-full bg-gradient-to-r from-amber-500 to-red-500" />
-              </div>
-            </div>
-
-            <div className="mt-3 flex gap-2">
-              <div className="flex-1 rounded-lg bg-surface px-2.5 py-2 text-center">
-                <span className="text-xs font-semibold text-emerald-700">Duyệt đề xuất</span>
-              </div>
-              <div className="flex-1 rounded-lg border border-slate-100 px-2.5 py-2 text-center">
-                <span className="text-xs font-semibold text-muted">Để sau</span>
-              </div>
-            </div>
-          </div>
+        <div className="relative flex items-center justify-center lg:justify-end">
+          <img
+            src="/hero-dashboard-laptop.png"
+            alt="Dashboard quản lý tài chính Vunli hiển thị trên máy tính"
+            width={1536}
+            height={1024}
+            className="h-auto w-full max-w-[620px] drop-shadow-[0_24px_36px_rgba(3,45,31,0.28)]"
+          />
         </div>
       </div>
     </div>

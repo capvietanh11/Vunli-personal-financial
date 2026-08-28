@@ -299,10 +299,14 @@ export interface ChatResponse {
   citations: WebCitation[];
 }
 
-export async function sendChatMessage(message: string, sessionId?: number | null, voiceMode?: boolean): Promise<ChatResponse> {
+export async function sendChatMessage(
+  message: string, sessionId?: number | null, voiceMode?: boolean, chartContext?: ChartData | null,
+): Promise<ChatResponse> {
   return request('/api/v1/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, session_id: sessionId ?? null, voice_mode: voiceMode ?? false }),
+    body: JSON.stringify({
+      message, session_id: sessionId ?? null, voice_mode: voiceMode ?? false, chart_context: chartContext ?? null,
+    }),
   });
 }
 
