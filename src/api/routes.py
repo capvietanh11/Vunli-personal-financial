@@ -72,6 +72,7 @@ from src.services.period import (
     shift_period,
 )
 from src.services.pii import mask_pii
+from src.services.quota import check_chat_quota, should_force_fallback_for_free_tier
 from src.services.request_context import request_id_var
 from src.services.system_settings import (
     CHAT_DISABLED_REASON_COST_LIMIT,
@@ -1020,6 +1021,13 @@ async def chat(
             )
             await db.commit()
         raise HTTPException(status_code=503, detail=route.blocked_detail)
+
+    await check_chat_quota(db, user)
+    if not route.use_fallback and await should_force_fallback_for_free_tier(db, user):
+        # Free tier past its daily cap keeps chatting, just on the cheaper model — not
+        # a probe of the primary's health, so it must not affect the circuit breaker.
+        route.use_fallback = True
+        route.is_primary_probe = False
 
     uid = user.id
 

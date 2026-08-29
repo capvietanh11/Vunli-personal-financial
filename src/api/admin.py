@@ -28,6 +28,8 @@ from src.db.models import (
     ClassificationStatus,
     RagQueryLog,
     Role,
+    Subscription,
+    SubscriptionTier,
     SystemSetting,
     Transaction,
     User,
@@ -35,6 +37,7 @@ from src.db.models import (
 from src.models.schemas import (
     AdminAuditLogOut,
     AdminStatsOut,
+    AdminSubscriptionUpdate,
     AdminUserAccessUpdate,
     AdminUserOut,
     AdminUserStatusUpdate,
@@ -62,6 +65,7 @@ from src.models.schemas import (
     ReviewDecisionRequest,
     ReviewQueueItemOut,
     ReviewQueueOut,
+    SubscriptionOut,
     ToolFailureSample,
     ToolHealthTrendDay,
     ToolStatOut,
@@ -197,6 +201,51 @@ async def update_user_access(
     await db.commit()
     await db.refresh(user)
     return user
+
+
+@router.put("/users/{user_id}/subscription", response_model=SubscriptionOut)
+async def update_user_subscription(
+    user_id: int,
+    payload: AdminSubscriptionUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_roles(AdminRole.super_admin)),
+):
+    """Grants/changes a user's plan tier by hand — there's no payment gateway yet, so
+    this is currently the only way (besides demo seed data) a user ends up on Plus/Pro.
+    Idempotent-safe to call repeatedly (upserts the one Subscription row per user)."""
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user_id))
+    old_value = f"{subscription.tier.value}" if subscription is not None else "free"
+
+    period_end = payload.current_period_end
+    if payload.tier == SubscriptionTier.free:
+        period_end = None
+    elif period_end is None:
+        period_end = date.today() + timedelta(days=3650)
+
+    if subscription is None:
+        subscription = Subscription(user_id=user_id, tier=payload.tier, current_period_end=period_end)
+        db.add(subscription)
+    else:
+        subscription.tier = payload.tier
+        subscription.current_period_end = period_end
+
+    db.add(AuditLog(
+        user_id=user_id,
+        actor_user_id=admin.id,
+        action="Cập nhật gói subscription",
+        old_value=old_value,
+        new_value=payload.tier.value,
+        source=ActionSource.admin,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
+    await db.commit()
+    await db.refresh(subscription)
+    return subscription
 
 
 # ---- Stats ----

@@ -14,6 +14,7 @@ from src.services.cost import compute_cost_usd
 from src.services.llm import classify_llm_error, resolved_llm_model_name
 from src.services.notifications import evaluate_budget_notification, evaluate_overall_budget_notification
 from src.services.ocr import scan_receipt
+from src.services.quota import check_ocr_allowed
 from src.services.request_context import request_id_var
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ async def preview_ocr_scan(
 ):
     if file.content_type not in ALLOWED_MIME_TYPES:
         raise HTTPException(status_code=400, detail="Vui lòng tải lên ảnh JPG, PNG hoặc WEBP")
+    await check_ocr_allowed(db, user)
 
     content = await file.read()
     if not content:

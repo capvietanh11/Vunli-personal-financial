@@ -6,12 +6,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, User
-from src.models.schemas import UsageByDay, UsageSummaryOut
+from src.db.models import AgentLog, AgentStatus, Subscription, SubscriptionStatus, SubscriptionTier, User
+from src.models.schemas import SubscriptionOut, UsageByDay, UsageSummaryOut
 from src.services.auth import get_current_user
 from src.services.period import period_bounds
 
 router = APIRouter()
+
+
+@router.get("/subscription", response_model=SubscriptionOut)
+async def get_subscription(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """The current user's own plan — no payment gateway yet, so this only ever reflects
+    a tier granted by demo seed data or an admin (PUT /admin/users/{id}/subscription)."""
+    subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
+    if subscription is None:
+        return SubscriptionOut(tier=SubscriptionTier.free, status=SubscriptionStatus.active)
+    return subscription
 
 
 @router.get("/usage/summary", response_model=UsageSummaryOut)

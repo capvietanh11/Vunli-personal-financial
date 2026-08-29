@@ -52,6 +52,39 @@ async def test_lock_and_unlock_user(admin_client_with_db):
 
 
 @pytest.mark.asyncio
+async def test_update_user_subscription_grants_a_paid_tier(admin_client_with_db):
+    client, _ = admin_client_with_db
+    r = await client.get("/api/v1/admin/users")
+    target = next(u for u in r.json() if u["email"] == "user@finmate.vn")
+
+    r = await client.put(f"/api/v1/admin/users/{target['id']}/subscription", json={"tier": "plus"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["tier"] == "plus"
+    assert body["current_period_end"] is not None  # a paid tier without an explicit
+    # date gets a far-future default, not left unset
+
+
+@pytest.mark.asyncio
+async def test_update_user_subscription_back_to_free_clears_period_end(admin_client_with_db):
+    client, _ = admin_client_with_db
+    r = await client.get("/api/v1/admin/users")
+    target = next(u for u in r.json() if u["email"] == "user@finmate.vn")
+
+    await client.put(f"/api/v1/admin/users/{target['id']}/subscription", json={"tier": "pro"})
+    r = await client.put(f"/api/v1/admin/users/{target['id']}/subscription", json={"tier": "free"})
+    assert r.status_code == 200
+    assert r.json()["tier"] == "free"
+    assert r.json()["current_period_end"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_user_subscription_requires_admin(client):
+    r = await client.put("/api/v1/admin/users/1/subscription", json={"tier": "plus"})
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_stats_shape_and_counts(admin_client_with_db):
     client, session_factory = admin_client_with_db
     async with session_factory() as session:

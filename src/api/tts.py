@@ -9,6 +9,7 @@ from src.db.base import get_db
 from src.db.models import AgentLog, AgentStatus, User
 from src.models.schemas import TtsRequest
 from src.services.auth import get_current_user
+from src.services.quota import check_voice_quota
 from src.services.tts import synthesize_speech
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ async def text_to_speech(
     settings = get_settings()
     if not settings.tts_enabled or not settings.openai_api_key:
         raise HTTPException(status_code=503, detail="Tính năng đọc giọng nói hiện chưa khả dụng.")
+    await check_voice_quota(db, user, payload.text)
 
     try:
         audio = await synthesize_speech(payload.text)

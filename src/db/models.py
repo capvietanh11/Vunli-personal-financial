@@ -139,6 +139,17 @@ class ClassificationStatus(enum.StrEnum):
     skipped = "skipped"
 
 
+class SubscriptionTier(enum.StrEnum):
+    free = "free"
+    plus = "plus"
+    pro = "pro"
+
+
+class SubscriptionStatus(enum.StrEnum):
+    active = "active"
+    expired = "expired"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -183,6 +194,9 @@ class User(Base):
     notifications: Mapped[list[Notification]] = relationship(back_populates="user", cascade="all, delete-orphan")
     bank_accounts: Mapped[list[BankAccount]] = relationship(back_populates="user", cascade="all, delete-orphan")
     cash_account: Mapped[CashAccount | None] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    subscription: Mapped[Subscription | None] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
 
@@ -297,6 +311,30 @@ class CashAccount(Base):
 
     user: Mapped[User] = relationship(back_populates="cash_account")
     transactions: Mapped[list[Transaction]] = relationship(back_populates="cash_account")
+
+
+class Subscription(Base):
+    """One row per user (backfilled to `free` for every existing user at migration
+    time, unlike CashAccount/bankhub_company_xid above which are created lazily —
+    every user needs a resolvable tier from day one so `_resolve_chat_route`/quota
+    checks never have to special-case a missing row). No payment/gateway integration
+    yet — `tier`/`current_period_end` are set by hand (demo seed data, or the admin
+    endpoint) rather than through a real checkout flow. `current_period_end` is None
+    for `free` (nothing to expire) and set to a far-future date for a manually
+    granted paid tier."""
+
+    __tablename__ = "subscriptions"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_subscription_user"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tier: Mapped[SubscriptionTier] = mapped_column(SqlEnum(SubscriptionTier), default=SubscriptionTier.free)
+    status: Mapped[SubscriptionStatus] = mapped_column(SqlEnum(SubscriptionStatus), default=SubscriptionStatus.active)
+    current_period_end: Mapped[date | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    user: Mapped[User] = relationship(back_populates="subscription")
 
 
 class Transaction(Base):

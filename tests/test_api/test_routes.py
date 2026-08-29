@@ -356,6 +356,29 @@ async def test_chat_empty_message(client):
 
 
 @pytest.mark.asyncio
+async def test_chat_returns_402_when_plus_tier_exceeds_monthly_quota(client_with_db, monkeypatch):
+    from sqlalchemy import select
+
+    from src.api import routes as routes_module
+    from src.db.models import AgentLog, AgentStatus, Subscription, SubscriptionTier
+    from src.services.quota import QUOTA_DEFAULTS
+
+    client, session_factory = client_with_db
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        sub.tier = SubscriptionTier.plus
+        for _ in range(QUOTA_DEFAULTS["plus_chat_per_month"]):
+            session.add(AgentLog(user_id=sub.user_id, request_type="chat", model="test-model", status=AgentStatus.success))
+        await session.commit()
+
+    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    assert r.status_code == 402
+    assert "300" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_chat_enabled_by_default(client, monkeypatch):
     """A missing system_settings row must fail open — chat works normally when no
     admin has ever touched the kill switch."""

@@ -1,5 +1,30 @@
 import httpx
 import pytest
+from sqlalchemy import select
+
+from src.db.models import Subscription, SubscriptionTier
+
+
+async def _set_tier(session_factory, tier: SubscriptionTier):
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        sub.tier = tier
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_tts_rejects_non_pro_tier(client_with_db, monkeypatch):
+    client, session_factory = client_with_db
+    from src.api import tts as tts_module
+
+    async def _fake_synthesize(text: str) -> bytes:
+        return b"abc"
+
+    monkeypatch.setattr(tts_module, "synthesize_speech", _fake_synthesize)
+    await _set_tier(session_factory, SubscriptionTier.plus)
+
+    r = await client.post("/api/v1/tts", json={"text": "Xin chào"})
+    assert r.status_code == 403
 
 
 @pytest.mark.asyncio

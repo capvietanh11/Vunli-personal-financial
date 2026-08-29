@@ -18,6 +18,8 @@ from src.db.models import (
     ChatSession,
     Goal,
     Role,
+    Subscription,
+    SubscriptionTier,
     Transaction,
     TxSource,
     TxStatus,
@@ -102,11 +104,36 @@ def _demo_goals(today: date) -> list[dict]:
 # the same data — useful for demos/screenshots that need to look the same every time.
 
 MOCK_USERS = [
-    {"email": "bich@finmate.vn", "name": "Trần Thị Bích", "password": "demo123", "monthly_income": 10_000_000, "seed": 1},
-    {"email": "hung@finmate.vn", "name": "Lê Văn Hùng", "password": "demo123", "monthly_income": 18_000_000, "seed": 2},
-    {"email": "lan@finmate.vn", "name": "Phạm Thị Lan", "password": "demo123", "monthly_income": 25_000_000, "seed": 3},
-    {"email": "quan@finmate.vn", "name": "Đỗ Minh Quân", "password": "demo123", "monthly_income": 15_000_000, "seed": 4},
+    {"email": "bich@finmate.vn", "name": "Trần Thị Bích", "password": "demo123", "monthly_income": 10_000_000, "seed": 1, "tier": SubscriptionTier.free},
+    {"email": "hung@finmate.vn", "name": "Lê Văn Hùng", "password": "demo123", "monthly_income": 18_000_000, "seed": 2, "tier": SubscriptionTier.plus},
+    {"email": "lan@finmate.vn", "name": "Phạm Thị Lan", "password": "demo123", "monthly_income": 25_000_000, "seed": 3, "tier": SubscriptionTier.pro},
+    {"email": "quan@finmate.vn", "name": "Đỗ Minh Quân", "password": "demo123", "monthly_income": 15_000_000, "seed": 4, "tier": SubscriptionTier.free},
 ]
+
+# Far enough out that a demo/manually-granted paid subscription never "expires" on
+# its own mid-demo — there's no renewal flow yet (no payment gateway), so this just
+# needs to comfortably outlive any reasonable demo/grading window.
+_MOCK_SUBSCRIPTION_PERIOD_END = date.today() + timedelta(days=3650)
+
+
+async def _ensure_subscription(session: AsyncSession, user: User, tier: SubscriptionTier, force: bool = False) -> None:
+    """By default idempotent — creates the row if missing, otherwise leaves an
+    existing one alone (so re-running the seed never resets a MOCK_USERS persona's
+    tier an admin changed by hand via PUT /admin/users/{id}/subscription).
+
+    `force=True` always (re-)sets the tier even if a row already exists — needed for
+    the flagship demo_user/demo_admin accounts specifically: the subscriptions table's
+    own migration backfills every existing user to `free` (it has to pick something),
+    which would otherwise permanently stick since this function's default idempotent
+    check would see that backfilled row and never touch it again on a later reseed."""
+    existing = await session.scalar(select(Subscription).where(Subscription.user_id == user.id))
+    period_end = None if tier == SubscriptionTier.free else _MOCK_SUBSCRIPTION_PERIOD_END
+    if existing is not None:
+        if force:
+            existing.tier = tier
+            existing.current_period_end = period_end
+        return
+    session.add(Subscription(user_id=user.id, tier=tier, current_period_end=period_end))
 
 MOCK_MONTHS = 3
 MOCK_TX_PER_MONTH = 20  # 1 salary + 19 expenses
@@ -193,6 +220,13 @@ async def _seed_mock_users(session: AsyncSession, categories_by_name: dict) -> i
             session.add(user)
             await session.flush()
 
+        # force=True for the same reason as demo_user/demo_admin below — these 4
+        # personas exist specifically to demonstrate a fixed free/plus/pro/free
+        # distribution, which the subscriptions table's own backfill migration would
+        # otherwise have permanently stuck at `free` for anyone who already existed
+        # before that migration ran.
+        await _ensure_subscription(session, user, spec["tier"], force=True)
+
         has_transactions = await session.scalar(select(Transaction).where(Transaction.user_id == user.id).limit(1))
         if has_transactions is not None:
             continue
@@ -229,6 +263,12 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         session.add(demo_admin)
 
     await session.flush()
+
+    # Pro so the flagship demo account (used throughout onboarding/screenshots) shows
+    # every gated feature unlocked (OCR, voice mode) rather than suddenly losing access
+    # to things it already showcases once tier gating exists.
+    await _ensure_subscription(session, demo_user, SubscriptionTier.pro, force=True)
+    await _ensure_subscription(session, demo_admin, SubscriptionTier.pro, force=True)
 
     # Global-only: a personal category (some user's own) could coincidentally share a
     # name with a default one without meaning the default already exists.

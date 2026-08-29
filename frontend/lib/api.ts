@@ -1068,6 +1068,20 @@ export async function getUsageSummary(): Promise<UsageSummary> {
   return request('/api/v1/usage/summary');
 }
 
+export type SubscriptionTier = 'free' | 'plus' | 'pro';
+
+export interface Subscription {
+  tier: SubscriptionTier;
+  status: 'active' | 'expired';
+  current_period_end: string | null;
+}
+
+// No payment gateway yet — this only ever reflects a tier granted by demo seed data
+// or an admin (PUT /admin/users/{id}/subscription), never a real purchase.
+export async function getSubscription(): Promise<Subscription> {
+  return request('/api/v1/subscription');
+}
+
 // ---- CSV Import ----
 
 export interface CsvImportRow {

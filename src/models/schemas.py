@@ -17,6 +17,8 @@ from src.db.models import (
     RecurringFrequency,
     RecurringStatus,
     Role,
+    SubscriptionStatus,
+    SubscriptionTier,
     TxSource,
     TxStatus,
     TxType,
@@ -676,6 +678,22 @@ class AdminUserStatusUpdate(BaseModel):
 class AdminUserAccessUpdate(BaseModel):
     role: Role
     admin_role: Literal["super_admin", "reviewer", "read_only"] | None = None
+
+
+class SubscriptionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    tier: SubscriptionTier
+    status: SubscriptionStatus
+    current_period_end: date | None = None
+
+
+class AdminSubscriptionUpdate(BaseModel):
+    tier: SubscriptionTier
+    # None -> server picks a sensible default (no expiry tracking for free, ~10 years
+    # out for a manually granted paid tier — there's no real billing cycle to expire
+    # against yet). Set explicitly only when testing an expiry-specific scenario.
+    current_period_end: date | None = None
 
 
 class AgentLogOut(BaseModel):

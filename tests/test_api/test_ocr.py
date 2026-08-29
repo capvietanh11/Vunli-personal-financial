@@ -1,11 +1,23 @@
 import pytest
 from sqlalchemy import select
 
-from src.db.models import Category, Role, Transaction, TxSource, TxType, User
+from src.db.models import Category, Role, Subscription, SubscriptionTier, Transaction, TxSource, TxType, User
 
 
 def _image_file(content: bytes = b"\xff\xd8\xff\xe0fakejpegbytes", filename: str = "receipt.jpg", content_type: str = "image/jpeg"):
     return {"file": (filename, content, content_type)}
+
+
+@pytest.mark.asyncio
+async def test_preview_rejects_free_tier(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        sub.tier = SubscriptionTier.free
+        await session.commit()
+
+    r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
+    assert r.status_code == 403
 
 
 async def _seed_other_users_personal_category(session_factory) -> int:

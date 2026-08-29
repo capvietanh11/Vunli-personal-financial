@@ -1,8 +1,34 @@
 from datetime import datetime
 
 import pytest
+from sqlalchemy import select
 
-from src.db.models import AgentLog, AgentStatus
+from src.db.models import AgentLog, AgentStatus, Subscription, SubscriptionTier
+
+
+@pytest.mark.asyncio
+async def test_get_subscription_returns_the_users_real_tier(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        sub.tier = SubscriptionTier.plus
+        await session.commit()
+
+    r = await client.get("/api/v1/subscription")
+    assert r.status_code == 200
+    assert r.json()["tier"] == "plus"
+
+
+@pytest.mark.asyncio
+async def test_get_subscription_defaults_to_free_when_no_row(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        await session.execute(Subscription.__table__.delete())
+        await session.commit()
+
+    r = await client.get("/api/v1/subscription")
+    assert r.status_code == 200
+    assert r.json()["tier"] == "free"
 
 
 @pytest.mark.asyncio

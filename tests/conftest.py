@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from src.config import get_settings
 from src.db import models  # noqa: F401  (registers all model classes on Base.metadata)
 from src.db.base import Base, get_db
-from src.db.models import Category, Role, TxType, User
+from src.db.models import Category, Role, Subscription, SubscriptionTier, TxType, User
 from src.main import app
 from src.services.auth import get_current_user
 
@@ -76,6 +76,11 @@ async def client():
         demo_user = User(full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user)
         session.add(demo_user)
         session.add(Category(name="Ăn uống", icon="🍜", color="#f59e0b", type=TxType.chi, is_default=True))
+        # Pro so every existing test's demo user has every gated feature unlocked by
+        # default (OCR/TTS/unlimited chat) — same rationale as the real demo account
+        # in demo_data.py. Tests exercising quota/tier-gating explicitly seed their own
+        # lower-tier user instead of relying on this fixture's default.
+        session.add(Subscription(user=demo_user, tier=SubscriptionTier.pro))
         await session.commit()
 
     async def override_get_db():
@@ -106,6 +111,11 @@ async def client_with_db():
         demo_user = User(full_name="Demo", email="user@finmate.vn", password_hash="x", role=Role.user)
         session.add(demo_user)
         session.add(Category(name="Ăn uống", icon="🍜", color="#f59e0b", type=TxType.chi, is_default=True))
+        # Pro so every existing test's demo user has every gated feature unlocked by
+        # default (OCR/TTS/unlimited chat) — same rationale as the real demo account
+        # in demo_data.py. Tests exercising quota/tier-gating explicitly seed their own
+        # lower-tier user instead of relying on this fixture's default.
+        session.add(Subscription(user=demo_user, tier=SubscriptionTier.pro))
         await session.commit()
 
     async def override_get_db():

@@ -10,7 +10,7 @@ import {
   type SpendingPersonality,
   type TopExpenseCompare, type TransactionDetail, type TransactionListData, type TransactionListItem,
   type UserInputRequest,
-  type WebCitation, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
+  type WebCitation, ApiError, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
   deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions,
   previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback,
 } from '@/lib/api';
@@ -1606,12 +1606,15 @@ export default function AiChat() {
       // Sources panel reflects this answer only — replace, don't accumulate across turns.
       setAllCitations(citations);
       if (voiceMode) speakText(response);
-    } catch {
+    } catch (err) {
       if (activeThreadToken.current !== myThreadToken) return;
+      const quotaExceeded = err instanceof ApiError && err.status === 402;
       const errMsg: Message = {
         id: nextMessageId(),
         role: 'ai',
-        text: 'Xin lỗi, Vunli AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
+        text: quotaExceeded
+          ? `${err.message} Vào trang Cài đặt để xem chi tiết gói của bạn.`
+          : 'Xin lỗi, Vunli AI hiện không thể phản hồi. Vui lòng kiểm tra kết nối tới máy chủ và thử lại.',
       };
       setMessages(m => [...m, errMsg]);
       if (voiceMode) speakText(errMsg.text);

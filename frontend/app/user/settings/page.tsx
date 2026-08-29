@@ -1,12 +1,27 @@
 "use client";
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
-  type AuthUser, type UserMemory,
-  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, listMemories,
+  type AuthUser, type Subscription, type UserMemory,
+  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, getSubscription, listMemories,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useConfirm } from '@/components/ConfirmDialog';
+
+const TIER_LABEL: Record<Subscription['tier'], string> = { free: 'Free', plus: 'Plus', pro: 'Pro' };
+const TIER_BADGE_CLASS: Record<Subscription['tier'], string> = {
+  free: 'bg-slate-100 text-slate-600',
+  plus: 'bg-emerald-100 text-emerald-700',
+  pro: 'bg-violet-100 text-violet-700',
+};
+// Matches src/services/quota.py's QUOTA_DEFAULTS and the public pricing page copy —
+// not fetched live since these numbers are already public, not per-user secrets.
+const TIER_FEATURES: Record<Subscription['tier'], string[]> = {
+  free: ['AI chat tối đa 10 tin/ngày (model dự phòng sau đó)', 'Không có OCR, giọng nói'],
+  plus: ['AI chat tối đa 300 tin/tháng, dùng model chính', 'Quét hoá đơn OCR không giới hạn'],
+  pro: ['Toàn bộ Plus', 'Giọng nói AI tối đa 60 phút/tháng', 'Ưu tiên xử lý, không rớt model dự phòng'],
+};
 
 export default function Settings() {
   const { refreshMe } = useAuth();
@@ -33,6 +48,8 @@ export default function Settings() {
 
   const { confirm, ConfirmDialog } = useConfirm();
 
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+
   const [myMemories, setMyMemories] = useState<UserMemory[]>([]);
 
   const loadMyMemories = () => {
@@ -52,6 +69,7 @@ export default function Settings() {
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
     loadMyMemories();
+    getSubscription().then(setSubscription).catch(() => {});
   }, []);
 
   const handleDeleteMemory = async (memory: UserMemory) => {
@@ -146,6 +164,31 @@ export default function Settings() {
 
       {error && (
         <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
+      )}
+
+      {subscription && (
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="font-semibold text-slate-900">Gói đang dùng</h3>
+            <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${TIER_BADGE_CLASS[subscription.tier]}`}>
+              {TIER_LABEL[subscription.tier]}
+            </span>
+          </div>
+          <ul className="text-xs text-slate-500 mt-3 space-y-1.5 list-disc list-inside">
+            {TIER_FEATURES[subscription.tier].map(f => <li key={f}>{f}</li>)}
+          </ul>
+          <div className="flex items-center gap-3 mt-4">
+            <Link href="/user/usage" className="text-xs font-semibold text-emerald-700 hover:underline">
+              Xem chi tiết mức sử dụng →
+            </Link>
+            {subscription.tier !== 'pro' && (
+              <button disabled title="Sắp ra mắt"
+                className="text-xs font-semibold text-slate-400 border border-slate-200 rounded-lg px-3 py-1.5 cursor-not-allowed">
+                Nâng cấp — sắp ra mắt
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
