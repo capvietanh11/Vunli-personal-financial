@@ -15,6 +15,8 @@ from src.db.models import (
     ChatRole,
     ChatSession,
     ClassificationStatus,
+    SubscriptionTier,
+    SubscriptionUpgradeRequest,
     Transaction,
     TxSource,
     TxType,
@@ -82,6 +84,42 @@ async def test_update_user_subscription_back_to_free_clears_period_end(admin_cli
 async def test_update_user_subscription_requires_admin(client):
     r = await client.put("/api/v1/admin/users/1/subscription", json={"tier": "plus"})
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_list_users_includes_tier_and_pending_upgrade_request(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    r = await client.get("/api/v1/admin/users")
+    target = next(u for u in r.json() if u["email"] == "user@finmate.vn")
+    assert target["tier"] == "free"
+    assert target["pending_upgrade_request_tier"] is None
+
+    async with session_factory() as session:
+        session.add(SubscriptionUpgradeRequest(user_id=target["id"], requested_tier=SubscriptionTier.plus))
+        await session.commit()
+
+    r = await client.get("/api/v1/admin/users")
+    target = next(u for u in r.json() if u["email"] == "user@finmate.vn")
+    assert target["pending_upgrade_request_tier"] == "plus"
+
+
+@pytest.mark.asyncio
+async def test_update_user_subscription_resolves_pending_request(admin_client_with_db):
+    client, session_factory = admin_client_with_db
+    r = await client.get("/api/v1/admin/users")
+    target = next(u for u in r.json() if u["email"] == "user@finmate.vn")
+
+    async with session_factory() as session:
+        session.add(SubscriptionUpgradeRequest(user_id=target["id"], requested_tier=SubscriptionTier.plus))
+        await session.commit()
+
+    r = await client.put(f"/api/v1/admin/users/{target['id']}/subscription", json={"tier": "plus"})
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        req = (await session.scalars(select(SubscriptionUpgradeRequest))).one()
+        assert req.status == ApprovalStatus.approved
+        assert req.resolved_at is not None
 
 
 @pytest.mark.asyncio
