@@ -21,7 +21,13 @@ from src.models.schemas import (
     ResetPasswordRequest,
     UpdateProfileRequest,
 )
-from src.services.auth import _DUMMY_PASSWORD_HASH, create_access_token, get_current_user, hash_password, verify_password
+from src.services.auth import (
+    _DUMMY_PASSWORD_HASH,
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 from src.services.otp import deliver_otp, generate_otp, hash_otp, mask_destination, verify_otp
 
 router = APIRouter(prefix="/auth")

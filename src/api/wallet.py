@@ -7,7 +7,12 @@ from src.db.base import get_db
 from src.db.models import Transaction, TxSource, TxType, User
 from src.models.schemas import CashAccountOut, CashAccountUpdate, WalletOut, WalletTransferRequest
 from src.services.auth import get_current_user
-from src.services.wallet import get_cash_balance, get_goal_committed_amount, get_or_create_cash_account, get_wallet_balance
+from src.services.wallet import (
+    get_cash_balance,
+    get_goal_committed_amount,
+    get_or_create_cash_account,
+    get_wallet_balance,
+)
 
 router = APIRouter()
 
