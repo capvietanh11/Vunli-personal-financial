@@ -2,17 +2,17 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Camera, Check, Lock, Mic, Paperclip, Sparkles, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Mic, Paperclip, Sparkles, Target, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type BudgetCard, type Category, type ChartData, type ChatMessageOut, type ChatSessionOut,
   type CsvImportConfirmRow, type CsvImportPreview,
   type DashboardSummary, type GoalSimulation, type OcrScanResult, type Proposal,
-  type SpendingPersonality, type Subscription,
+  type SpendingPersonality,
   type TopExpenseCompare, type TransactionDetail, type TransactionListData, type TransactionListItem,
   type UserInputRequest,
   type WebCitation, ApiError, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
-  deleteChatSession, getChatSessionMessages, getProposal, getSubscription, listCategories, listChatSessions,
+  deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions,
   previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
@@ -1322,8 +1322,6 @@ export default function AiChat() {
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [userFirstName, setUserFirstName] = useState('');
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
-  const router = useRouter();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -1367,7 +1365,6 @@ export default function AiChat() {
     apiGetMe()
       .then(me => setUserFirstName(me.full_name.trim().split(/\s+/).pop() ?? ''))
       .catch(() => {});
-    getSubscription().then(setSubscription).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1856,14 +1853,8 @@ export default function AiChat() {
       <div className="border-t border-slate-100 bg-white flex-shrink-0">
         <p className="text-center text-[11px] text-slate-400 pt-2">Vunli hỗ trợ quản lý chi tiêu, không thay thế tư vấn đầu tư.</p>
         <div className="p-4 flex gap-2.5">
-          {/* Free tier can't use OCR (src/services/quota.py's check_ocr_allowed) — restrict
-              the file picker to statement files only so there's no way to even select an
-              image that's just going to fail server-side. */}
-          <input ref={fileInputRef} type="file"
-            accept={subscription?.tier === 'free' ? '.csv,.xlsx,.xls,.txt' : 'image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt'}
-            className="hidden" onChange={handleFileSelected} />
-          <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading}
-            title={subscription?.tier === 'free' ? 'Đính kèm file sao kê CSV/Excel/TXT' : 'Đính kèm ảnh hóa đơn hoặc file sao kê CSV/Excel/TXT'}
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
+          <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm ảnh hóa đơn hoặc file sao kê CSV/Excel/TXT"
             className="w-10 h-10 rounded-full border border-slate-200 text-slate-500 flex items-center justify-center transition-fast hover:bg-slate-50 disabled:opacity-40 flex-shrink-0">
             <Paperclip className="w-4 h-4" />
           </button>
@@ -1872,20 +1863,10 @@ export default function AiChat() {
               tap to a live shot of a receipt, not 2-3 taps through a picker. capture is
               ignored on desktop, where this just behaves like a normal image picker. */}
           <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFileSelected} />
-          {subscription?.tier === 'free' ? (
-            <button onClick={() => router.push('/user/settings')} title="Quét hoá đơn OCR — cần nâng cấp Plus/Pro"
-              className="relative w-10 h-10 rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex items-center justify-center transition-fast hover:bg-slate-100 flex-shrink-0">
-              <Camera className="w-4 h-4" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white border border-slate-200 text-slate-400 flex items-center justify-center">
-                <Lock className="w-2.5 h-2.5" />
-              </span>
-            </button>
-          ) : (
-            <button onClick={() => cameraInputRef.current?.click()} disabled={loading || historyLoading} title="Chụp ảnh hóa đơn — Vunli tự đọc bằng OCR"
-              className="w-10 h-10 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-600 flex items-center justify-center transition-fast hover:bg-emerald-100 disabled:opacity-40 flex-shrink-0">
-              <Camera className="w-4 h-4" />
-            </button>
-          )}
+          <button onClick={() => cameraInputRef.current?.click()} disabled={loading || historyLoading} title="Chụp ảnh hóa đơn — Vunli tự đọc bằng OCR"
+            className="w-10 h-10 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-600 flex items-center justify-center transition-fast hover:bg-emerald-100 disabled:opacity-40 flex-shrink-0">
+            <Camera className="w-4 h-4" />
+          </button>
           {speechSupported && (
             <button onClick={toggleListening} disabled={loading || historyLoading} title={listening ? 'Đang nghe... bấm để dừng' : 'Nói chuyện với Vunli AI (Chrome gửi âm thanh tới máy chủ Google để nhận dạng)'}
               className={`w-10 h-10 rounded-full border flex items-center justify-center transition-fast disabled:opacity-40 flex-shrink-0 ${listening ? 'border-red-300 bg-red-50 text-red-600 animate-pulse' : 'border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-100'}`}>

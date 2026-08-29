@@ -356,7 +356,10 @@ async def test_chat_empty_message(client):
 
 
 @pytest.mark.asyncio
-async def test_chat_returns_402_when_plus_tier_exceeds_monthly_quota(client_with_db, monkeypatch):
+async def test_chat_never_blocked_by_monthly_quota(client_with_db, monkeypatch):
+    # No real payment gateway exists (see src/services/quota.py's module docstring) --
+    # check_chat_quota is a permanent no-op, so a Plus-tier user well past the old
+    # monthly cap must still get a normal reply, not a 402.
     from sqlalchemy import select
 
     from src.api import routes as routes_module
@@ -369,13 +372,12 @@ async def test_chat_returns_402_when_plus_tier_exceeds_monthly_quota(client_with
     async with session_factory() as session:
         sub = (await session.scalars(select(Subscription))).one()
         sub.tier = SubscriptionTier.plus
-        for _ in range(QUOTA_DEFAULTS["plus_chat_per_month"]):
+        for _ in range(QUOTA_DEFAULTS["plus_chat_per_month"] + 50):
             session.add(AgentLog(user_id=sub.user_id, request_type="chat", model="test-model", status=AgentStatus.success))
         await session.commit()
 
     r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
-    assert r.status_code == 402
-    assert "300" in r.json()["detail"]
+    assert r.status_code == 200
 
 
 @pytest.mark.asyncio
