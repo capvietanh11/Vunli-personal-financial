@@ -107,6 +107,29 @@ pytest -q
 - `npx tsc --noEmit` (frontend) — clean, không lỗi type.
 - Toàn bộ test agent dùng fake/stub agent (`monkeypatch` `get_agent`) để tránh gọi API thật trong CI — tốc độ và tính lặp lại; bằng chứng LLM thật nằm ở mục 3 (chạy thủ công, sống).
 
+### 4.1. Re-runnable real-LLM eval script (`eval/run_eval.py`)
+
+Mục 3 ở trên (TC-1 → TC-8) được chạy tay 1 lần, không lặp lại được — đây là script hoá **một phần** của nó (EVAL-1/2/3, tương ứng TC-1/TC-2/TC-3) thành 1 lệnh chạy lại được bất cứ lúc nào, khác hẳn `pytest` (dùng agent giả lập, không tính vào bằng chứng LLM thật):
+
+```bash
+uvicorn src.main:app --reload          # terminal 1 — backend thật, key LLM thật
+python eval/run_eval.py                # terminal 2
+```
+
+Cách hoạt động: gửi đúng 3 prompt của TC-1/2/3 qua `/chat` thật (LLM thật, không mock), sau đó đối chiếu ngược lại `AgentLog` (qua endpoint admin) để xác nhận khách quan — không dựa vào đọc response bằng mắt — rằng (1) có gọi LLM thật (`cost_usd` được ghi nhận, không phải 0/None như khi dùng stub) và (2) đúng tool kỳ vọng đã chạy (`request_dashboard_summary`/`search_knowledge`/`simulate_scenario`). Mỗi lần chạy tạo 1 phiên chat mới (`POST /chat/sessions`) để không bị ảnh hưởng bởi lịch sử chat của lần chạy trước.
+
+Kết quả chạy thật gần nhất (2 lần liên tiếp, xác nhận lặp lại được):
+
+```
+ID      TC     Result Latency  Detail
+EVAL-1  TC-1   PASS   2.79s    ok
+EVAL-2  TC-2   PASS   3.68s    ok
+EVAL-3  TC-3   PASS   3.37s    ok
+3/3 passed
+```
+
+Chưa script hoá TC-4 → TC-8 (cần thao tác UI như upload file CSV, bấm nút trên Playwright) — vẫn ở dạng thủ công tại mục 3. Không đưa vào `ci.yml` vì tốn phí LLM thật và cần server thật đang chạy — chạy tay trước mỗi lần demo/release.
+
 ## 5. User Feedback
 
 | User | Feedback | Rating |
