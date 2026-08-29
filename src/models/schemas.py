@@ -282,19 +282,28 @@ class ChatResponse(BaseModel):
     )
 
 
+class ProposalRef(BaseModel):
+    id: int
+    # The proposal's CURRENT approval state, looked up fresh each time history is
+    # replayed (see src/api/routes.py's _session_messages_out). Lets the frontend show
+    # "Đã phê duyệt/Đã từ chối" correctly after a page reload instead of a stale "Xem đề
+    # xuất" button for something already resolved (the message's own stored `content`
+    # text never rewrites itself). None only if the AuditLog row somehow no longer
+    # exists — audit_logs is append-only, so this shouldn't normally happen.
+    approval: ApprovalStatus | None = None
+
+
 class ChatMessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     role: ChatRole
     content: str
-    proposal_id: int | None
-    # The proposal's CURRENT approval state, looked up fresh each time history is
-    # replayed (see src/api/routes.py's _session_messages_out) — None whenever
-    # proposal_id is None. Lets the frontend show "Đã phê duyệt/Đã từ chối" correctly
-    # after a page reload instead of a stale "Xem đề xuất" button for something already
-    # resolved (the message's own stored `content` text never rewrites itself).
-    proposal_approval: ApprovalStatus | None = None
+    # One entry per pending-or-resolved HITL proposal this AI turn created (see
+    # ChatMessage.proposal_ids_json) — a turn describing several expenses at once
+    # ("60k xăng, 30k trà chanh, 3k gửi xe") creates one propose_create_transaction
+    # proposal per expense, not just one.
+    proposals: list[ProposalRef] = Field(default_factory=list)
     feedback: Literal["up", "down"] | None = None
     created_at: datetime
     # Deserialized from ChatMessage.widget_json (see src/api/routes.py

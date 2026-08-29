@@ -48,6 +48,7 @@ from src.models.schemas import (
     DashboardSummary,
     GoalSimulation,
     OcrScanResult,
+    ProposalRef,
     SpendingPersonality,
     TopExpenseCompare,
     TransactionDetail,
@@ -1268,7 +1269,7 @@ async def chat(
             session_id=session_obj.id,
             role=ChatRole.ai,
             content=response_text,
-            proposal_id=proposal_ids[0] if proposal_ids else None,
+            proposal_ids_json=json.dumps(proposal_ids) if proposal_ids else None,
             widget_json=_serialize_widget(
                 chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail,
                 top_expense_compare, spending_personality,
@@ -1455,13 +1456,15 @@ async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatM
 
     # Looked up fresh every time history is replayed — a message's stored `content`
     # text is a snapshot from when it was written ("đang chờ bạn phê duyệt") and never
-    # rewrites itself once the proposal is actually resolved, so the frontend needs the
-    # proposal's current state separately to show the right badge (see ChatMessageOut.
-    # proposal_approval's docstring).
-    proposal_ids = {row.proposal_id for row in rows if row.proposal_id is not None}
+    # rewrites itself once a proposal is actually resolved, so the frontend needs each
+    # proposal's current state separately to show the right badge (see ProposalRef's
+    # docstring). A row's proposal_ids_json can hold several ids — one turn describing
+    # several expenses at once creates one proposal per expense, not just one.
+    row_proposal_ids = {row.id: json.loads(row.proposal_ids_json) if row.proposal_ids_json else [] for row in rows}
+    all_proposal_ids = {pid for ids in row_proposal_ids.values() for pid in ids}
     approvals: dict[int, str] = {}
-    if proposal_ids:
-        audit_rows = (await db.scalars(select(AuditLog).where(AuditLog.id.in_(proposal_ids)))).all()
+    if all_proposal_ids:
+        audit_rows = (await db.scalars(select(AuditLog).where(AuditLog.id.in_(all_proposal_ids)))).all()
         approvals = {a.id: a.approval for a in audit_rows}
 
     return [
@@ -1469,8 +1472,7 @@ async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatM
             id=row.id,
             role=row.role,
             content=row.content,
-            proposal_id=row.proposal_id,
-            proposal_approval=approvals.get(row.proposal_id) if row.proposal_id is not None else None,
+            proposals=[ProposalRef(id=pid, approval=approvals.get(pid)) for pid in row_proposal_ids[row.id]],
             feedback=row.feedback,
             created_at=row.created_at,
             citations=_deserialize_citations(row.citations_json),

@@ -2183,17 +2183,55 @@ async def test_chat_persists_proposal_id_on_ai_message(client, monkeypatch):
     history = r.json()
     assert len(history) == 2
     assert history[0]["role"] == "user"
-    assert history[0]["proposal_id"] is None
+    assert history[0]["proposals"] == []
     assert history[1]["role"] == "ai"
-    assert history[1]["proposal_id"] == 7
+    assert [p["id"] for p in history[1]["proposals"]] == [7]
+
+
+class _FakeMultiProposalAgent:
+    """Simulates a turn where the user described several expenses at once ("60k xăng,
+    30k trà chanh, 3k gửi xe") — the agent calls propose_create_transaction once per
+    expense, creating several pending proposals in the same turn. Real bug this
+    reproduces: chat_messages.proposal_id used to be a single FK, so only the FIRST
+    proposal (#7) ever got a "Xem đề xuất" button — #8 and #9 were created successfully
+    but stuck pending forever with no way to act on them from the chat UI."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(content="Đã tạo đề xuất #7 chờ phê duyệt.", name="propose_create_transaction", tool_call_id="1"),
+                ToolMessage(content="Đã tạo đề xuất #8 chờ phê duyệt.", name="propose_create_transaction", tool_call_id="2"),
+                ToolMessage(content="Đã tạo đề xuất #9 chờ phê duyệt.", name="propose_create_transaction", tool_call_id="3"),
+                AIMessage(content="Mình đã tạo 3 đề xuất ghi nhận giao dịch cho bạn: #7, #8, #9."),
+            ]
+        }
+
+
+@pytest.mark.asyncio
+async def test_chat_persists_every_proposal_from_a_multi_expense_turn(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeMultiProposalAgent())
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "Hôm nay tôi đã tiêu 60k tiền xăng, 30k tiền trà chanh, 3k tiền gửi xe"}
+    )
+    assert r.status_code == 200
+    assert r.json()["proposal_ids"] == [7, 8, 9]
+
+    r = await client.get("/api/v1/chat/history")
+    history = r.json()
+    ai_message = history[1]
+    assert ai_message["role"] == "ai"
+    assert [p["id"] for p in ai_message["proposals"]] == [7, 8, 9]
 
 
 @pytest.mark.asyncio
 async def test_chat_session_messages_reflect_current_proposal_approval(client_with_db):
     """Reproduces the user-reported bug: approving a proposal and then reloading chat
     history must show it as approved — not the stale "still pending" look a message's
-    own frozen `content` text and a bare proposal_id (with no approval state attached)
-    used to produce."""
+    own frozen `content` text (with no approval state attached) used to produce."""
     from src.db.models import ActionSource, ApprovalStatus, AuditLog, ChatMessage, ChatRole, ChatSession
 
     client, session_factory = client_with_db
@@ -2215,17 +2253,17 @@ async def test_chat_session_messages_reflect_current_proposal_approval(client_wi
         session.add(
             ChatMessage(
                 user_id=1, session_id=chat_session.id, role=ChatRole.ai,
-                content="Đã tạo đề xuất, vui lòng phê duyệt.", proposal_id=proposal.id,
+                content="Đã tạo đề xuất, vui lòng phê duyệt.", proposal_ids_json=f"[{proposal.id}]",
             )
         )
         await session.commit()
         session_id, proposal_id = chat_session.id, proposal.id
 
     r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
-    assert r.json()[0]["proposal_approval"] == "pending"
+    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "pending"}]
 
     r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
     assert r.status_code == 200
 
     r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
-    assert r.json()[0]["proposal_approval"] == "approved"
+    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "approved"}]

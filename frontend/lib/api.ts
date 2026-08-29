@@ -336,11 +336,10 @@ export interface ChatMessageOut {
   id: number;
   role: ChatMessageRole;
   content: string;
-  proposal_id: number | null;
-  // The proposal's current state, looked up fresh on every history load — null exactly
-  // when proposal_id is null. 'pending' still means "not yet decided", same as null did
-  // before this field existed.
-  proposal_approval: 'pending' | 'approved' | 'rejected' | null;
+  // One entry per pending-or-resolved proposal this AI turn created — a turn describing
+  // several expenses at once ("60k xăng, 30k trà chanh, 3k gửi xe") creates one proposal
+  // per expense, not just one. approval is looked up fresh on every history load.
+  proposals: { id: number; approval: 'pending' | 'approved' | 'rejected' | null }[];
   feedback: 'up' | 'down' | null;
   created_at: string;
   // Whichever ONE widget this message rendered live (see backend _pick_single_widget) —
