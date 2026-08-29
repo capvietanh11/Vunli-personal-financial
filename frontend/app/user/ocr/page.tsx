@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Camera, ChevronRight, Info, Receipt, Sparkles, Upload } from 'lucide-react';
-import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan } from '@/lib/api';
+import { Camera, ChevronRight, Info, Lock, Receipt, Sparkles, Upload } from 'lucide-react';
+import { type Category, type OcrScanResult, type Subscription, confirmOcrScan, getSubscription, listCategories, previewOcrScan } from '@/lib/api';
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const formatAmountInput = (n: number) => (n ? n.toLocaleString('vi-VN') : '');
@@ -36,6 +37,7 @@ export default function Ocr() {
   const [scanResult, setScanResult] = useState<OcrScanResult | null>(null);
   const [form, setForm] = useState<ReviewForm>({ description: '', tx_date: todayIso(), amount: '', category_id: null });
   const [saved, setSaved] = useState<{ id: number; description: string; amount: string } | null>(null);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
 
   const parsedTransactionDate = form.tx_date ? new Date(`${form.tx_date}T00:00:00`) : null;
   const today = new Date(`${todayIso()}T00:00:00`);
@@ -46,6 +48,7 @@ export default function Ocr() {
 
   useEffect(() => {
     listCategories('chi').then(setCategories).catch(() => {});
+    getSubscription().then(setSubscription).catch(() => {});
   }, []);
 
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
@@ -125,18 +128,33 @@ export default function Ocr() {
       </div>
       <p className="text-sm text-slate-500 -mt-3">Chụp hoặc tải lên hóa đơn để Vunli AI tự động nhận dạng giao dịch</p>
 
-      <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-2">
-        <Info className="w-4 h-4 text-amber-500 flex-shrink-0" />
-        <p className="text-sm text-slate-500">
-          <strong className="text-slate-900">Vunli sẽ không tự động lưu giao dịch cho đến khi bạn xác nhận.</strong> Bạn có thể chỉnh sửa thông tin trước khi lưu.
-        </p>
-      </div>
+      {subscription?.tier !== 'free' && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-2">
+          <Info className="w-4 h-4 text-amber-500 flex-shrink-0" />
+          <p className="text-sm text-slate-500">
+            <strong className="text-slate-900">Vunli sẽ không tự động lưu giao dịch cho đến khi bạn xác nhận.</strong> Bạn có thể chỉnh sửa thông tin trước khi lưu.
+          </p>
+        </div>
+      )}
 
       {error && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
 
-      {stage === 'upload' && (
+      {stage === 'upload' && subscription?.tier === 'free' && (
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-8 text-center max-w-sm mx-auto hover-lift transition-fast">
+          <div className="w-14 h-14 rounded-full bg-slate-50 flex items-center justify-center mx-auto mb-4">
+            <Lock className="w-6 h-6 text-slate-400" />
+          </div>
+          <h3 className="font-semibold text-lg text-slate-900 mb-2">Quét hoá đơn cần gói Plus/Pro</h3>
+          <p className="text-sm text-slate-500 mb-5">Gói Free hiện chưa bao gồm quét hoá đơn bằng AI — nâng cấp lên Plus hoặc Pro để dùng tính năng này không giới hạn.</p>
+          <Link href="/user/settings" className="inline-block px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">
+            Xem các gói
+          </Link>
+        </div>
+      )}
+
+      {stage === 'upload' && subscription !== null && subscription.tier !== 'free' && (
         <>
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
             onChange={e => { const file = e.target.files?.[0]; if (file) handleFile(file); e.target.value = ''; }} />
