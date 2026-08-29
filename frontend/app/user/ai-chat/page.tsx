@@ -1337,6 +1337,7 @@ export default function AiChat() {
   const lastTranscriptRef = useRef('');
   const [pendingVoiceSend, setPendingVoiceSend] = useState<string | null>(null);
   const [voiceMode, setVoiceMode] = useState(false);
+  const [ttsError, setTtsError] = useState(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const { confirm, ConfirmDialog } = useConfirm();
 
@@ -1443,9 +1444,13 @@ export default function AiChat() {
       audio.addEventListener('ended', () => { URL.revokeObjectURL(url); if (currentAudioRef.current === audio) currentAudioRef.current = null; });
       await audio.play();
     } catch {
-      // Voice playback failing shouldn't block the text reply, which is already shown —
-      // no fallback to the browser's own TTS, since that's exactly the bad-sounding
-      // voice this feature replaces.
+      // Voice playback failing shouldn't block the text reply, which is already shown
+      // (or its own error path already fires separately for a chat-send failure) — no
+      // fallback to the browser's own TTS, since that's exactly the bad-sounding voice
+      // this feature replaces. Still surface *something*, though: silently doing
+      // nothing left users unsure whether they'd even clicked the right button.
+      setTtsError(true);
+      window.setTimeout(() => setTtsError(false), 4000);
     }
   };
 
@@ -1851,7 +1856,11 @@ export default function AiChat() {
 
       {/* Input */}
       <div className="border-t border-slate-100 bg-white flex-shrink-0">
-        <p className="text-center text-[11px] text-slate-400 pt-2">Vunli hỗ trợ quản lý chi tiêu, không thay thế tư vấn đầu tư.</p>
+        {ttsError ? (
+          <p className="text-center text-[11px] text-amber-600 pt-2">Không thể phát giọng nói lúc này — bạn vẫn có thể đọc câu trả lời bằng chữ.</p>
+        ) : (
+          <p className="text-center text-[11px] text-slate-400 pt-2">Vunli hỗ trợ quản lý chi tiêu, không thay thế tư vấn đầu tư.</p>
+        )}
         <div className="p-4 flex gap-2.5">
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.csv,.xlsx,.xls,.txt" className="hidden" onChange={handleFileSelected} />
           <button onClick={() => fileInputRef.current?.click()} disabled={loading || historyLoading} title="Đính kèm ảnh hóa đơn hoặc file sao kê CSV/Excel/TXT"
