@@ -226,7 +226,7 @@ export default function Settings() {
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
         <h3 className="font-semibold text-slate-900 mb-1">Nhịp lương</h3>
         <p className="text-xs text-slate-400 mb-4">
-          Cho Vunli biết ngày nhận lương để trang Tổng quan tính "còn bao nhiêu ngày tới kỳ lương" và "chi được bao nhiêu/ngày" chính xác ngay — không cần chờ phát hiện tự động. Bạn cũng có thể nói thẳng trong chat, ví dụ "lương tôi vào ngày 25 hàng tháng".
+          Cho Vunli biết ngày nhận lương để trang Tổng quan tính &quot;còn bao nhiêu ngày tới kỳ lương&quot; và &quot;chi được bao nhiêu/ngày&quot; chính xác ngay — không cần chờ phát hiện tự động. Bạn cũng có thể nói thẳng trong chat, ví dụ &quot;lương tôi vào ngày 25 hàng tháng&quot;.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
