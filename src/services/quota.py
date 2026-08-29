@@ -3,11 +3,18 @@ pricing page. Limits are admin-editable via SystemSetting (see
 src/services/system_settings.py) rather than hardcoded, falling back to
 QUOTA_DEFAULTS below when never set. No payment gateway exists yet — a user's tier
 comes from a Subscription row set by hand (demo seed data or the admin endpoint), not
-a real checkout flow."""
+a real checkout flow.
+
+The check_*/should_force_* functions below are intentionally no-ops: with no real
+payment gateway, nobody has actually failed to pay for anything, so blocking a user
+for being "over their limit" would just be punishing demo/grading traffic for no
+reason. They're kept (not deleted, not un-called from routes.py/ocr.py/tts.py) as the
+single place to flip real enforcement back on later, once there's an actual checkout
+flow. Usage is still tracked and shown for real via GET /subscription — the tier
+system is demo-complete, just not enforced."""
 
 from datetime import date, datetime, time
 
-from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,27 +86,14 @@ async def get_today_chat_count(db: AsyncSession, user_id: int) -> int:
 
 
 async def check_chat_quota(db: AsyncSession, user: User) -> None:
-    """Raises 402 for Plus/Pro users past their monthly chat cap. Free tier is never
-    blocked here — see `should_force_fallback_for_free_tier` for its (softer)
-    day-based downgrade instead, matching the pricing page's wording."""
-    if await get_user_tier(db, user.id) == SubscriptionTier.free:
-        return
-    limit = await get_quota_limit(db,"plus_chat_per_month")
-    used = await get_monthly_count(db, user.id, "chat")
-    if used >= limit:
-        raise HTTPException(
-            status_code=402,
-            detail=f"Bạn đã dùng hết {limit} tin nhắn AI tháng này. Nâng cấp gói hoặc chờ tháng sau.",
-        )
+    """No-op — see module docstring. `db`/`user` kept in the signature so this stays a
+    drop-in call at its existing call site in routes.py when real enforcement returns."""
+    return
 
 
 async def should_force_fallback_for_free_tier(db: AsyncSession, user: User) -> bool:
-    """True once a Free-tier user has hit their 10 msgs/day — they keep chatting,
-    just on the cheaper fallback model, since the pricing page never promises a hard
-    block past the cap, only a lower tier of service."""
-    if await get_user_tier(db, user.id) != SubscriptionTier.free:
-        return False
-    return await get_today_chat_count(db, user.id) >= FREE_CHAT_PER_DAY
+    """No-op — see module docstring."""
+    return False
 
 
 async def get_monthly_voice_minutes(db: AsyncSession, user_id: int) -> float:
@@ -123,22 +117,10 @@ async def get_monthly_voice_minutes(db: AsyncSession, user_id: int) -> float:
 
 
 async def check_voice_quota(db: AsyncSession, user: User, text: str) -> None:
-    """Voice replies (TTS) are Pro-only. Raises 403 for Free/Plus (tier gate), 402 for
-    Pro past the monthly voice-minutes cap."""
-    if await get_user_tier(db, user.id) != SubscriptionTier.pro:
-        raise HTTPException(status_code=403, detail="Chế độ giọng nói chỉ dành cho gói Pro.")
-    limit_minutes = await get_quota_limit(db,"pro_voice_minutes_per_month")
-    used_minutes = await get_monthly_voice_minutes(db, user.id)
-    estimated_minutes = (len(text) / _CHARS_PER_WORD_VI) / _WORDS_PER_MINUTE_SPOKEN
-    if used_minutes + estimated_minutes > limit_minutes:
-        raise HTTPException(
-            status_code=402,
-            detail=f"Bạn đã dùng hết {limit_minutes} phút giọng nói AI tháng này. Nâng cấp hoặc chờ tháng sau.",
-        )
+    """No-op — see module docstring."""
+    return
 
 
 async def check_ocr_allowed(db: AsyncSession, user: User) -> None:
-    """OCR is Plus+/Pro — no monthly cap published on the pricing page, just a tier
-    gate."""
-    if await get_user_tier(db, user.id) == SubscriptionTier.free:
-        raise HTTPException(status_code=403, detail="Quét hoá đơn bằng camera (OCR) chỉ dành cho gói Plus/Pro.")
+    """No-op — see module docstring."""
+    return

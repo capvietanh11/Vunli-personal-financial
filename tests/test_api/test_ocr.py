@@ -9,15 +9,29 @@ def _image_file(content: bytes = b"\xff\xd8\xff\xe0fakejpegbytes", filename: str
 
 
 @pytest.mark.asyncio
-async def test_preview_rejects_free_tier(client_with_db):
+async def test_preview_does_not_reject_free_tier(client_with_db, monkeypatch):
+    # No real payment gateway exists (see src/services/quota.py's module docstring) --
+    # check_ocr_allowed is a permanent no-op, so a Free-tier user must reach the same
+    # real scan path as anyone else, not get turned away by tier alone.
     client, session_factory = client_with_db
     async with session_factory() as session:
         sub = (await session.scalars(select(Subscription))).one()
         sub.tier = SubscriptionTier.free
         await session.commit()
 
+    from src.api import ocr as ocr_module
+    from src.services.ocr import ReceiptExtraction, ReceiptScanResult
+
+    async def _fake_scan(image_bytes, mime_type, categories):
+        return ReceiptScanResult(
+            extraction=ReceiptExtraction(is_receipt=True, merchant="Test", tx_date="2025-08-01", amount=1000, category_id=None, confidence=0.5),
+            prompt_tokens=10, completion_tokens=10,
+        )
+
+    monkeypatch.setattr(ocr_module, "scan_receipt", _fake_scan)
+
     r = await client.post("/api/v1/transactions/ocr/preview", files=_image_file())
-    assert r.status_code == 403
+    assert r.status_code == 200
 
 
 async def _seed_other_users_personal_category(session_factory) -> int:

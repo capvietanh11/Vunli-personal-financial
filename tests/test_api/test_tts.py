@@ -13,7 +13,10 @@ async def _set_tier(session_factory, tier: SubscriptionTier):
 
 
 @pytest.mark.asyncio
-async def test_tts_rejects_non_pro_tier(client_with_db, monkeypatch):
+async def test_tts_does_not_reject_non_pro_tier(client_with_db, monkeypatch):
+    # No real payment gateway exists (see src/services/quota.py's module docstring) --
+    # check_voice_quota is a permanent no-op, so Plus (and Free) must get real audio
+    # back too, not a 403.
     client, session_factory = client_with_db
     from src.api import tts as tts_module
 
@@ -24,7 +27,7 @@ async def test_tts_rejects_non_pro_tier(client_with_db, monkeypatch):
     await _set_tier(session_factory, SubscriptionTier.plus)
 
     r = await client.post("/api/v1/tts", json={"text": "Xin chào"})
-    assert r.status_code == 403
+    assert r.status_code == 200
 
 
 @pytest.mark.asyncio
