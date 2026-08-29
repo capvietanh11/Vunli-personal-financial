@@ -51,7 +51,13 @@ from src.models.schemas import (
 )
 from src.services.analytics import income_expense_totals
 from src.services.auth import get_current_user
-from src.services.circuit_breaker import CircuitState, circuit_state, record_failure, record_success, should_allow_request
+from src.services.circuit_breaker import (
+    CircuitState,
+    circuit_state,
+    record_failure,
+    record_success,
+    should_allow_request,
+)
 from src.services.cost import compute_cost_usd
 from src.services.injection_detection import detect_injection_patterns
 from src.services.llm import (

@@ -20,7 +20,11 @@ from src.db.models import (
 from src.services.analytics import category_spent_range
 from src.services.categorization import suggest_category_for_transaction
 from src.services.goal_feasibility import build_feasibility_warning, check_goal_feasibility
-from src.services.notifications import evaluate_budget_notification, evaluate_goal_notification, evaluate_overall_budget_notification
+from src.services.notifications import (
+    evaluate_budget_notification,
+    evaluate_goal_notification,
+    evaluate_overall_budget_notification,
+)
 from src.services.period import period_bounds
 
 

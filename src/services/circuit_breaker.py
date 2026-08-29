@@ -14,14 +14,14 @@ outage from before it started.
 
 import logging
 import time
-from enum import Enum
+from enum import StrEnum
 
 from src.config import get_settings
 
 logger = logging.getLogger(__name__)
 
 
-class CircuitState(str, Enum):
+class CircuitState(StrEnum):
     closed = "closed"
     open = "open"
     half_open = "half_open"
