@@ -681,6 +681,7 @@ const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, '')
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categories: Category[] }) {
+  const router = useRouter();
   const [form, setForm] = useState({
     description: result.description || '',
     tx_date: result.tx_date || todayIso(),
@@ -689,6 +690,7 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
   });
   const [stage, setStage] = useState<'review' | 'saving' | 'done'>('review');
   const [error, setError] = useState('');
+  const [savedTxId, setSavedTxId] = useState<number | null>(null);
 
   const handleConfirm = async () => {
     const amount = parseAmount(form.amount);
@@ -696,7 +698,8 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
     setStage('saving');
     setError('');
     try {
-      await confirmOcrScan({ tx_date: form.tx_date, description: form.description.trim(), type: 'chi', amount, category_id: form.category_id });
+      const tx = await confirmOcrScan({ tx_date: form.tx_date, description: form.description.trim(), type: 'chi', amount, category_id: form.category_id });
+      setSavedTxId(tx.id);
       setStage('done');
     } catch {
       setError('Không thể lưu giao dịch. Vui lòng thử lại.');
@@ -708,7 +711,17 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
     return (
       <div className="mt-2 flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 w-full max-w-[360px]">
         <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-        <p className="text-sm text-emerald-700 font-medium">Đã lưu giao dịch &quot;{form.description}&quot; ({fmtVnd(parseAmount(form.amount))}).</p>
+        <p className="text-sm text-emerald-700 font-medium flex-1">Đã lưu giao dịch &quot;{form.description}&quot; ({fmtVnd(parseAmount(form.amount))}).</p>
+        {savedTxId !== null && (
+          <button
+            onClick={() => {
+              sessionStorage.setItem('finmate:highlightTransactionId', String(savedTxId));
+              router.push('/user/transactions');
+            }}
+            className="text-xs font-semibold text-emerald-700 hover:underline flex-shrink-0 whitespace-nowrap">
+            Xem giao dịch →
+          </button>
+        )}
       </div>
     );
   }
