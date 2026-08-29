@@ -1,6 +1,6 @@
 # Evaluation Report
 
-> Báo cáo đánh giá chất lượng sản phẩm FinMate theo tiêu chí BTC. Các test case ở mục 2 được chạy thủ công, sống, với LLM thật (Gemini) và backend/frontend thật đang chạy — không mock — bằng Playwright điều khiển trình duyệt thật, xác nhận qua screenshot thực tế tại thời điểm test.
+> Báo cáo đánh giá chất lượng sản phẩm FinMate theo tiêu chí BTC. Các test case ở mục 3 được chạy thủ công, sống, với LLM thật (Gemini) và backend/frontend thật đang chạy — không mock — bằng Playwright điều khiển trình duyệt thật, xác nhận qua screenshot thực tế tại thời điểm test.
 
 ---
 
@@ -8,14 +8,39 @@
 
 | Metric | Target | Actual | Status |
 |--------|--------|--------|--------|
-| Automated test pass rate | 100% | 479/479 (100%) | ✅ |
+| Automated test pass rate | 100% | 651/651 (100%) | ✅ |
 | Response latency (turn có gọi tool) | < 15s | 2.5s – 25s (tùy số tool gọi; xem ghi chú TC-6) | ⚠️ đạt phần lớn, một số câu phức tạp >15s |
 | HITL write path | 0% ghi trực tiếp không qua đề xuất | 0% (kiểm tra bằng code review `action_tools.py` — không có tool nào ghi `transactions`/`budgets`/`goals` trực tiếp) | ✅ |
 | Citation coverage cho câu trả lời tư vấn | 100% có nguồn khi RAG/web được gọi | 100% trong các test case dưới (TC-2) | ✅ |
 | Cost tracking coverage | Ghi được cost cho model đã biết giá | Có — xem TC-6 ($0.0007/turn thật) | ✅ |
 | User satisfaction | > 4/5 | Chưa khảo sát người dùng thật ngoài nhóm dev | ⏳ |
 
-## 2. Manual Test Cases (real LLM, real backend, no mock)
+## 2. Feature → Evidence → Eval Result
+
+Bảng tổng hợp toàn bộ tính năng chính của sản phẩm, đối chiếu với bằng chứng kiểm thử thật (file test tự động chạy lại được trong CI, hoặc test case thủ công ở mục 3 dùng LLM thật). Mục đích: cho giám khảo 1 điểm tra cứu duy nhất thay vì phải lục code.
+
+| # | Tính năng | Bằng chứng (code + test) | Kết quả eval |
+|---|-----------|---------------------------|--------------|
+| 1 | Chat cố vấn AI + RAG trích dẫn nguồn nội bộ | `src/agents/graph.py`, `search_knowledge` tool; `tests/test_agents/test_graph.py`, `tests/test_services/test_knowledge_base.py` | ✅ Manual TC-2 (LLM thật, có trích dẫn) + automated (fake-agent, CI) |
+| 2 | Tìm kiếm web khi câu hỏi ngoài phạm vi tài liệu nội bộ | `research_web` tool; `tests/test_services/test_web_research.py` | ✅ Automated only — chưa có manual TC riêng |
+| 3 | Dashboard tổng quan (số liệu tính từ DB, không phải model tự ước lượng) | `request_dashboard_summary` tool; `tests/test_agents/test_ui_tools.py` | ✅ Manual TC-1 (LLM thật) + automated |
+| 4 | Mô phỏng what-if / khả thi mục tiêu tiết kiệm | `simulate_scenario`, `src/services/goal_feasibility.py`; `tests/test_agents/test_scenario_tools.py`, `tests/test_services/test_goal_feasibility.py` | ✅ Manual TC-3 (LLM thật) + automated |
+| 5 | Import CSV sao kê + AI gợi ý danh mục (không tự động áp dụng) | `src/api/finance.py` import endpoint; `tests/test_api/test_csv_import.py` | ✅ Manual TC-4 (LLM thật) + automated |
+| 6 | Phát hiện giao dịch định kỳ (code-computed, không phải AI đoán) | `src/services/recurring.py`; `tests/test_services/test_recurring.py`, `tests/test_api/test_recurring.py` | ✅ Manual TC-5 + automated |
+| 7 | Admin observability (cost/latency/tool reliability, số thật từ log) | `src/api/admin.py` (`/tool-stats`, `/ai-oversight`), `src/services/cost.py`, `src/services/tool_tracking.py`; `tests/test_api/test_admin_monitoring.py`, `tests/test_services/test_cost.py`, `tests/test_services/test_tool_tracking.py` | ✅ Manual TC-6 + automated |
+| 8 | Feedback 👍/👎 trên câu trả lời AI | `tests/test_api/test_chat_observability.py` | ✅ Manual TC-7 + automated |
+| 9 | Ví tiền mặt tách biệt + số dư đầu kỳ | `src/api/wallet.py`; `tests/test_api/test_wallet.py` | ✅ Manual TC-8 (Playwright, network payload xác nhận) + automated |
+| 10 | HITL — mọi ghi giao dịch/ngân sách/mục tiêu qua đề xuất, không ghi trực tiếp | `src/agents/tools/action_tools.py`, `src/api/proposals.py`; `tests/test_api/test_proposals.py`, `tests/test_agents/test_action_tools.py` | ✅ Automated + xác nhận bằng code review (mục 1, hàng HITL) |
+| 11 | Xác thực (đăng ký/đăng nhập, OTP email, khoá tài khoản sau nhiều lần sai) | `src/services/auth.py`, `src/services/otp.py`; `tests/test_api/test_auth.py`, `tests/test_services/test_otp.py` | ✅ Automated only |
+| 12 | Liên kết ngân hàng / đồng bộ giao dịch qua SePay webhook | `src/api/bank_accounts.py`, `src/api/sepay_webhook.py`; `tests/test_api/test_bank_accounts.py`, `tests/test_api/test_sepay_webhook.py`, `tests/test_api/test_bankhub.py` | ✅ Automated only — chưa có manual TC với ngân hàng thật (SePay Bank Hub bị hoãn, xem `docs/ba/FinMate-BA-Spec.md`) |
+| 13 | OCR hoá đơn (quét ảnh → gợi ý giao dịch) | `src/api/ocr.py`; `tests/test_api/test_ocr.py` | ✅ Automated only — chưa có manual TC |
+| 14 | Giọng nói (TTS trả lời bằng audio) | `src/api/tts.py`; `tests/test_api/test_tts.py` | ✅ Automated only — chưa có manual TC |
+| 15 | Gói thuê bao (Free/Plus/Pro) + giới hạn theo gói | `src/services/quota.py`, `src/api/admin.py` (`/users/{id}/subscription`); `tests/test_services/test_quota.py` | ✅ Automated only — demo qua 4 tài khoản mock đã gán sẵn tier khác nhau (xem Quick Start ở README) |
+| 16 | Circuit breaker + cảnh báo vận hành (LLM lỗi/cost vượt ngưỡng) | `src/services/circuit_breaker.py`, `src/services/alerts.py`; `tests/test_services/test_circuit_breaker.py`, `tests/test_services/test_alerts.py` | ✅ Automated only — chưa demo kích hoạt thật trong buổi thuyết trình |
+
+> Cách đọc "Automated only": có test tự động chạy lại được (`pytest tests/ -q`, chạy trong CI mỗi lần push) nhưng dùng fake/stub agent (không gọi LLM thật) — xem mục 4 để biết vì sao. "Manual TC-N" nghĩa là đã verify sống bằng LLM thật + Playwright ở mục 3.
+
+## 3. Manual Test Cases (real LLM, real backend, no mock)
 
 Môi trường: backend `uvicorn` local + Gemini API thật (`GOOGLE_API_KEY` thật), frontend `next dev`, tài khoản demo `user@finmate.vn`. Verify bằng Playwright điều khiển Chromium thật, screenshot chụp trực tiếp màn hình kết quả.
 
@@ -71,18 +96,18 @@ Môi trường: backend `uvicorn` local + Gemini API thật (`GOOGLE_API_KEY` th
 
 **Tổng kết:** 8/8 manual test case pass, tất cả chạy với LLM thật (Gemini) hoặc backend/frontend thật, không mock. Bằng chứng qua screenshot chụp trực tiếp trong quá trình phát triển (không phải ảnh dàn dựng).
 
-## 3. Automated Test Suite
+## 4. Automated Test Suite
 
 ```
 pytest -q
-479 passed
+651 passed
 ```
 
 - `ruff check src tests` — clean, không lỗi lint.
 - `npx tsc --noEmit` (frontend) — clean, không lỗi type.
-- Toàn bộ test agent dùng fake/stub agent (`monkeypatch` `get_agent`) để tránh gọi API thật trong CI — tốc độ và tính lặp lại; bằng chứng LLM thật nằm ở mục 2 (chạy thủ công, sống).
+- Toàn bộ test agent dùng fake/stub agent (`monkeypatch` `get_agent`) để tránh gọi API thật trong CI — tốc độ và tính lặp lại; bằng chứng LLM thật nằm ở mục 3 (chạy thủ công, sống).
 
-## 4. User Feedback
+## 5. User Feedback
 
 | User | Feedback | Rating |
 |------|----------|--------|
@@ -91,15 +116,15 @@ pytest -q
 
 > Chưa thu thập feedback từ người dùng ngoài nhóm — cần lên lịch demo/khảo sát trước Demo Day.
 
-## 5. Demo Results
+## 6. Demo Results
 
 - Ngày demo: [YYYY-MM-DD]
 - Người tham gia: [số người]
 - Feedback chung: [tóm tắt]
 - Issues phát hiện: [danh sách]
 
-## 6. Action Items
+## 7. Action Items
 
-- [ ] Thu thập feedback người dùng thật (mục 4) trước Demo Day
+- [ ] Thu thập feedback người dùng thật (mục 5) trước Demo Day
 - [ ] Đo latency P95 trên tập câu hỏi đa dạng hơn (hiện chỉ có mẫu nhỏ ở mục 1)
 - [ ] Khảo sát mức độ hài lòng người dùng (target >4/5, hiện chưa có số liệu)

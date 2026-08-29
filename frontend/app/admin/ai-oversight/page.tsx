@@ -297,7 +297,7 @@ export default function AiOversightPage() {
           <Search className="w-4 h-4 text-indigo-500" />Hiệu quả RAG (search_knowledge + research_web)
         </h3>
         <p className="text-xs text-slate-400 mb-4">
-          Cả hai tool đều "fail soft" — trả lời rỗng vẫn tính là gọi tool thành công, nên đây là tín hiệu duy nhất cho biết truy xuất có thực sự tìm thấy gì hay không.
+          Cả hai tool đều &quot;fail soft&quot; — trả lời rỗng vẫn tính là gọi tool thành công, nên đây là tín hiệu duy nhất cho biết truy xuất có thực sự tìm thấy gì hay không.
         </p>
 
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-4">

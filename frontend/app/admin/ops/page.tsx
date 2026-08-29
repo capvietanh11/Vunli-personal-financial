@@ -150,7 +150,7 @@ export default function OpsPage() {
           <div>
             <h3 className="font-semibold text-slate-900">Ngưỡng tự động tắt AI chat theo chi phí</h3>
             <p className="text-xs text-slate-500">
-              Khác với "AI cost hôm nay" (chỉ cảnh báo qua email) — vượt ngưỡng này sẽ tự tắt AI chat cho toàn bộ người dùng, không cần chờ admin bấm tay.
+              Khác với &quot;AI cost hôm nay&quot; (chỉ cảnh báo qua email) — vượt ngưỡng này sẽ tự tắt AI chat cho toàn bộ người dùng, không cần chờ admin bấm tay.
             </p>
           </div>
         </div>

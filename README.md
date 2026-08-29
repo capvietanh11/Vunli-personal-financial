@@ -45,7 +45,7 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 | Vector Store | ChromaDB (RAG nội bộ) + Gemini embeddings |
 | Auth | bcrypt password hash + JWT trong httpOnly cookie |
 | Observability | Structured logging + correlation ID middleware, cost/latency/error tracking, email alerting |
-| Testing | pytest + pytest-asyncio (396 tests, in-memory SQLite, không gọi API thật) |
+| Testing | pytest + pytest-asyncio (651 tests, in-memory SQLite, không gọi API thật) |
 
 ## Live Demo
 
@@ -109,7 +109,7 @@ Chạy `python scripts/seed_db.py` cũng tạo thêm 4 tài khoản mock (`bich@
 ### Chạy test
 
 ```bash
-pytest -q                      # backend — 370 test, SQLite in-memory riêng mỗi test, không gọi API thật
+pytest -q                      # backend — 651 test, SQLite in-memory riêng mỗi test, không gọi API thật
 ruff check src tests           # lint
 cd frontend && npx tsc --noEmit  # frontend type-check
 ```
@@ -216,11 +216,20 @@ Xem chi tiết tại [`docs/architecture_diagram.md`](docs/architecture_diagram.
 - [x] Architecture Diagram (`docs/architecture_diagram.md`, `ARCHITECTURE.md`)
 - [x] AI Logs (auto-collected, `.ai-log/`)
 - [x] Live URL / Deploy ([xem mục Live Demo](#live-demo))
-- [ ] Video Demo
-- [ ] Pitch Deck (`presentation/`)
+- [x] Video Demo
+- [x] Pitch Deck (`presentation/Vunli-Pitch-Deck.pptx`)
 - [x] Weekly Journal (`JOURNAL.md`)
 - [x] Worklog (`WORKLOG.md`)
 - [x] Evaluation Evidence (`eval/results/report.md`)
+
+## AI-Assisted Development
+
+Phần lớn code trong repo này được viết với sự hỗ trợ của Claude Code (Anthropic), dùng như một agentic pair-programmer trong suốt quá trình phát triển — không phải autocomplete rời rạc. Minh bạch có chủ đích, không giấu:
+
+- **Nhật ký thô, tự động, không chỉnh sửa tay**: [`.ai-log/`](.ai-log/) — mỗi phiên làm việc với AI được ghi lại nguyên văn (prompt + tool call), 17+ file theo ngày từ 2026-07-26 đến nay.
+- **Nhật ký có diễn giải, theo từng task**: [`WORKLOG.md`](WORKLOG.md) — mỗi dòng việc đã làm ghi rõ *đã yêu cầu gì*, *AI làm gì*, và *đã verify bằng cách nào* (test pass, `tsc --noEmit`, Playwright, review code thủ công) trước khi merge.
+- **Review trước khi merge**: mọi thay đổi do AI sinh ra đều được thành viên team đọc lại, chạy test (`pytest`/`tsc`), và trong nhiều trường hợp verify sống bằng Playwright trước khi commit — không có code nào merge thẳng từ AI mà không qua bước xác nhận này.
+- Team không đo tỉ lệ % dòng code chính xác do AI sinh ra so với tay viết (không có công cụ đo đáng tin cậy cho điều này) — thay vào đó, `.ai-log/` và `WORKLOG.md` là bằng chứng đầy đủ, có thể tra cứu lại từng quyết định.
 
 ## Team
 

@@ -265,7 +265,7 @@ export default function ImportCSV() {
               <Sparkles className="w-5 h-5 text-emerald-600 flex-shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-slate-900">Danh mục được AI gợi ý cho các giao dịch không có danh mục khớp sẵn</p>
-                <p className="text-xs text-slate-500 mt-0.5">Kiểm tra và chỉnh lại ở cột "Danh mục" bên dưới nếu AI đoán sai — không có gì được lưu cho tới khi bạn xác nhận import.</p>
+                <p className="text-xs text-slate-500 mt-0.5">Kiểm tra và chỉnh lại ở cột &quot;Danh mục&quot; bên dưới nếu AI đoán sai — không có gì được lưu cho tới khi bạn xác nhận import.</p>
               </div>
             </div>
           )}

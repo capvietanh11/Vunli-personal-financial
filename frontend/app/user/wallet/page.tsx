@@ -287,7 +287,7 @@ export default function WalletPage() {
           </button>
         </div>
         <p className="text-xs text-slate-400 mb-4">
-          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào Vunli, không cần nhập tay. Nhãn "SePay" sẽ hiện trên các giao dịch được đồng bộ.
+          Liên kết qua SePay (dữ liệu thật) để giao dịch chuyển khoản của bạn tự động ghi nhận vào Vunli, không cần nhập tay. Nhãn &quot;SePay&quot; sẽ hiện trên các giao dịch được đồng bộ.
         </p>
         {bankAccounts.length === 0 ? (
           <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl">
