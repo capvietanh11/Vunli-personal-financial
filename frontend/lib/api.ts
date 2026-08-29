@@ -1074,6 +1074,14 @@ export interface Subscription {
   tier: SubscriptionTier;
   status: 'active' | 'expired';
   current_period_end: string | null;
+  // Only set for the tier they're relevant to — e.g. a Plus/Pro user has no
+  // chat_used_today (that's a Free-only daily cap), a non-Pro user has no voice fields.
+  chat_used_today: number | null;
+  chat_limit_today: number | null;
+  chat_used_this_month: number | null;
+  chat_limit_this_month: number | null;
+  voice_minutes_used_this_month: number | null;
+  voice_minutes_limit_this_month: number | null;
 }
 
 // No payment gateway yet — this only ever reflects a tier granted by demo seed data

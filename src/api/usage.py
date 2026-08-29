@@ -10,6 +10,13 @@ from src.db.models import AgentLog, AgentStatus, Subscription, SubscriptionStatu
 from src.models.schemas import SubscriptionOut, UsageByDay, UsageSummaryOut
 from src.services.auth import get_current_user
 from src.services.period import period_bounds
+from src.services.quota import (
+    FREE_CHAT_PER_DAY,
+    get_monthly_count,
+    get_monthly_voice_minutes,
+    get_quota_limit,
+    get_today_chat_count,
+)
 
 router = APIRouter()
 
@@ -17,11 +24,25 @@ router = APIRouter()
 @router.get("/subscription", response_model=SubscriptionOut)
 async def get_subscription(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """The current user's own plan — no payment gateway yet, so this only ever reflects
-    a tier granted by demo seed data or an admin (PUT /admin/users/{id}/subscription)."""
+    a tier granted by demo seed data or an admin (PUT /admin/users/{id}/subscription).
+    Quota fields are computed the same way src/services/quota.py enforces them, so what
+    a user sees here can never drift from what actually blocks/downgrades their chat."""
     subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
-    if subscription is None:
-        return SubscriptionOut(tier=SubscriptionTier.free, status=SubscriptionStatus.active)
-    return subscription
+    tier = subscription.tier if subscription is not None else SubscriptionTier.free
+    status = subscription.status if subscription is not None else SubscriptionStatus.active
+    period_end = subscription.current_period_end if subscription is not None else None
+
+    out = SubscriptionOut(tier=tier, status=status, current_period_end=period_end)
+    if tier == SubscriptionTier.free:
+        out.chat_used_today = await get_today_chat_count(db, user.id)
+        out.chat_limit_today = FREE_CHAT_PER_DAY
+    else:
+        out.chat_used_this_month = await get_monthly_count(db, user.id, "chat")
+        out.chat_limit_this_month = await get_quota_limit(db, "plus_chat_per_month")
+        if tier == SubscriptionTier.pro:
+            out.voice_minutes_used_this_month = round(await get_monthly_voice_minutes(db, user.id), 1)
+            out.voice_minutes_limit_this_month = await get_quota_limit(db, "pro_voice_minutes_per_month")
+    return out
 
 
 @router.get("/usage/summary", response_model=UsageSummaryOut)
