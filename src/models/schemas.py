@@ -669,6 +669,11 @@ class AdminUserOut(BaseModel):
     admin_role: Literal["super_admin", "reviewer", "read_only"] | None = None
     status: AccountStatus
     created_at: datetime
+    tier: SubscriptionTier = SubscriptionTier.free
+    # Set when the user has a pending self-service upgrade request (see
+    # SubscriptionUpgradeRequest) — surfaced so admin can see who's actually asking
+    # before picking a tier in the same dropdown that grants it.
+    pending_upgrade_request_tier: SubscriptionTier | None = None
 
 
 class AdminUserStatusUpdate(BaseModel):
@@ -697,6 +702,12 @@ class SubscriptionOut(BaseModel):
     chat_limit_this_month: int | None = None
     voice_minutes_used_this_month: float | None = None
     voice_minutes_limit_this_month: int | None = None
+    # Set when the caller has a pending self-service upgrade request awaiting an admin.
+    pending_upgrade_request_tier: SubscriptionTier | None = None
+
+
+class SubscriptionUpgradeRequestIn(BaseModel):
+    tier: SubscriptionTier
 
 
 class AdminSubscriptionUpdate(BaseModel):

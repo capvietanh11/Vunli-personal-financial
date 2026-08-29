@@ -3,7 +3,14 @@ from datetime import datetime
 import pytest
 from sqlalchemy import select
 
-from src.db.models import AgentLog, AgentStatus, Subscription, SubscriptionTier
+from src.db.models import (
+    AgentLog,
+    AgentStatus,
+    ApprovalStatus,
+    Subscription,
+    SubscriptionTier,
+    SubscriptionUpgradeRequest,
+)
 
 
 @pytest.mark.asyncio
@@ -75,6 +82,41 @@ async def test_get_subscription_pro_tier_also_reports_voice_quota(client_with_db
     assert body["chat_limit_this_month"] == 300
     assert body["voice_minutes_limit_this_month"] == 60
     assert body["voice_minutes_used_this_month"] == 0
+
+
+@pytest.mark.asyncio
+async def test_request_subscription_upgrade_creates_pending_request(client_with_db):
+    client, session_factory = client_with_db
+    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "plus"})
+    assert r.status_code == 200
+    assert r.json()["pending_upgrade_request_tier"] == "plus"
+
+    async with session_factory() as session:
+        req = (await session.scalars(select(SubscriptionUpgradeRequest))).one()
+        assert req.requested_tier == SubscriptionTier.plus
+        assert req.status == ApprovalStatus.pending
+
+
+@pytest.mark.asyncio
+async def test_request_subscription_upgrade_rejects_free_tier(client_with_db):
+    client, _ = client_with_db
+    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "free"})
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_request_subscription_upgrade_updates_existing_pending_request(client_with_db):
+    client, session_factory = client_with_db
+    await client.post("/api/v1/subscription/upgrade-request", json={"tier": "plus"})
+    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "pro"})
+    assert r.status_code == 200
+    assert r.json()["pending_upgrade_request_tier"] == "pro"
+
+    async with session_factory() as session:
+        # Still one row, just updated in place -- not a second pending request.
+        rows = (await session.scalars(select(SubscriptionUpgradeRequest))).all()
+        assert len(rows) == 1
+        assert rows[0].requested_tier == SubscriptionTier.pro
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import { Lock, Unlock } from 'lucide-react';
-import { type AdminRole, type AdminUser, adminListUsers, adminUpdateUserAccess, adminUpdateUserStatus } from '@/lib/api';
+import {
+  type AdminRole, type AdminUser, type SubscriptionTier,
+  adminListUsers, adminUpdateUserAccess, adminUpdateUserStatus, adminUpdateUserSubscription,
+} from '@/lib/api';
+
+const TIER_LABEL: Record<SubscriptionTier, string> = { free: 'Free', plus: 'Plus', pro: 'Pro' };
+const TIER_SELECT_CLASS: Record<SubscriptionTier, string> = {
+  free: 'bg-slate-100 text-slate-600',
+  plus: 'bg-emerald-100 text-emerald-700',
+  pro: 'bg-violet-100 text-violet-700',
+};
 
 const formatDate = (iso: string) => {
   const [datePart] = iso.split('T');
@@ -87,6 +97,18 @@ export default function Accounts() {
     }
   };
 
+  const handleTierChange = async (account: AdminUser, tier: SubscriptionTier) => {
+    setError('');
+    try {
+      await adminUpdateUserSubscription(account.id, tier);
+      // Also clears pending_upgrade_request_tier locally — granting any tier resolves
+      // whatever the user was asking for (see PUT .../subscription's backend docstring).
+      setAccounts(current => current.map(item => item.id === account.id ? { ...item, tier, pending_upgrade_request_tier: null } : item));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể cập nhật gói.');
+    }
+  };
+
   return (
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -119,7 +141,7 @@ export default function Accounts() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50">
-                  {['Họ tên', 'Email', 'Vai trò', 'Trạng thái', 'Ngày đăng ký', 'Thao tác'].map(h => (
+                  {['Họ tên', 'Email', 'Vai trò', 'Gói', 'Trạng thái', 'Ngày đăng ký', 'Thao tác'].map(h => (
                     <th key={h} className="text-left py-3 px-4 text-xs font-mono uppercase tracking-wide text-slate-400">{h}</th>
                   ))}
                 </tr>
@@ -143,6 +165,22 @@ export default function Accounts() {
                         <option value="reviewer">Reviewer</option>
                         <option value="read_only">Read-only</option>
                       </select>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2">
+                        <select value={acc.tier} onChange={e => handleTierChange(acc, e.target.value as SubscriptionTier)}
+                          className={`rounded-lg border-0 px-2 py-1.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/40 ${TIER_SELECT_CLASS[acc.tier]}`}>
+                          <option value="free">Free</option>
+                          <option value="plus">Plus</option>
+                          <option value="pro">Pro</option>
+                        </select>
+                        {acc.pending_upgrade_request_tier && (
+                          <span title={`Đã yêu cầu nâng cấp lên ${TIER_LABEL[acc.pending_upgrade_request_tier]}`}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 whitespace-nowrap">
+                            🔔 muốn {TIER_LABEL[acc.pending_upgrade_request_tier]}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-mono uppercase tracking-wide ${acc.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>

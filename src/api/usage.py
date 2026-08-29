@@ -1,13 +1,22 @@
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import get_db
-from src.db.models import AgentLog, AgentStatus, Subscription, SubscriptionStatus, SubscriptionTier, User
-from src.models.schemas import SubscriptionOut, UsageByDay, UsageSummaryOut
+from src.db.models import (
+    AgentLog,
+    AgentStatus,
+    ApprovalStatus,
+    Subscription,
+    SubscriptionStatus,
+    SubscriptionTier,
+    SubscriptionUpgradeRequest,
+    User,
+)
+from src.models.schemas import SubscriptionOut, SubscriptionUpgradeRequestIn, UsageByDay, UsageSummaryOut
 from src.services.auth import get_current_user
 from src.services.period import period_bounds
 from src.services.quota import (
@@ -19,6 +28,14 @@ from src.services.quota import (
 )
 
 router = APIRouter()
+
+
+async def _pending_upgrade_request_tier(db: AsyncSession, user_id: int) -> SubscriptionTier | None:
+    return await db.scalar(
+        select(SubscriptionUpgradeRequest.requested_tier).where(
+            SubscriptionUpgradeRequest.user_id == user_id, SubscriptionUpgradeRequest.status == ApprovalStatus.pending
+        )
+    )
 
 
 @router.get("/subscription", response_model=SubscriptionOut)
@@ -42,7 +59,31 @@ async def get_subscription(db: AsyncSession = Depends(get_db), user: User = Depe
         if tier == SubscriptionTier.pro:
             out.voice_minutes_used_this_month = round(await get_monthly_voice_minutes(db, user.id), 1)
             out.voice_minutes_limit_this_month = await get_quota_limit(db, "pro_voice_minutes_per_month")
+    out.pending_upgrade_request_tier = await _pending_upgrade_request_tier(db, user.id)
     return out
+
+
+@router.post("/subscription/upgrade-request", response_model=SubscriptionOut)
+async def request_subscription_upgrade(
+    payload: SubscriptionUpgradeRequestIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    """Self-service half of the no-payment-gateway plan grant: the user picks a tier,
+    an admin sees it (GET /admin/subscription-requests) and actually grants it via
+    PUT /admin/users/{id}/subscription, which auto-resolves this request."""
+    if payload.tier == SubscriptionTier.free:
+        raise HTTPException(status_code=422, detail="Không thể yêu cầu nâng cấp lên gói Free.")
+
+    existing = await db.scalar(
+        select(SubscriptionUpgradeRequest).where(
+            SubscriptionUpgradeRequest.user_id == user.id, SubscriptionUpgradeRequest.status == ApprovalStatus.pending
+        )
+    )
+    if existing is not None:
+        existing.requested_tier = payload.tier  # let the user change their mind before an admin acts
+    else:
+        db.add(SubscriptionUpgradeRequest(user_id=user.id, requested_tier=payload.tier))
+    await db.commit()
+    return await get_subscription(db, user)
 
 
 @router.get("/usage/summary", response_model=UsageSummaryOut)

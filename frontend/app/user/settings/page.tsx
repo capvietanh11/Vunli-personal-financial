@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import {
   type AuthUser, type Subscription, type UserMemory,
-  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, getSubscription, listMemories,
+  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, getSubscription, listMemories, requestSubscriptionUpgrade,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useConfirm } from '@/components/ConfirmDialog';
@@ -22,6 +23,12 @@ const TIER_FEATURES: Record<Subscription['tier'], string[]> = {
   plus: ['AI chat tối đa 300 tin/tháng, dùng model chính', 'Quét hoá đơn OCR không giới hạn'],
   pro: ['Toàn bộ Plus', 'Giọng nói AI tối đa 60 phút/tháng', 'Ưu tiên xử lý, không rớt model dự phòng'],
 };
+// Same 3 plans as the public landing page's Pricing section (frontend/components/
+// landing/Pricing.tsx) — kept here since a logged-in user shouldn't have to leave
+// the app to compare plans before requesting an upgrade.
+const TIER_ORDER: Subscription['tier'][] = ['free', 'plus', 'pro'];
+const TIER_RANK: Record<Subscription['tier'], number> = { free: 0, plus: 1, pro: 2 };
+const TIER_PRICE: Record<Subscription['tier'], string> = { free: '0đ', plus: '39.000đ/tháng', pro: '69.000đ/tháng' };
 
 export default function Settings() {
   const { refreshMe } = useAuth();
@@ -49,6 +56,7 @@ export default function Settings() {
   const { confirm, ConfirmDialog } = useConfirm();
 
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [upgradeRequesting, setUpgradeRequesting] = useState<Subscription['tier'] | null>(null);
 
   const [myMemories, setMyMemories] = useState<UserMemory[]>([]);
 
@@ -79,6 +87,18 @@ export default function Settings() {
       setMyMemories(mems => mems.filter(m => m.id !== memory.id));
     } catch {
       // best-effort — list stays as-is, user can retry
+    }
+  };
+
+  const handleRequestUpgrade = async (tier: Subscription['tier']) => {
+    setUpgradeRequesting(tier);
+    setError('');
+    try {
+      setSubscription(await requestSubscriptionUpgrade(tier));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể gửi yêu cầu nâng cấp.');
+    } finally {
+      setUpgradeRequesting(null);
     }
   };
 
@@ -181,12 +201,49 @@ export default function Settings() {
             <Link href="/user/usage" className="text-xs font-semibold text-emerald-700 hover:underline">
               Xem chi tiết mức sử dụng →
             </Link>
-            {subscription.tier !== 'pro' && (
-              <button disabled title="Sắp ra mắt"
-                className="text-xs font-semibold text-slate-400 border border-slate-200 rounded-lg px-3 py-1.5 cursor-not-allowed">
-                Nâng cấp — sắp ra mắt
-              </button>
-            )}
+          </div>
+        </div>
+      )}
+
+      {subscription && (
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
+          <h3 className="font-semibold text-slate-900 mb-1">Các gói</h3>
+          <p className="text-xs text-slate-500 mb-4">Chưa có cổng thanh toán thật — chọn gói bạn muốn, admin sẽ duyệt và kích hoạt cho bạn.</p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {TIER_ORDER.map(tier => {
+              const isCurrent = subscription.tier === tier;
+              const isDowngrade = TIER_RANK[tier] < TIER_RANK[subscription.tier];
+              const isPendingThis = subscription.pending_upgrade_request_tier === tier;
+              return (
+                <div key={tier} className={`rounded-xl border p-4 flex flex-col ${isCurrent ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200'}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-sm font-bold text-slate-900">{TIER_LABEL[tier]}</span>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${TIER_BADGE_CLASS[tier]}`}>{TIER_PRICE[tier]}</span>
+                  </div>
+                  <ul className="text-xs text-slate-500 mt-2 space-y-1.5 flex-1">
+                    {TIER_FEATURES[tier].map(f => (
+                      <li key={f} className="flex items-start gap-1.5">
+                        <Check className="w-3 h-3 text-emerald-500 mt-0.5 flex-shrink-0" />
+                        <span>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {isCurrent ? (
+                    <span className="mt-3 text-center text-xs font-semibold text-emerald-700 py-1.5">Gói hiện tại</span>
+                  ) : isDowngrade ? null : isPendingThis ? (
+                    <button disabled className="mt-3 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg py-1.5 cursor-not-allowed">
+                      Đã gửi yêu cầu — chờ duyệt
+                    </button>
+                  ) : (
+                    <button onClick={() => handleRequestUpgrade(tier)} disabled={upgradeRequesting !== null}
+                      className="mt-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg py-1.5 transition-fast disabled:opacity-60">
+                      {upgradeRequesting === tier ? 'Đang gửi...' : `Yêu cầu nâng cấp lên ${TIER_LABEL[tier]}`}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

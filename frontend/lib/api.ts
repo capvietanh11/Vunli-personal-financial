@@ -598,10 +598,18 @@ export interface AdminUser {
   admin_role: AdminRole | null;
   status: AccountStatus;
   created_at: string;
+  tier: SubscriptionTier;
+  pending_upgrade_request_tier: SubscriptionTier | null;
 }
 
 export async function adminListUsers(): Promise<AdminUser[]> {
   return request('/api/v1/admin/users');
+}
+
+// Granting/changing a tier here also auto-resolves any pending self-service upgrade
+// request from that user (backend-side — see PUT /admin/users/{id}/subscription).
+export async function adminUpdateUserSubscription(id: number, tier: SubscriptionTier): Promise<Subscription> {
+  return request(`/api/v1/admin/users/${id}/subscription`, { method: 'PUT', body: JSON.stringify({ tier }) });
 }
 
 export async function adminUpdateUserStatus(id: number, status: AccountStatus): Promise<AdminUser> {
@@ -1082,12 +1090,21 @@ export interface Subscription {
   chat_limit_this_month: number | null;
   voice_minutes_used_this_month: number | null;
   voice_minutes_limit_this_month: number | null;
+  // Set while a self-service upgrade request (see requestSubscriptionUpgrade) is
+  // waiting on an admin — cleared once one grants a tier via the admin accounts page.
+  pending_upgrade_request_tier: SubscriptionTier | null;
 }
 
 // No payment gateway yet — this only ever reflects a tier granted by demo seed data
 // or an admin (PUT /admin/users/{id}/subscription), never a real purchase.
 export async function getSubscription(): Promise<Subscription> {
   return request('/api/v1/subscription');
+}
+
+// Self-service half of the no-payment-gateway plan grant: the user picks a plan, an
+// admin sees it (as a badge in /admin/accounts's Gói column) and actually grants it.
+export async function requestSubscriptionUpgrade(tier: SubscriptionTier): Promise<Subscription> {
+  return request('/api/v1/subscription/upgrade-request', { method: 'POST', body: JSON.stringify({ tier }) });
 }
 
 // ---- CSV Import ----

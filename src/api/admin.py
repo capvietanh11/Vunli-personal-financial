@@ -30,6 +30,7 @@ from src.db.models import (
     Role,
     Subscription,
     SubscriptionTier,
+    SubscriptionUpgradeRequest,
     SystemSetting,
     Transaction,
     User,
@@ -126,8 +127,27 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin_roles(AdminRole.super_admin)),
 ):
-    result = await db.execute(select(User).order_by(User.created_at))
-    return result.scalars().all()
+    users = (await db.scalars(select(User).order_by(User.created_at))).all()
+    # Two lookup dicts instead of a join -- keeps this a plain list[User] fetch (no
+    # ORM row-tuple juggling) and both tables are small (one row per user at most).
+    tiers = dict((await db.execute(select(Subscription.user_id, Subscription.tier))).all())
+    pending = dict(
+        (
+            await db.execute(
+                select(SubscriptionUpgradeRequest.user_id, SubscriptionUpgradeRequest.requested_tier).where(
+                    SubscriptionUpgradeRequest.status == ApprovalStatus.pending
+                )
+            )
+        ).all()
+    )
+    return [
+        AdminUserOut(
+            id=u.id, full_name=u.full_name, email=u.email, role=u.role, admin_role=u.admin_role,
+            status=u.status, created_at=u.created_at,
+            tier=tiers.get(u.id, SubscriptionTier.free), pending_upgrade_request_tier=pending.get(u.id),
+        )
+        for u in users
+    ]
 
 
 @router.patch("/users/{user_id}/status", response_model=AdminUserOut)
@@ -232,6 +252,20 @@ async def update_user_subscription(
     else:
         subscription.tier = payload.tier
         subscription.current_period_end = period_end
+
+    # Whatever the user was asking for, an admin just acted on their plan directly --
+    # a self-service request left pending after this would just be stale noise in the
+    # accounts table's badge.
+    pending_requests = (
+        await db.scalars(
+            select(SubscriptionUpgradeRequest).where(
+                SubscriptionUpgradeRequest.user_id == user_id, SubscriptionUpgradeRequest.status == ApprovalStatus.pending
+            )
+        )
+    ).all()
+    for req in pending_requests:
+        req.status = ApprovalStatus.approved
+        req.resolved_at = datetime.utcnow()
 
     db.add(AuditLog(
         user_id=user_id,

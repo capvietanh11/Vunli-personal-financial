@@ -337,6 +337,27 @@ class Subscription(Base):
     user: Mapped[User] = relationship(back_populates="subscription")
 
 
+class SubscriptionUpgradeRequest(Base):
+    """A user asking for a paid tier, since there's no real checkout flow to do it
+    themselves (see Subscription's docstring) — this is the self-service half of that:
+    the user picks a plan, an admin sees it and actually grants it via
+    PUT /admin/users/{id}/subscription, which auto-resolves the matching pending
+    request rather than needing a separate approve/reject endpoint. Reuses
+    ApprovalStatus (already the app's "user asked, someone with authority decides"
+    enum for HITL transaction proposals) instead of inventing a parallel one."""
+
+    __tablename__ = "subscription_upgrade_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    requested_tier: Mapped[SubscriptionTier] = mapped_column(SqlEnum(SubscriptionTier))
+    status: Mapped[ApprovalStatus] = mapped_column(SqlEnum(ApprovalStatus), default=ApprovalStatus.pending, index=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(default=None)
+
+    user: Mapped[User] = relationship()
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
