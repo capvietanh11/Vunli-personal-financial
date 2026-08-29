@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 
@@ -24,7 +26,11 @@ async def test_preview_does_not_reject_free_tier(client_with_db, monkeypatch):
 
     async def _fake_scan(image_bytes, mime_type, categories):
         return ReceiptScanResult(
-            extraction=ReceiptExtraction(is_receipt=True, merchant="Test", tx_date="2025-08-01", amount=1000, category_id=None, confidence=0.5),
+            extraction=ReceiptExtraction(
+                is_receipt=True, merchant="Test", tx_day=1, tx_month=8, tx_year=2025,
+                amount=1000, category_id=None, confidence=0.5,
+            ),
+            tx_date=date(2025, 8, 1),
             prompt_tokens=10, completion_tokens=10,
         )
 
@@ -75,11 +81,14 @@ async def test_preview_returns_extraction_with_matched_category(client_with_db, 
             extraction=ReceiptExtraction(
                 is_receipt=True,
                 merchant="Bún Bò Huế Mẹ Tươi",
-                tx_date="2025-08-01",
+                tx_day=1,
+                tx_month=8,
+                tx_year=2025,
                 amount=95000,
                 category_id=1,
                 confidence=0.94,
             ),
+            tx_date=date(2025, 8, 1),
             prompt_tokens=500,
             completion_tokens=50,
         )
@@ -108,8 +117,9 @@ async def test_preview_drops_category_id_not_in_db(client_with_db, monkeypatch):
     async def _fake_scan(image_bytes, mime_type, categories):
         return ReceiptScanResult(
             extraction=ReceiptExtraction(
-                is_receipt=True, merchant="Unknown Shop", tx_date=None, amount=None, category_id=999, confidence=0.2
+                is_receipt=True, merchant="Unknown Shop", amount=None, category_id=999, confidence=0.2
             ),
+            tx_date=None,
             prompt_tokens=None,
             completion_tokens=None,
         )
@@ -132,8 +142,9 @@ async def test_preview_flags_non_receipt_image(client_with_db, monkeypatch):
     async def _fake_scan(image_bytes, mime_type, categories):
         return ReceiptScanResult(
             extraction=ReceiptExtraction(
-                is_receipt=False, merchant="", tx_date=None, amount=None, category_id=None, confidence=0.1
+                is_receipt=False, merchant="", amount=None, category_id=None, confidence=0.1
             ),
+            tx_date=None,
             prompt_tokens=400,
             completion_tokens=20,
         )
@@ -169,8 +180,10 @@ async def test_preview_logs_agent_log_with_cost_on_success(client_with_db, monke
     async def _fake_scan(image_bytes, mime_type, categories):
         return ReceiptScanResult(
             extraction=ReceiptExtraction(
-                is_receipt=True, merchant="Circle K", tx_date="2025-08-01", amount=45000, category_id=1, confidence=0.9
+                is_receipt=True, merchant="Circle K", tx_day=1, tx_month=8, tx_year=2025,
+                amount=45000, category_id=1, confidence=0.9,
             ),
+            tx_date=date(2025, 8, 1),
             prompt_tokens=1000,
             completion_tokens=100,
         )

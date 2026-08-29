@@ -85,38 +85,42 @@ async def test_get_subscription_pro_tier_also_reports_voice_quota(client_with_db
 
 
 @pytest.mark.asyncio
-async def test_request_subscription_upgrade_creates_pending_request(client_with_db):
+async def test_request_subscription_upgrade_applies_immediately(client_with_db):
     client, session_factory = client_with_db
     r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "plus"})
     assert r.status_code == 200
-    assert r.json()["pending_upgrade_request_tier"] == "plus"
+    body = r.json()
+    assert body["tier"] == "plus"
+    assert body["pending_upgrade_request_tier"] is None
+
+    async with session_factory() as session:
+        subscription = (await session.scalars(select(Subscription))).one()
+        assert subscription.tier == SubscriptionTier.plus
+
+
+@pytest.mark.asyncio
+async def test_request_subscription_downgrade_to_free_applies_immediately(client_with_db):
+    client, _ = client_with_db  # default fixture demo user is already Pro
+    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "free"})
+    assert r.status_code == 200
+    assert r.json()["tier"] == "free"
+
+
+@pytest.mark.asyncio
+async def test_request_subscription_upgrade_resolves_stale_pending_request(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        session.add(SubscriptionUpgradeRequest(user_id=sub.user_id, requested_tier=SubscriptionTier.plus))
+        await session.commit()
+
+    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "pro"})
+    assert r.status_code == 200
+    assert r.json()["tier"] == "pro"
 
     async with session_factory() as session:
         req = (await session.scalars(select(SubscriptionUpgradeRequest))).one()
-        assert req.requested_tier == SubscriptionTier.plus
-        assert req.status == ApprovalStatus.pending
-
-
-@pytest.mark.asyncio
-async def test_request_subscription_upgrade_rejects_free_tier(client_with_db):
-    client, _ = client_with_db
-    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "free"})
-    assert r.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_request_subscription_upgrade_updates_existing_pending_request(client_with_db):
-    client, session_factory = client_with_db
-    await client.post("/api/v1/subscription/upgrade-request", json={"tier": "plus"})
-    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "pro"})
-    assert r.status_code == 200
-    assert r.json()["pending_upgrade_request_tier"] == "pro"
-
-    async with session_factory() as session:
-        # Still one row, just updated in place -- not a second pending request.
-        rows = (await session.scalars(select(SubscriptionUpgradeRequest))).all()
-        assert len(rows) == 1
-        assert rows[0].requested_tier == SubscriptionTier.pro
+        assert req.status == ApprovalStatus.approved
 
 
 @pytest.mark.asyncio

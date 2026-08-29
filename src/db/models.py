@@ -535,6 +535,12 @@ class ChatMessage(Base):
     # even though the answer was properly sourced. NULL/empty when the turn cited
     # nothing.
     citations_json: Mapped[str | None] = mapped_column(Text, default=None)
+    # Set on a USER message that attached an image (receipt/CSV upload in the chat UI —
+    # src/api/routes.py's upload_chat_image saves it under data/chat_uploads/{user_id}/
+    # and returns this URL). Without persisting it, the picture only ever existed as a
+    # browser-local blob: URL — gone the moment the tab reloads or the user switches to
+    # another session and back, leaving a raw filename in its place instead of the photo.
+    image_url: Mapped[str | None] = mapped_column(String(500), default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="chat_messages")

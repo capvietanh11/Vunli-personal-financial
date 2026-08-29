@@ -1,30 +1,12 @@
 "use client";
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
 import {
-  type AuthUser, type Subscription, type UserMemory,
-  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, getSubscription, listMemories, requestSubscriptionUpgrade,
+  type AuthUser, type UserMemory,
+  apiChangePassword, apiGetMe, apiUpdateProfile, deleteMemory, listMemories,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useConfirm } from '@/components/ConfirmDialog';
-import { PRICING_PLANS } from '@/lib/pricingPlans';
-
-const TIER_LABEL: Record<Subscription['tier'], string> = { free: 'Free', plus: 'Plus', pro: 'Pro' };
-const TIER_BADGE_CLASS: Record<Subscription['tier'], string> = {
-  free: 'bg-slate-100 text-slate-600',
-  plus: 'bg-emerald-100 text-emerald-700',
-  pro: 'bg-violet-100 text-violet-700',
-};
-// Matches src/services/quota.py's QUOTA_DEFAULTS — a short version of PRICING_PLANS'
-// feature list for the compact "current plan" summary card, not the full comparison.
-const TIER_FEATURES: Record<Subscription['tier'], string[]> = {
-  free: ['AI chat tối đa 10 tin/ngày (model dự phòng sau đó)', 'Không có OCR, giọng nói'],
-  plus: ['AI chat tối đa 300 tin/tháng, dùng model chính', 'Quét hoá đơn OCR không giới hạn'],
-  pro: ['Toàn bộ Plus', 'Giọng nói AI tối đa 60 phút/tháng', 'Ưu tiên xử lý, không rớt model dự phòng'],
-};
-const TIER_RANK: Record<Subscription['tier'], number> = { free: 0, plus: 1, pro: 2 };
 
 export default function Settings() {
   const { refreshMe } = useAuth();
@@ -51,9 +33,6 @@ export default function Settings() {
 
   const { confirm, ConfirmDialog } = useConfirm();
 
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
-  const [upgradeRequesting, setUpgradeRequesting] = useState<Subscription['tier'] | null>(null);
-
   const [myMemories, setMyMemories] = useState<UserMemory[]>([]);
 
   const loadMyMemories = () => {
@@ -73,7 +52,6 @@ export default function Settings() {
       .catch(() => setError('Không thể tải thông tin tài khoản.'))
       .finally(() => setLoading(false));
     loadMyMemories();
-    getSubscription().then(setSubscription).catch(() => {});
   }, []);
 
   const handleDeleteMemory = async (memory: UserMemory) => {
@@ -83,18 +61,6 @@ export default function Settings() {
       setMyMemories(mems => mems.filter(m => m.id !== memory.id));
     } catch {
       // best-effort — list stays as-is, user can retry
-    }
-  };
-
-  const handleRequestUpgrade = async (tier: Subscription['tier']) => {
-    setUpgradeRequesting(tier);
-    setError('');
-    try {
-      setSubscription(await requestSubscriptionUpgrade(tier));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không thể gửi yêu cầu nâng cấp.');
-    } finally {
-      setUpgradeRequesting(null);
     }
   };
 
@@ -183,105 +149,7 @@ export default function Settings() {
           <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
         )}
 
-        {subscription && (
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="font-semibold text-slate-900">Gói đang dùng</h3>
-              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${TIER_BADGE_CLASS[subscription.tier]}`}>
-                {TIER_LABEL[subscription.tier]}
-              </span>
-            </div>
-            <ul className="text-xs text-slate-500 mt-3 space-y-1.5 list-disc list-inside">
-              {TIER_FEATURES[subscription.tier].map(f => <li key={f}>{f}</li>)}
-            </ul>
-            <div className="flex items-center gap-3 mt-4">
-              <Link href="/user/usage" className="text-xs font-semibold text-emerald-700 hover:underline">
-                Xem chi tiết mức sử dụng →
-              </Link>
-            </div>
-          </div>
-        )}
       </div>
-
-      {subscription && (
-        <div>
-          <h3 className="font-semibold text-slate-900 mb-1">Các gói</h3>
-          <p className="text-xs text-slate-500 mb-4">Chưa có cổng thanh toán thật — chọn gói bạn muốn, admin sẽ duyệt và kích hoạt cho bạn.</p>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:items-stretch">
-            {PRICING_PLANS.map(plan => {
-              const isCurrent = subscription.tier === plan.tier;
-              const isDowngrade = TIER_RANK[plan.tier] < TIER_RANK[subscription.tier];
-              const isPendingThis = subscription.pending_upgrade_request_tier === plan.tier;
-              return (
-                <div
-                  key={plan.tier}
-                  className={
-                    isCurrent
-                      ? 'relative flex flex-col rounded-[20px] border-2 border-slate-900 bg-white p-[30px] pt-[30px] shadow-[0_1px_2px_rgba(15,23,42,0.06),0_8px_24px_rgba(15,23,42,0.06)]'
-                      : plan.featured
-                        ? 'relative flex flex-col rounded-[20px] border-2 border-emerald-600 bg-white p-[30px] pt-[34px] shadow-[0_4px_6px_rgba(5,150,105,0.05),0_20px_40px_rgba(5,150,105,0.14)] lg:-translate-y-2'
-                        : 'relative flex flex-col rounded-[20px] border border-slate-100 bg-white p-[30px] pt-[30px] shadow-[0_1px_2px_rgba(15,23,42,0.06),0_8px_24px_rgba(15,23,42,0.06)]'
-                  }
-                >
-                  {plan.featured && !isCurrent && (
-                    <span className="absolute -top-[13px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-[5px] text-[11.5px] font-bold tracking-wide text-white shadow-[0_4px_10px_rgba(5,150,105,0.35)]">
-                      Phổ biến nhất
-                    </span>
-                  )}
-
-                  <div className={plan.featured ? 'mb-2.5 text-[13px] font-bold uppercase tracking-wide text-emerald-700' : 'mb-2.5 text-[13px] font-bold uppercase tracking-wide text-muted'}>
-                    {plan.name}
-                  </div>
-
-                  <div className="mb-1.5 flex items-baseline gap-1">
-                    <span className="text-[34px] font-extrabold tracking-tight text-navy">{plan.price}</span>
-                    {plan.unit && <span className="text-sm font-medium text-muted">{plan.unit}</span>}
-                  </div>
-                  <div className="mb-[22px] min-h-[18px] text-[13px] text-muted">{plan.tagline}</div>
-
-                  {isCurrent ? (
-                    <span className="mb-[26px] flex h-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-[14.5px] font-semibold text-slate-400">
-                      Gói hiện tại
-                    </span>
-                  ) : isDowngrade ? (
-                    <span className="mb-[26px] flex h-11 items-center justify-center text-[13px] text-slate-400">
-                      Gói thấp hơn hiện tại
-                    </span>
-                  ) : isPendingThis ? (
-                    <span className="mb-[26px] flex h-11 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-[14.5px] font-semibold text-amber-700">
-                      Đã gửi yêu cầu — chờ duyệt
-                    </span>
-                  ) : (
-                    <button onClick={() => handleRequestUpgrade(plan.tier)} disabled={upgradeRequesting !== null}
-                      className={
-                        plan.featured
-                          ? 'mb-[26px] flex h-11 items-center justify-center rounded-xl bg-emerald-600 text-[14.5px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60'
-                          : 'mb-[26px] flex h-11 items-center justify-center rounded-xl border border-navy text-[14.5px] font-semibold text-navy transition-colors hover:bg-navy hover:text-white disabled:opacity-60'
-                      }>
-                      {upgradeRequesting === plan.tier ? 'Đang gửi...' : `Yêu cầu nâng cấp lên ${plan.name}`}
-                    </button>
-                  )}
-
-                  <ul className="flex flex-1 flex-col gap-3.5">
-                    {plan.inheritsFrom && (
-                      <li className="text-[13px] font-semibold text-muted">Tất cả của {plan.inheritsFrom}, cộng thêm:</li>
-                    )}
-                    {plan.features.map(feature => (
-                      <li key={feature} className="flex items-start gap-2.5 text-[13.8px] leading-relaxed text-slate-700">
-                        <span className={plan.featured ? 'mt-px flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full bg-emerald-100' : 'mt-px flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full bg-emerald-50'}>
-                          <Check className="h-[11px] w-[11px] text-emerald-600" strokeWidth={3} />
-                        </span>
-                        {feature}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       <div className="max-w-2xl space-y-5">
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover-lift transition-fast">

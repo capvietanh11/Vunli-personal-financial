@@ -12,10 +12,11 @@ import {
   type TopExpenseCompare, type TransactionDetail, type TransactionListData, type TransactionListItem,
   type UserInputRequest,
   type WebCitation, ApiError, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
-  deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions,
-  previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback,
+  deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions, logChatTurn,
+  previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback, uploadChatImage,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
+import { VnDateInput } from '@/components/VnDateInput';
 import { CHAT_DRAFT_STORAGE_KEY } from '@/lib/chatHandoff';
 
 // Web Speech API isn't in TypeScript's default DOM lib — minimal shape for what we
@@ -58,6 +59,12 @@ interface Message {
   usedFallbackModel?: string | null;
   ocrResult?: OcrScanResult;
   csvPreview?: CsvImportPreview;
+  // True for a message rebuilt from GET /chat/sessions/{id}/messages (a reload or a
+  // switched-to session) rather than one that just arrived live. MiniOcrConfirm/
+  // MiniCsvConfirm key off this to render a read-only recap instead of the live,
+  // save-able form — there's no server-side record of whether the live card was
+  // already confirmed/rejected before the reload, so it must never come back editable.
+  historical?: boolean;
 }
 
 const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
@@ -680,7 +687,7 @@ function MiniSpendingPersonality({ data }: { data: SpendingPersonality }) {
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categories: Category[] }) {
+function MiniOcrConfirm({ result, categories, readOnly }: { result: OcrScanResult; categories: Category[]; readOnly?: boolean }) {
   const router = useRouter();
   const [form, setForm] = useState({
     description: result.description || '',
@@ -688,9 +695,23 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
     amount: result.amount ? result.amount.toLocaleString('vi-VN') : '',
     category_id: result.suggested_category_id,
   });
-  const [stage, setStage] = useState<'review' | 'saving' | 'done'>('review');
+  const [stage, setStage] = useState<'review' | 'saving' | 'done' | 'cancelled'>('review');
   const [error, setError] = useState('');
   const [savedTxId, setSavedTxId] = useState<number | null>(null);
+  const category = categories.find(c => c.id === form.category_id);
+
+  // Reloaded from history — there's no server-side record of whether this exact card
+  // was already confirmed/rejected before the reload, so it must never come back
+  // editable/save-able (double-confirming would create a duplicate transaction).
+  // Whatever the user actually did, treat an unresolved card as rejected by default —
+  // simpler than tracking real state, and erring toward not saving is the safe default.
+  if (readOnly) {
+    return (
+      <div className="mt-2 flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-3 w-full max-w-[360px]">
+        <p className="text-sm text-slate-500">Đã từ chối — không lưu giao dịch &quot;{form.description || 'từ hóa đơn này'}&quot;{form.amount ? ` (${fmtVnd(parseAmount(form.amount))})` : ''}.</p>
+      </div>
+    );
+  }
 
   const handleConfirm = async () => {
     const amount = parseAmount(form.amount);
@@ -706,6 +727,18 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
       setStage('review');
     }
   };
+
+  // OCR preview never writes anything on its own (see src/services/ocr.py's docstring)
+  // — nothing to undo server-side, this just dismisses the card.
+  const handleCancel = () => setStage('cancelled');
+
+  if (stage === 'cancelled') {
+    return (
+      <div className="mt-2 flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-3 w-full max-w-[360px]">
+        <p className="text-sm text-slate-500">Đã từ chối — không lưu giao dịch từ hóa đơn này.</p>
+      </div>
+    );
+  }
 
   if (stage === 'done') {
     return (
@@ -734,8 +767,8 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
           placeholder="Mô tả giao dịch"
           className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
         <div className="grid grid-cols-2 gap-2">
-          <input type="date" value={form.tx_date} onChange={e => setForm(f => ({ ...f, tx_date: e.target.value }))}
-            className="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+          <VnDateInput value={form.tx_date} onChange={tx_date => setForm(f => ({ ...f, tx_date }))}
+            className="w-full px-3 py-2 pr-8 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
           <input type="text" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
             placeholder="Số tiền"
             className="px-3 py-2 rounded-lg border border-slate-200 text-sm text-right font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
@@ -747,20 +780,38 @@ function MiniOcrConfirm({ result, categories }: { result: OcrScanResult; categor
         </select>
       </div>
       {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
-      <button onClick={handleConfirm} disabled={stage === 'saving'}
-        className="w-full mt-3 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
-        {stage === 'saving' ? 'Đang lưu...' : 'Xác nhận lưu'}
-      </button>
+      <div className="flex gap-2 mt-3">
+        <button onClick={handleConfirm} disabled={stage === 'saving'}
+          className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+          {stage === 'saving' ? 'Đang lưu...' : 'Xác nhận lưu'}
+        </button>
+        <button onClick={handleCancel} disabled={stage === 'saving'}
+          className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast disabled:opacity-60">
+          Từ chối
+        </button>
+      </div>
     </div>
   );
 }
 
-function MiniCsvConfirm({ preview }: { preview: CsvImportPreview }) {
+function MiniCsvConfirm({ preview, readOnly }: { preview: CsvImportPreview; readOnly?: boolean }) {
   const [stage, setStage] = useState<'review' | 'saving' | 'done'>('review');
   const [error, setError] = useState('');
   const [imported, setImported] = useState(0);
   const [recurringDetected, setRecurringDetected] = useState(0);
   const validRows = preview.rows.filter(r => r.valid);
+
+  // Same reasoning as MiniOcrConfirm's readOnly branch — no server-side record of
+  // whether this was already imported before the reload, so never editable again.
+  if (readOnly) {
+    return (
+      <div className="mt-2 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 w-full max-w-[360px]">
+        <p className="text-xs font-semibold text-slate-900 mb-2">Xem trước file sao kê (đã xem trước đó)</p>
+        <p className="text-sm text-slate-600">{preview.valid_count}/{preview.total} dòng hợp lệ.</p>
+        <p className="text-xs text-slate-400 mt-3">Tải lại file nếu bạn vẫn muốn import.</p>
+      </div>
+    );
+  }
 
   const handleConfirm = async () => {
     setStage('saving');
@@ -1272,7 +1323,11 @@ function messageFromRow(r: ChatMessageOut): Message {
     transactionDetail: r.transaction_detail ?? undefined,
     topExpenseCompare: r.top_expense_compare ?? undefined,
     spendingPersonality: r.spending_personality ?? undefined,
+    ocrResult: r.ocr_result ?? undefined,
+    csvPreview: r.csv_preview ?? undefined,
+    imageUrl: r.image_url ?? undefined,
     citations: r.citations.length > 0 ? r.citations : undefined,
+    historical: true,
   };
 }
 
@@ -1667,9 +1722,9 @@ export default function AiChat() {
 
     setMessages(m => [...m, {
       id: nextMessageId(), role: 'user', text: file.name,
-      // Local preview only — this file never round-trips through the backend as an
-      // image, so the object URL is the only place the actual picture exists (it never
-      // survives a reload, same as the rest of this OCR/CSV preview-before-confirm flow).
+      // Instant local preview via the blob: URL — swapped for the real persisted URL
+      // (once uploadChatImage below resolves) only in what's sent to logChatTurn; no
+      // need to re-render the live bubble with it, the blob: URL already looks right.
       imageUrl: isImage ? URL.createObjectURL(file) : undefined,
     }]);
     setLoading(true);
@@ -1678,22 +1733,40 @@ export default function AiChat() {
       if (isImage) {
         const result = await previewOcrScan(file);
         if (activeThreadToken.current !== myThreadToken) return;
+        const aiText = result.is_receipt
+          ? 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:'
+          : 'Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán, mình không nhận dạng được giao dịch nào — bạn thử chụp/tải lại đúng ảnh hóa đơn nhé.';
         setMessages(m => [...m, result.is_receipt ? {
-          id: nextMessageId(), role: 'ai',
-          text: 'Mình đã đọc được thông tin từ hóa đơn, bạn kiểm tra lại trước khi lưu nhé:',
-          ocrResult: result,
+          id: nextMessageId(), role: 'ai', text: aiText, ocrResult: result,
         } : {
-          id: nextMessageId(), role: 'ai',
-          text: 'Ảnh này có vẻ không phải là hóa đơn/biên lai thanh toán, mình không nhận dạng được giao dịch nào — bạn thử chụp/tải lại đúng ảnh hóa đơn nhé.',
+          id: nextMessageId(), role: 'ai', text: aiText,
         }]);
+        // The extraction above is its own LLM call, outside sendMessage()'s normal
+        // POST /chat round-trip — without logging it separately, this exchange (and,
+        // if this is the conversation's first message, the session itself) never
+        // reaches the database and vanishes the moment the page reloads.
+        try {
+          // Best-effort persist of the photo itself — a failed upload still logs the
+          // turn (imageUrl null), it just won't show the picture again after a reload.
+          const imageUrl = await uploadChatImage(file).then(r => r.image_url).catch(() => null);
+          const { session_id } = await logChatTurn(file.name, aiText, currentSessionId, result, null, imageUrl);
+          if (activeThreadToken.current === myThreadToken) setCurrentSessionId(session_id);
+        } catch {
+          // best-effort — the review card still works this session, just won't survive a reload
+        }
       } else {
         const preview = await previewCsvImport(file);
         if (activeThreadToken.current !== myThreadToken) return;
+        const aiText = `Mình đã đọc file, có ${preview.valid_count}/${preview.total} dòng hợp lệ. Bạn xem qua rồi xác nhận nhé:`;
         setMessages(m => [...m, {
-          id: nextMessageId(), role: 'ai',
-          text: `Mình đã đọc file, có ${preview.valid_count}/${preview.total} dòng hợp lệ. Bạn xem qua rồi xác nhận nhé:`,
-          csvPreview: preview,
+          id: nextMessageId(), role: 'ai', text: aiText, csvPreview: preview,
         }]);
+        try {
+          const { session_id } = await logChatTurn(file.name, aiText, currentSessionId, null, preview);
+          if (activeThreadToken.current === myThreadToken) setCurrentSessionId(session_id);
+        } catch {
+          // best-effort — the review card still works this session, just won't survive a reload
+        }
       }
     } catch (err) {
       if (activeThreadToken.current !== myThreadToken) return;
@@ -1760,11 +1833,8 @@ export default function AiChat() {
                 {msg.role === 'ai' ? (
                   <div className="space-y-1">{renderAiText(msg.text)}</div>
                 ) : msg.imageUrl ? (
-                  <div>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={msg.imageUrl} alt={msg.text} className="max-w-full max-h-64 rounded-xl object-contain" />
-                    <p className="text-xs text-emerald-50 px-1.5 pt-1.5 truncate">{msg.text}</p>
-                  </div>
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={msg.imageUrl} alt={msg.text} className="block max-w-full max-h-64 rounded-xl object-contain" />
                 ) : (
                   <p className="text-sm text-white">{msg.text}</p>
                 )}
@@ -1818,8 +1888,8 @@ export default function AiChat() {
               {msg.transactionDetail && <MiniTransactionDetail data={msg.transactionDetail} />}
               {msg.topExpenseCompare && <MiniTopExpenseCompare data={msg.topExpenseCompare} onPick={sendMessage} />}
               {msg.spendingPersonality && <MiniSpendingPersonality data={msg.spendingPersonality} />}
-              {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} />}
-              {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} />}
+              {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} readOnly={msg.historical} />}
+              {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} readOnly={msg.historical} />}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>

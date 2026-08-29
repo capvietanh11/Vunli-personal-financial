@@ -7,10 +7,11 @@ import { MessageCircle, MoreHorizontal, PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import {
   type Notification, type Subscription,
-  getSubscription, listNotifications, markAllNotificationsRead, markNotificationRead,
+  PLANS_MODAL_EVENT, getSubscription, listNotifications, markAllNotificationsRead, markNotificationRead,
 } from '@/lib/api';
 import { askVunliAi } from '@/lib/chatHandoff';
 import { BackToTop } from './BackToTop';
+import { PlansModal } from './PlansModal';
 
 interface Props {
   logout: () => void;
@@ -252,10 +253,28 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   const { notifications, setNotifications, toasts, dismissToast } = useNotificationsWithToasts();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [plansModalOpen, setPlansModalOpen] = useState(false);
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
     getSubscription().then(setSubscription).catch(() => {});
+  }, []);
+
+  // Settings' self-service plan switch (requestSubscriptionUpgrade) applies instantly
+  // but lives in a separate component tree with its own subscription state — refetch
+  // ours too so this tier badge doesn't keep showing the plan the user just left.
+  useEffect(() => {
+    const onSubscriptionChanged = () => { getSubscription().then(setSubscription).catch(() => {}); };
+    window.addEventListener('subscription-changed', onSubscriptionChanged);
+    return () => window.removeEventListener('subscription-changed', onSubscriptionChanged);
+  }, []);
+
+  // PlansModal lives here (once, overlaying the whole shell) — Settings' "Đổi gói"
+  // button has no direct handle on this state, so it opens the modal through this event.
+  useEffect(() => {
+    const onOpenPlans = () => setPlansModalOpen(true);
+    window.addEventListener(PLANS_MODAL_EVENT, onOpenPlans);
+    return () => window.removeEventListener(PLANS_MODAL_EVENT, onOpenPlans);
   }, []);
 
   // Close the "more" sheet whenever the route changes (link click, back button, ...).
@@ -359,6 +378,13 @@ export default function UserSidebarLayout({ logout, children }: Props) {
           </div>
           <div className="flex items-center gap-3 flex-shrink-0">
             <NotificationBell notifications={notifications} setNotifications={setNotifications} />
+            {subscription && (
+              <button onClick={() => setPlansModalOpen(true)}
+                className="flex items-center gap-1.5 pl-2.5 pr-3 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors">
+                <ZapIcon />
+                <span className="hidden sm:inline">{subscription.tier === 'pro' ? 'Quản lý gói' : 'Nâng cấp'}</span>
+              </button>
+            )}
             <Link href="/user/settings" className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-100 hover:opacity-80 transition-fast">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold bg-rhythm-900">
                 {fullName ? fullName[0] : '?'}
@@ -385,6 +411,7 @@ export default function UserSidebarLayout({ logout, children }: Props) {
 
       <BackToTop containerRef={scrollRef} liftPx={toasts.length > 0 ? toasts.length * 96 + 24 : 0} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <PlansModal open={plansModalOpen} onClose={() => setPlansModalOpen(false)} subscription={subscription} onChanged={setSubscription} />
 
       {/* Bottom tab bar — replaces the sidebar as primary navigation below lg. */}
       <nav className="mobile-tab-bar lg:hidden fixed inset-x-0 bottom-0 z-30 flex items-end justify-around bg-white border-t border-slate-100 px-1.5 pt-1.5 pb-2.5">
@@ -456,4 +483,5 @@ function OcrIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill
 function StartIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10,8 16,12 10,16"/></svg>; }
 function LogoutIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>; }
 function BellIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>; }
+function ZapIcon() { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>; }
 function XIcon() { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>; }
