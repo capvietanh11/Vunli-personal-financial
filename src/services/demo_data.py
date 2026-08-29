@@ -264,11 +264,10 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     await session.flush()
 
-    # Pro so the flagship demo account (used throughout onboarding/screenshots) shows
-    # every gated feature unlocked (OCR, voice mode) rather than suddenly losing access
-    # to things it already showcases once tier gating exists.
-    await _ensure_subscription(session, demo_user, SubscriptionTier.pro, force=True)
-    await _ensure_subscription(session, demo_admin, SubscriptionTier.pro, force=True)
+    # demo_user/demo_admin stay on whatever the subscriptions-table migration backfilled
+    # (free) — only 2 demo accounts total are meant to be on a paid tier, and MOCK_USERS'
+    # hung (plus) / lan (pro) below already cover that, so both tiers are still visible
+    # without touching the two most-used login accounts.
 
     # Global-only: a personal category (some user's own) could coincidentally share a
     # name with a default one without meaning the default already exists.

@@ -40,7 +40,7 @@ async def get_user_tier(db: AsyncSession, user_id: int) -> SubscriptionTier:
     return tier or SubscriptionTier.free
 
 
-async def _get_quota(db: AsyncSession, key: str) -> int:
+async def get_quota_limit(db: AsyncSession, key: str) -> int:
     default = QUOTA_DEFAULTS[key]
     raw = await get_setting(db, f"quota_{key}", default=str(default))
     try:
@@ -84,7 +84,7 @@ async def check_chat_quota(db: AsyncSession, user: User) -> None:
     day-based downgrade instead, matching the pricing page's wording."""
     if await get_user_tier(db, user.id) == SubscriptionTier.free:
         return
-    limit = await _get_quota(db, "plus_chat_per_month")
+    limit = await get_quota_limit(db,"plus_chat_per_month")
     used = await get_monthly_count(db, user.id, "chat")
     if used >= limit:
         raise HTTPException(
@@ -127,7 +127,7 @@ async def check_voice_quota(db: AsyncSession, user: User, text: str) -> None:
     Pro past the monthly voice-minutes cap."""
     if await get_user_tier(db, user.id) != SubscriptionTier.pro:
         raise HTTPException(status_code=403, detail="Chế độ giọng nói chỉ dành cho gói Pro.")
-    limit_minutes = await _get_quota(db, "pro_voice_minutes_per_month")
+    limit_minutes = await get_quota_limit(db,"pro_voice_minutes_per_month")
     used_minutes = await get_monthly_voice_minutes(db, user.id)
     estimated_minutes = (len(text) / _CHARS_PER_WORD_VI) / _WORDS_PER_MINUTE_SPOKEN
     if used_minutes + estimated_minutes > limit_minutes:

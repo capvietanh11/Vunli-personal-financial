@@ -686,6 +686,17 @@ class SubscriptionOut(BaseModel):
     tier: SubscriptionTier
     status: SubscriptionStatus
     current_period_end: date | None = None
+    # Real-time quota usage, computed the same way the enforcement in
+    # src/services/quota.py computes it — None for whichever fields don't apply to this
+    # tier (e.g. a Free user has no monthly chat cap, a non-Pro user has no voice cap).
+    # Only GET /subscription (the caller's own plan) fills these in; the admin
+    # tier-update endpoint returns the bare Subscription row with all of these null.
+    chat_used_today: int | None = None
+    chat_limit_today: int | None = None
+    chat_used_this_month: int | None = None
+    chat_limit_this_month: int | None = None
+    voice_minutes_used_this_month: float | None = None
+    voice_minutes_limit_this_month: int | None = None
 
 
 class AdminSubscriptionUpdate(BaseModel):

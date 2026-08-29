@@ -5,7 +5,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { MessageCircle, MoreHorizontal, PanelLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { type Notification, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api';
+import {
+  type Notification, type Subscription,
+  getSubscription, listNotifications, markAllNotificationsRead, markNotificationRead,
+} from '@/lib/api';
 import { askVunliAi } from '@/lib/chatHandoff';
 import { BackToTop } from './BackToTop';
 
@@ -13,6 +16,15 @@ interface Props {
   logout: () => void;
   children: ReactNode;
 }
+
+// Matches settings/page.tsx's TIER_LABEL/TIER_BADGE_CLASS — kept in sync by hand since
+// each is a two-line const, not worth a shared import for.
+const TIER_LABEL: Record<Subscription['tier'], string> = { free: 'Free', plus: 'Plus', pro: 'Pro' };
+const TIER_BADGE_CLASS: Record<Subscription['tier'], string> = {
+  free: 'bg-slate-100 text-slate-600',
+  plus: 'bg-emerald-100 text-emerald-700',
+  pro: 'bg-violet-100 text-violet-700',
+};
 
 const navItems = [
   { href: '/user/dashboard', label: 'Tổng quan', icon: <HomeIcon /> },
@@ -239,9 +251,11 @@ export default function UserSidebarLayout({ logout, children }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
   const { notifications, setNotifications, toasts, dismissToast } = useNotificationsWithToasts();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
+    getSubscription().then(setSubscription).catch(() => {});
   }, []);
 
   // Close the "more" sheet whenever the route changes (link click, back button, ...).
@@ -345,15 +359,19 @@ export default function UserSidebarLayout({ logout, children }: Props) {
           </div>
           <div className="flex items-center gap-3 flex-shrink-0">
             <NotificationBell notifications={notifications} setNotifications={setNotifications} />
-            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-100">
+            <Link href="/user/settings" className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-100 hover:opacity-80 transition-fast">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold bg-rhythm-900">
                 {fullName ? fullName[0] : '?'}
               </div>
               <div className="hidden md:block">
                 <div className="text-xs font-semibold text-slate-900">{fullName ?? 'Đang tải...'}</div>
-                <div className="text-xs text-slate-400">Người dùng</div>
+                {subscription && (
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${TIER_BADGE_CLASS[subscription.tier]}`}>
+                    {TIER_LABEL[subscription.tier]}
+                  </span>
+                )}
               </div>
-            </div>
+            </Link>
           </div>
         </header>
 

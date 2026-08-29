@@ -32,6 +32,52 @@ async def test_get_subscription_defaults_to_free_when_no_row(client_with_db):
 
 
 @pytest.mark.asyncio
+async def test_get_subscription_free_tier_reports_daily_chat_quota(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        sub.tier = SubscriptionTier.free
+        session.add(AgentLog(user_id=sub.user_id, request_type="chat", model="test-model", status=AgentStatus.success))
+        session.add(AgentLog(user_id=sub.user_id, request_type="chat", model="test-model", status=AgentStatus.success))
+        await session.commit()
+
+    r = await client.get("/api/v1/subscription")
+    body = r.json()
+    assert body["chat_used_today"] == 2
+    assert body["chat_limit_today"] == 10
+    assert body["chat_used_this_month"] is None
+    assert body["voice_minutes_limit_this_month"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_subscription_plus_tier_reports_monthly_chat_quota(client_with_db):
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        sub = (await session.scalars(select(Subscription))).one()
+        sub.tier = SubscriptionTier.plus
+        session.add(AgentLog(user_id=sub.user_id, request_type="chat", model="test-model", status=AgentStatus.success))
+        await session.commit()
+
+    r = await client.get("/api/v1/subscription")
+    body = r.json()
+    assert body["chat_used_this_month"] == 1
+    assert body["chat_limit_this_month"] == 300
+    assert body["chat_used_today"] is None
+    assert body["voice_minutes_limit_this_month"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_subscription_pro_tier_also_reports_voice_quota(client_with_db):
+    client, _ = client_with_db  # default fixture demo user is already Pro
+
+    r = await client.get("/api/v1/subscription")
+    body = r.json()
+    assert body["chat_limit_this_month"] == 300
+    assert body["voice_minutes_limit_this_month"] == 60
+    assert body["voice_minutes_used_this_month"] == 0
+
+
+@pytest.mark.asyncio
 async def test_usage_summary_empty(client_with_db):
     client, _ = client_with_db
     r = await client.get("/api/v1/usage/summary")
