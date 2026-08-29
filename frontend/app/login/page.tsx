@@ -261,16 +261,27 @@ export default function LoginPage() {
             <Logo />
           </Link>
 
-          <div className="max-w-[510px]">
-            <div className="mb-7 h-1 w-20 rounded-full bg-white/40" />
-            <h1 className="mb-5 text-[36px] font-bold leading-[1.25]">
+          <div className="relative max-w-[510px]">
+            <div className="relative z-10 max-w-[330px]">
+              <div className="mb-7 h-1 w-20 rounded-full bg-white/40" />
+              <h1 className="mb-5 text-[36px] font-bold leading-[1.25]">
               Hiểu dòng tiền.<br />Làm chủ tài chính.
-            </h1>
-            <p className="mb-8 text-lg leading-8 text-white/90">
+              </h1>
+              <p className="text-lg leading-8 text-white/90">
               Vunli tự động phân loại giao dịch, theo dõi ngân sách và giúp bạn đưa ra quyết định tài chính tốt hơn.
-            </p>
+              </p>
+            </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <img
+              src="/login-secure-mascot.png"
+              alt=""
+              aria-hidden="true"
+              width={1039}
+              height={1514}
+              className="pointer-events-none absolute -right-8 -top-7 w-[190px] drop-shadow-[0_20px_30px_rgba(3,61,43,0.2)] xl:-right-11 xl:w-[205px]"
+            />
+
+            <div className="relative z-10 mt-8 grid grid-cols-2 gap-4">
               {features.map((feature) => (
                 <div key={feature.title} className="min-h-28 rounded-2xl border border-white/15 bg-white/10 p-4 hover-lift transition-fast">
                   {feature.visual}
