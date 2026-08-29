@@ -1,61 +1,13 @@
 import { Check } from "lucide-react";
+import { PRICING_PLANS } from "@/lib/pricingPlans";
 
-interface Plan {
-  name: string;
-  price: string;
-  unit?: string;
-  tagline: string;
-  cta: string;
-  featured?: boolean;
-  inheritsFrom?: string;
-  features: string[];
-}
+const CTA_LABEL: Record<string, string> = {
+  free: "Dùng thử miễn phí",
+  plus: "Nâng cấp lên Plus",
+  pro: "Nâng cấp lên Pro",
+};
 
-const plans: Plan[] = [
-  {
-    name: "Free",
-    price: "0đ",
-    tagline: "Mãi mãi miễn phí",
-    cta: "Dùng thử miễn phí",
-    features: [
-      "Ví, giao dịch thủ công & import CSV",
-      "Ngân sách theo danh mục & tổng",
-      "Tối đa 2 mục tiêu tiết kiệm",
-      "Báo cáo cơ bản",
-      "AI chat — 10 tin nhắn/ngày",
-    ],
-  },
-  {
-    name: "Plus",
-    price: "39.000đ",
-    unit: "/tháng",
-    tagline: "Cho người muốn AI lo phần nhập liệu",
-    cta: "Nâng cấp lên Plus",
-    featured: true,
-    inheritsFrom: "Free",
-    features: [
-      "AI chat tới 300 tin/tháng, dùng model chính",
-      "Đồng bộ ngân hàng / ví điện tử tự động",
-      "Quét hoá đơn bằng camera (OCR)",
-      "Mục tiêu tiết kiệm không giới hạn",
-      "Xuất báo cáo PDF / Excel",
-    ],
-  },
-  {
-    name: "Pro",
-    price: "69.000đ",
-    unit: "/tháng",
-    tagline: "Cho người muốn Vunli chủ động hơn",
-    cta: "Nâng cấp lên Pro",
-    inheritsFrom: "Plus",
-    features: [
-      "Giọng nói AI đọc câu trả lời — tới 60 phút/tháng",
-      "Cảnh báo rủi ro chi tiêu chủ động hàng tuần",
-      "Ưu tiên xử lý, không rớt về model dự phòng",
-      "Lưu trữ lịch sử trò chuyện không giới hạn",
-    ],
-  },
-];
+const plans = PRICING_PLANS.map((p) => ({ ...p, cta: CTA_LABEL[p.tier] }));
 
 export function Pricing() {
   return (
