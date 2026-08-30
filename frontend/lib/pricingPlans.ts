@@ -22,6 +22,7 @@ export const PRICING_PLANS: PricingPlan[] = [
     tagline: 'Mãi mãi miễn phí',
     features: [
       'Ví, giao dịch thủ công & import CSV',
+      'Đồng bộ ngân hàng / ví điện tử tự động (SePay)',
       'Ngân sách theo danh mục & tổng',
       'Tối đa 2 mục tiêu tiết kiệm',
       'Báo cáo cơ bản',
@@ -38,7 +39,6 @@ export const PRICING_PLANS: PricingPlan[] = [
     inheritsFrom: 'Free',
     features: [
       'AI chat tới 300 tin/tháng, dùng model chính',
-      'Đồng bộ ngân hàng / ví điện tử tự động',
       'Quét hoá đơn bằng camera (OCR)',
       'Mục tiêu tiết kiệm không giới hạn',
       'Xuất báo cáo PDF / Excel',
