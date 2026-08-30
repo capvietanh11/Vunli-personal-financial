@@ -150,6 +150,11 @@ class SubscriptionStatus(enum.StrEnum):
     expired = "expired"
 
 
+class BillingCycle(enum.StrEnum):
+    monthly = "monthly"
+    yearly = "yearly"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -320,8 +325,10 @@ class Subscription(Base):
     checks never have to special-case a missing row). No payment/gateway integration
     yet — `tier`/`current_period_end` are set by hand (demo seed data, or the admin
     endpoint) rather than through a real checkout flow. `current_period_end` is None
-    for `free` (nothing to expire) and set to a far-future date for a manually
-    granted paid tier."""
+    for `free` (nothing to expire), and for a paid tier reflects `billing_cycle`
+    (today +30d for monthly, +365d for yearly) — set by the self-service upgrade
+    endpoint (src/api/usage.py); a manual admin grant with no explicit date falls back
+    to a flat far-future date instead, since there's no real cycle to time it against."""
 
     __tablename__ = "subscriptions"
     __table_args__ = (UniqueConstraint("user_id", name="uq_subscription_user"),)
@@ -330,6 +337,7 @@ class Subscription(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     tier: Mapped[SubscriptionTier] = mapped_column(SqlEnum(SubscriptionTier), default=SubscriptionTier.free)
     status: Mapped[SubscriptionStatus] = mapped_column(SqlEnum(SubscriptionStatus), default=SubscriptionStatus.active)
+    billing_cycle: Mapped[BillingCycle] = mapped_column(SqlEnum(BillingCycle), default=BillingCycle.monthly)
     current_period_end: Mapped[date | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
