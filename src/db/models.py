@@ -515,10 +515,14 @@ class ChatMessage(Base):
     session_id: Mapped[int] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True)
     role: Mapped[ChatRole] = mapped_column(SqlEnum(ChatRole))
     content: Mapped[str] = mapped_column(Text)
-    # Set on an AI message that created a pending HITL proposal, so the "Xem đề xuất"
-    # button can be re-shown after the chat history is reloaded (e.g. after navigating
-    # away and back), not just for the live in-session response.
-    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("audit_logs.id", ondelete="SET NULL"), default=None)
+    # Set on an AI message that created one or more pending HITL proposals, so the "Xem
+    # đề xuất" button(s) can be re-shown after the chat history is reloaded (e.g. after
+    # navigating away and back), not just for the live in-session response. JSON-encoded
+    # list of AuditLog ids — one turn describing several expenses at once ("60k xăng, 30k
+    # trà chanh, 3k gửi xe") creates one propose_create_transaction proposal per expense,
+    # not just one; a single FK column here used to silently keep only the first,
+    # orphaning the rest as pending forever with no UI to act on them.
+    proposal_ids_json: Mapped[str | None] = mapped_column(Text, default=None)
     # Thumbs up/down on an AI message, set by the user who received it — "up"/"down"/None
     # (unrated). Powers the admin Quality metric (feedback rate), a proxy for perceived
     # answer quality since there's no automated hallucination/faithfulness check.
@@ -535,6 +539,12 @@ class ChatMessage(Base):
     # even though the answer was properly sourced. NULL/empty when the turn cited
     # nothing.
     citations_json: Mapped[str | None] = mapped_column(Text, default=None)
+    # Set on a USER message that attached an image (receipt/CSV upload in the chat UI —
+    # src/api/routes.py's upload_chat_image saves it under data/chat_uploads/{user_id}/
+    # and returns this URL). Without persisting it, the picture only ever existed as a
+    # browser-local blob: URL — gone the moment the tab reloads or the user switches to
+    # another session and back, leaving a raw filename in its place instead of the photo.
+    image_url: Mapped[str | None] = mapped_column(String(500), default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     user: Mapped[User] = relationship(back_populates="chat_messages")

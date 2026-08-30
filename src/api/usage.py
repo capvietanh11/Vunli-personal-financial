@@ -1,15 +1,17 @@
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
 from src.db.base import get_db
 from src.db.models import (
+    ActionSource,
     AgentLog,
     AgentStatus,
     ApprovalStatus,
+    AuditLog,
     Subscription,
     SubscriptionStatus,
     SubscriptionTier,
@@ -67,21 +69,44 @@ async def get_subscription(db: AsyncSession = Depends(get_db), user: User = Depe
 async def request_subscription_upgrade(
     payload: SubscriptionUpgradeRequestIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    """Self-service half of the no-payment-gateway plan grant: the user picks a tier,
-    an admin sees it (GET /admin/subscription-requests) and actually grants it via
-    PUT /admin/users/{id}/subscription, which auto-resolves this request."""
-    if payload.tier == SubscriptionTier.free:
-        raise HTTPException(status_code=422, detail="Không thể yêu cầu nâng cấp lên gói Free.")
+    """Self-service plan switch — applies immediately, no admin approval gate. There's
+    no payment gateway yet, so every tier is free to try; this lets any user switch
+    between Free/Plus/Pro at will to experience the full product instead of waiting on
+    PUT /admin/users/{id}/subscription (still there for an admin to override by hand)."""
+    subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
+    old_value = subscription.tier.value if subscription is not None else SubscriptionTier.free.value
 
-    existing = await db.scalar(
-        select(SubscriptionUpgradeRequest).where(
-            SubscriptionUpgradeRequest.user_id == user.id, SubscriptionUpgradeRequest.status == ApprovalStatus.pending
-        )
-    )
-    if existing is not None:
-        existing.requested_tier = payload.tier  # let the user change their mind before an admin acts
+    period_end = None if payload.tier == SubscriptionTier.free else date.today() + timedelta(days=3650)
+    if subscription is None:
+        subscription = Subscription(user_id=user.id, tier=payload.tier, current_period_end=period_end)
+        db.add(subscription)
     else:
-        db.add(SubscriptionUpgradeRequest(user_id=user.id, requested_tier=payload.tier))
+        subscription.tier = payload.tier
+        subscription.current_period_end = period_end
+
+    # Resolve any request left pending from before self-service went instant, so it
+    # doesn't linger as a stale "muốn nâng cấp" badge on the admin accounts page.
+    stale_pending = (
+        await db.scalars(
+            select(SubscriptionUpgradeRequest).where(
+                SubscriptionUpgradeRequest.user_id == user.id, SubscriptionUpgradeRequest.status == ApprovalStatus.pending
+            )
+        )
+    ).all()
+    for req in stale_pending:
+        req.status = ApprovalStatus.approved
+        req.resolved_at = datetime.utcnow()
+
+    db.add(AuditLog(
+        user_id=user.id,
+        actor_user_id=user.id,
+        action="Tự đổi gói subscription (demo, không cần admin duyệt)",
+        old_value=old_value,
+        new_value=payload.tier.value,
+        source=ActionSource.user,
+        approval=ApprovalStatus.approved,
+        result="success",
+    ))
     await db.commit()
     return await get_subscription(db, user)
 

@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   // Produces a minimal, self-contained server bundle (.next/standalone) so the
   // Docker image doesn't need to ship node_modules or the full build cache.
   output: "standalone",
+  // Hides the Next.js dev-mode route indicator (the black "N" badge, bottom-left) —
+  // dev-only cosmetic, never shown in production builds regardless of this setting.
+  devIndicators: false,
   async rewrites() {
     // Proxy /api/* through this Next.js server instead of the browser calling the
     // backend's own origin directly. Frontend and backend are separate Railway
