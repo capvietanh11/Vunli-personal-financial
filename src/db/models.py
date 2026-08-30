@@ -695,6 +695,13 @@ class AuditLog(Base):
     # Only set for pending AI-proposed actions (source=ai_agent, approval=pending).
     action_payload: Mapped[str | None] = mapped_column(Text, default=None)
     review_notes: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Set when approving this proposal created a real Transaction row (only for
+    # action_payload's type == "create_transaction") — lets the chat UI's "Xem giao
+    # dịch" link jump straight to it on the Transactions page instead of just saying
+    # "approved" with no way to find what was actually written.
+    result_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
 

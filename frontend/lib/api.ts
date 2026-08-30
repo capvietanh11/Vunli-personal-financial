@@ -339,7 +339,7 @@ export interface ChatMessageOut {
   // One entry per pending-or-resolved proposal this AI turn created — a turn describing
   // several expenses at once ("60k xăng, 30k trà chanh, 3k gửi xe") creates one proposal
   // per expense, not just one. approval is looked up fresh on every history load.
-  proposals: { id: number; approval: 'pending' | 'approved' | 'rejected' | null }[];
+  proposals: { id: number; approval: 'pending' | 'approved' | 'rejected' | null; result_transaction_id: number | null }[];
   feedback: 'up' | 'down' | null;
   created_at: string;
   // Whichever ONE widget this message rendered live (see backend _pick_single_widget) —
@@ -405,6 +405,9 @@ export interface Proposal {
   approval: ApprovalStatus;
   result: string;
   created_at: string;
+  // Set only once approved and only for a "create_transaction" proposal — powers the
+  // chat UI's "Xem giao dịch" link straight to the real row.
+  result_transaction_id: number | null;
 }
 
 export async function getProposal(id: number): Promise<Proposal> {
@@ -501,6 +504,26 @@ export interface TransactionInput {
   is_cash?: boolean;
   linked_transaction_id?: number | null;
   is_internal_transfer?: boolean;
+}
+
+// Stages which transaction rows the Transactions page should scroll to and highlight
+// on its next load (see that page's own read of this key) — callers still do the
+// actual `router.push('/user/transactions')` themselves right after. One shared key
+// (a JSON array, even for a single id) instead of one-off ad-hoc keys per caller.
+const HIGHLIGHT_TRANSACTIONS_KEY = 'finmate:highlightTransactionIds';
+export function stageTransactionHighlight(ids: number[]) {
+  sessionStorage.setItem(HIGHLIGHT_TRANSACTIONS_KEY, JSON.stringify(ids));
+}
+export function consumeStagedTransactionHighlight(): number[] {
+  const raw = sessionStorage.getItem(HIGHLIGHT_TRANSACTIONS_KEY);
+  sessionStorage.removeItem(HIGHLIGHT_TRANSACTIONS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is number => typeof x === 'number') : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function listTransactions(
