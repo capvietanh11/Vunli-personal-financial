@@ -32,7 +32,7 @@ export const PRICING_PLANS: PricingPlan[] = [
   {
     tier: 'plus',
     name: 'Plus',
-    price: '39.000đ',
+    price: '49.000đ',
     unit: '/tháng',
     tagline: 'Để AI lo hết phần nhập liệu cho bạn',
     featured: true,
@@ -47,7 +47,7 @@ export const PRICING_PLANS: PricingPlan[] = [
   {
     tier: 'pro',
     name: 'Pro',
-    price: '69.000đ',
+    price: '99.000đ',
     unit: '/tháng',
     tagline: 'Để Vunli chủ động lo cho bạn',
     inheritsFrom: 'Plus',
