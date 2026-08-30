@@ -339,6 +339,19 @@ async def test_approve_transaction_proposal_creates_transaction(client_with_db):
         # No is_cash in this payload (pre-existing proposals never had the key either) —
         # must not be linked to a cash account, and must not crash resolving a missing key.
         assert tx.cash_account_id is None
+        # The chat UI's "Xem giao dịch" link (frontend) needs this to jump straight to
+        # the real row — must be the actual created transaction's id, not just any id.
+        assert r.json()["result_transaction_id"] == tx.id
+
+
+@pytest.mark.asyncio
+async def test_reject_transaction_proposal_leaves_result_transaction_id_unset(client_with_db):
+    client, session_factory = client_with_db
+    proposal_id = await _seed_pending_transaction_proposal(session_factory)
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/reject")
+    assert r.status_code == 200
+    assert r.json()["result_transaction_id"] is None
 
 
 @pytest.mark.asyncio

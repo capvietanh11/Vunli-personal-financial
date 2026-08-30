@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, ChevronRight, Info, Receipt, Sparkles, Upload } from 'lucide-react';
-import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan } from '@/lib/api';
+import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan, stageTransactionHighlight } from '@/lib/api';
 import { VnDateInput } from '@/components/VnDateInput';
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
@@ -302,7 +302,7 @@ export default function Ocr() {
           <div className="flex gap-3 justify-center">
             <button onClick={reset} className="px-5 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">Scan tiếp</button>
             <button onClick={() => {
-              sessionStorage.setItem('finmate:highlightTransactionId', String(saved.id));
+              stageTransactionHighlight([saved.id]);
               router.push('/user/transactions');
             }} className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">Xem giao dịch</button>
           </div>

@@ -67,6 +67,7 @@ async def _to_proposal_out(db: AsyncSession, proposal: AuditLog) -> ProposalOut:
         approval=proposal.approval,
         result=proposal.result,
         created_at=proposal.created_at,
+        result_transaction_id=proposal.result_transaction_id,
     )
 
 
@@ -137,26 +138,27 @@ async def approve_proposal(
         if payload.get("is_cash"):
             cash_account = await get_or_create_cash_account(db, proposal.user_id)
             cash_account_id = cash_account.id
-        db.add(
-            Transaction(
-                user_id=proposal.user_id,
-                category_id=payload["category_id"],
-                cash_account_id=cash_account_id,
-                tx_date=date.fromisoformat(payload["tx_date"]),
-                description=payload["description"],
-                type=TxType(payload["tx_type"]),
-                amount=payload["amount"],
-                note=payload.get("note"),
-                source=TxSource.ai_agent,
-                classification_confidence=payload.get("classification_confidence"),
-                classification_status=(
-                    ClassificationStatus(payload["classification_status"])
-                    if payload.get("classification_status")
-                    else None
-                ),
-                merchant=payload.get("merchant"),
-            )
+        transaction = Transaction(
+            user_id=proposal.user_id,
+            category_id=payload["category_id"],
+            cash_account_id=cash_account_id,
+            tx_date=date.fromisoformat(payload["tx_date"]),
+            description=payload["description"],
+            type=TxType(payload["tx_type"]),
+            amount=payload["amount"],
+            note=payload.get("note"),
+            source=TxSource.ai_agent,
+            classification_confidence=payload.get("classification_confidence"),
+            classification_status=(
+                ClassificationStatus(payload["classification_status"]) if payload.get("classification_status") else None
+            ),
+            merchant=payload.get("merchant"),
         )
+        db.add(transaction)
+        # Flushed (not just added) so transaction.id is populated before the proposal
+        # row below records it — the chat UI's "Xem giao dịch" link needs the real id.
+        await db.flush()
+        proposal.result_transaction_id = transaction.id
     elif payload["type"] == "create_category":
         # Matched in Python, not SQL: SQLite's LOWER()/LIKE are ASCII-only and mangle
         # Vietnamese diacritics — same reasoning as every other category lookup in

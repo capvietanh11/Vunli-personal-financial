@@ -13,7 +13,8 @@ import {
   type UserInputRequest,
   type WebCitation, ApiError, apiGetMe, approveProposal, confirmCsvImport, confirmOcrScan, createChatSession,
   deleteChatSession, getChatSessionMessages, getProposal, listCategories, listChatSessions, logChatTurn,
-  previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback, uploadChatImage,
+  previewCsvImport, previewOcrScan, rejectProposal, requestTts, sendChatMessage, setMessageFeedback,
+  stageTransactionHighlight, uploadChatImage,
 } from '@/lib/api';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { VnDateInput } from '@/components/VnDateInput';
@@ -45,7 +46,7 @@ interface Message {
   feedback?: 'up' | 'down';
   // One per proposal this AI turn created — a turn describing several expenses at once
   // creates one proposal per expense, not just one (see ChatMessageOut.proposals).
-  proposals?: { id: number; status?: 'approved' | 'rejected' }[];
+  proposals?: { id: number; status?: 'approved' | 'rejected'; transactionId?: number }[];
   userInputRequest?: UserInputRequest;
   chartData?: ChartData;
   dashboardData?: DashboardSummary;
@@ -749,7 +750,7 @@ function MiniOcrConfirm({ result, categories, readOnly }: { result: OcrScanResul
         {savedTxId !== null && (
           <button
             onClick={() => {
-              sessionStorage.setItem('finmate:highlightTransactionId', String(savedTxId));
+              stageTransactionHighlight([savedTxId]);
               router.push('/user/transactions');
             }}
             className="text-xs font-semibold text-emerald-700 hover:underline flex-shrink-0 whitespace-nowrap">
@@ -1025,17 +1026,22 @@ function MiniUserInput({ req, onAnswer }: { req: UserInputRequest; onAnswer: (te
 interface HITLModalProps {
   proposalIds: number[];
   onClose: () => void;
-  onResolved: (results: { id: number; approval: 'approved' | 'rejected' }[]) => void;
+  onResolved: (results: { id: number; approval: 'approved' | 'rejected'; result_transaction_id: number | null }[]) => void;
 }
 
 // Handles both a single proposal and several created from one turn (e.g. "60k xăng,
 // 30k trà chanh, 3k gửi xe" makes 3) — per Anh's feedback, several proposals from the
 // same message should be one approve/reject action, not one modal per line item.
 function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
+  const router = useRouter();
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [deciding, setDeciding] = useState(false);
+  // Per-item decisions (a card's own Duyệt/Từ chối) and the bulk "tất cả" row are two
+  // separate in-flight trackers so one card being decided doesn't disable the others —
+  // only the bulk row (and that one card) locks while it's in flight.
+  const [decidingIds, setDecidingIds] = useState<Set<number>>(new Set());
+  const [decidingAll, setDecidingAll] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -1050,7 +1056,7 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
           p.approval === 'approved' || p.approval === 'rejected'
         );
         if (alreadyResolved.length > 0) {
-          onResolved(alreadyResolved.map(p => ({ id: p.id, approval: p.approval })));
+          onResolved(alreadyResolved.map(p => ({ id: p.id, approval: p.approval, result_transaction_id: p.result_transaction_id })));
         }
       })
       .catch(() => setError('Không thể tải đề xuất. Vui lòng thử lại.'))
@@ -1060,12 +1066,11 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
 
   const pending = (proposals ?? []).filter(p => p.approval === 'pending');
 
-  const decide = async (approve: boolean) => {
-    setDeciding(true);
-    setError('');
-    const settled = await Promise.allSettled(
-      pending.map(p => (approve ? approveProposal(p.id) : rejectProposal(p.id)))
-    );
+  // Shared by decideOne/decideAll: turns a settled batch into {resolved, anyFailed},
+  // re-syncing each failure once in case it was already resolved elsewhere (a prior
+  // click that actually succeeded server-side but whose response was lost, a double
+  // submit, another tab) instead of leaving that item stuck pending forever.
+  const collectResults = async (targets: Proposal[], settled: PromiseSettledResult<Proposal>[]) => {
     const resolved: Proposal[] = [];
     let anyFailed = false;
     for (let i = 0; i < settled.length; i++) {
@@ -1074,12 +1079,8 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
         resolved.push(outcome.value);
         continue;
       }
-      // Can fail because the proposal was already resolved elsewhere (a prior click
-      // that actually succeeded server-side but whose response was lost, a double
-      // submit, another tab) — re-sync from the server instead of leaving that one
-      // item stuck pending forever.
       try {
-        const fresh = await getProposal(pending[i].id);
+        const fresh = await getProposal(targets[i].id);
         if (fresh.approval !== 'pending') {
           resolved.push(fresh);
           continue;
@@ -1089,14 +1090,36 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
       }
       anyFailed = true;
     }
+    return { resolved, anyFailed };
+  };
+
+  const applyResults = (resolved: Proposal[], anyFailed: boolean) => {
     setProposals(prev => (prev ?? []).map(p => resolved.find(r => r.id === p.id) ?? p));
     if (resolved.length > 0) {
-      onResolved(resolved.map(p => ({ id: p.id, approval: p.approval as 'approved' | 'rejected' })));
+      onResolved(resolved.map(p => ({ id: p.id, approval: p.approval as 'approved' | 'rejected', result_transaction_id: p.result_transaction_id })));
     }
-    if (anyFailed) {
-      setError('Một số đề xuất chưa xử lý được. Vui lòng thử lại.');
-    }
-    setDeciding(false);
+    setError(anyFailed ? 'Một số đề xuất chưa xử lý được. Vui lòng thử lại.' : '');
+  };
+
+  // One card's own Duyệt/Từ chối — per Anh's feedback, each item decides independently
+  // instead of only an all-or-nothing action for the whole set.
+  const decideOne = async (proposal: Proposal, approve: boolean) => {
+    setDecidingIds(ids => new Set(ids).add(proposal.id));
+    const settled = await Promise.allSettled([approve ? approveProposal(proposal.id) : rejectProposal(proposal.id)]);
+    const { resolved, anyFailed } = await collectResults([proposal], settled);
+    applyResults(resolved, anyFailed);
+    setDecidingIds(ids => { const next = new Set(ids); next.delete(proposal.id); return next; });
+  };
+
+  // The convenience row above the list, for "just approve/reject everything still
+  // pending" instead of clicking each card.
+  const decideAll = async (approve: boolean) => {
+    setDecidingAll(true);
+    const targets = pending;
+    const settled = await Promise.allSettled(targets.map(p => (approve ? approveProposal(p.id) : rejectProposal(p.id))));
+    const { resolved, anyFailed } = await collectResults(targets, settled);
+    applyResults(resolved, anyFailed);
+    setDecidingAll(false);
   };
 
   if (loading) {
@@ -1126,6 +1149,9 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
     const approvedCount = proposals.filter(p => p.approval === 'approved').length;
     const allApproved = approvedCount === proposals.length;
     const allRejected = approvedCount === 0;
+    const approvedTxIds = proposals
+      .filter((p): p is Proposal & { result_transaction_id: number } => p.approval === 'approved' && p.result_transaction_id !== null)
+      .map(p => p.result_transaction_id);
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
         <div className="bg-white rounded-2xl w-full max-w-md border border-slate-100 shadow-xl p-8 text-center">
@@ -1147,7 +1173,18 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
                 ? 'Đề xuất đã bị từ chối. Dữ liệu không thay đổi.'
                 : `${approvedCount}/${proposals.length} đề xuất đã được áp dụng, số còn lại đã bị từ chối.`}
           </p>
-          <button onClick={onClose} className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">Đóng</button>
+          <div className="flex gap-3">
+            <button onClick={onClose}
+              className={`py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast ${approvedTxIds.length > 0 ? 'flex-1' : 'w-full'}`}>
+              Đóng
+            </button>
+            {approvedTxIds.length > 0 && (
+              <button onClick={() => { stageTransactionHighlight(approvedTxIds); router.push('/user/transactions'); }}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast">
+                Xem giao dịch
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -1166,35 +1203,85 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
         </div>
 
         <div className="p-6 space-y-3 overflow-y-auto">
-          {proposals.map(proposal => (
-            <div key={proposal.id} className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-              <p className="text-xs font-mono text-slate-400 uppercase tracking-wide mb-2">Hành động đề xuất</p>
-              <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5 mb-2">
-                <Target className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                {proposal.action}{proposal.category_name ? `: ${proposal.category_name}` : ''}
-              </p>
-              {proposal.old_value !== null ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-center">
-                    <p className="text-xs text-slate-400 mb-1">Giá trị hiện tại</p>
-                    <p className="font-semibold text-red-500">{proposal.old_value}</p>
+          {pending.length > 1 && (
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-dashed border-slate-200">
+              <p className="text-xs text-slate-500">{pending.length} đề xuất còn chờ xử lý</p>
+              <div className="flex items-center gap-3.5 flex-shrink-0">
+                <button onClick={() => decideAll(false)} disabled={decidingAll || decidingIds.size > 0}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50 transition-fast">
+                  Từ chối tất cả
+                </button>
+                <button onClick={() => decideAll(true)} disabled={decidingAll || decidingIds.size > 0}
+                  className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 disabled:opacity-50 transition-fast">
+                  Duyệt tất cả
+                </button>
+              </div>
+            </div>
+          )}
+
+          {proposals.map(proposal => {
+            const isPending = proposal.approval === 'pending';
+            const itemDisabled = decidingAll || decidingIds.has(proposal.id);
+            return (
+              <div key={proposal.id} className={`p-4 rounded-lg bg-slate-50 border border-slate-100 ${isPending ? '' : 'opacity-60'}`}>
+                <p className="text-xs font-mono text-slate-400 uppercase tracking-wide mb-2">Hành động đề xuất</p>
+                <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5 mb-2">
+                  <Target className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  {proposal.action}{proposal.category_name ? `: ${proposal.category_name}` : ''}
+                </p>
+                {proposal.old_value !== null ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-center">
+                      <p className="text-xs text-slate-400 mb-1">Giá trị hiện tại</p>
+                      <p className="font-semibold text-red-500">{proposal.old_value}</p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+                      <p className="text-xs text-slate-400 mb-1">Giá trị đề xuất</p>
+                      <p className="font-semibold text-emerald-600">{proposal.new_value ?? '—'}</p>
+                    </div>
                   </div>
+                ) : (
+                  // No old_value at all means this proposal creates something new (category/
+                  // transaction/goal) rather than changing an existing one — a "current value"
+                  // card showing "—" would just be empty space, not useful before/after context.
                   <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
                     <p className="text-xs text-slate-400 mb-1">Giá trị đề xuất</p>
                     <p className="font-semibold text-emerald-600">{proposal.new_value ?? '—'}</p>
                   </div>
-                </div>
-              ) : (
-                // No old_value at all means this proposal creates something new (category/
-                // transaction/goal) rather than changing an existing one — a "current value"
-                // card showing "—" would just be empty space, not useful before/after context.
-                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
-                  <p className="text-xs text-slate-400 mb-1">Giá trị đề xuất</p>
-                  <p className="font-semibold text-emerald-600">{proposal.new_value ?? '—'}</p>
-                </div>
-              )}
-            </div>
-          ))}
+                )}
+
+                {isPending ? (
+                  <div className="flex gap-2 mt-3">
+                    <button onClick={() => decideOne(proposal, false)} disabled={itemDisabled}
+                      className="flex-1 py-2 rounded-[10px] border border-slate-200 bg-white text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-fast disabled:opacity-60">
+                      Từ chối
+                    </button>
+                    <button onClick={() => decideOne(proposal, true)} disabled={itemDisabled}
+                      className="flex-1 py-2 rounded-[10px] bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60">
+                      Phê duyệt
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 mt-3">
+                    <div className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] text-xs font-semibold ${
+                      proposal.approval === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'
+                    }`}>
+                      {proposal.approval === 'approved'
+                        ? <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                        : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>}
+                      {proposal.approval === 'approved' ? 'Đã phê duyệt' : 'Đã từ chối'}
+                    </div>
+                    {proposal.approval === 'approved' && proposal.result_transaction_id !== null && (
+                      <button onClick={() => { stageTransactionHighlight([proposal.result_transaction_id!]); router.push('/user/transactions'); }}
+                        className="text-xs font-semibold text-emerald-700 hover:underline">
+                        Xem giao dịch →
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
 
           {error && <p className="text-red-500 text-xs">{error}</p>}
 
@@ -1204,12 +1291,9 @@ function HITLModal({ proposalIds, onClose, onResolved }: HITLModalProps) {
           </div>
         </div>
 
-        <div className="flex gap-3 px-6 pb-5 flex-shrink-0">
-          <button onClick={() => decide(false)} disabled={deciding} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast disabled:opacity-60">
-            {pending.length > 1 ? 'Từ chối tất cả' : 'Từ chối'}
-          </button>
-          <button onClick={() => decide(true)} disabled={deciding} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-fast disabled:opacity-60 flex items-center justify-center gap-1.5">
-            <Check className="w-4 h-4" />{pending.length > 1 ? 'Phê duyệt tất cả' : 'Phê duyệt'}
+        <div className="px-6 pb-5 flex-shrink-0">
+          <button onClick={onClose} className="w-full py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-fast">
+            Đóng
           </button>
         </div>
       </div>
@@ -1345,7 +1429,11 @@ function messageFromRow(r: ChatMessageOut): Message {
   return {
     id: r.id, role: r.role, text: r.content,
     proposals: r.proposals.length > 0
-      ? r.proposals.map(p => ({ id: p.id, status: p.approval === 'approved' || p.approval === 'rejected' ? p.approval : undefined }))
+      ? r.proposals.map(p => ({
+          id: p.id,
+          status: p.approval === 'approved' || p.approval === 'rejected' ? p.approval : undefined,
+          transactionId: p.result_transaction_id ?? undefined,
+        }))
       : undefined,
     messageId: r.id, feedback: r.feedback ?? undefined,
     chartData: r.chart_data ?? undefined,
@@ -1396,6 +1484,7 @@ function sessionTimeLabel(iso: string): string {
 }
 
 export default function AiChat() {
+  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
   // Lazy-initialized from sessionStorage (never during SSR) so an unsent draft survives
   // navigating away to another page and back — the component fully unmounts on route
@@ -1576,9 +1665,9 @@ export default function AiChat() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading, historyLoading]);
 
-  const markProposalResolved = (proposalId: number, approval: 'approved' | 'rejected') => {
+  const markProposalResolved = (proposalId: number, approval: 'approved' | 'rejected', transactionId: number | null) => {
     setMessages(m => m.map(x => x.proposals?.some(p => p.id === proposalId)
-      ? { ...x, proposals: x.proposals!.map(p => p.id === proposalId ? { ...p, status: approval } : p) }
+      ? { ...x, proposals: x.proposals!.map(p => p.id === proposalId ? { ...p, status: approval, transactionId: transactionId ?? undefined } : p) }
       : x));
   };
 
@@ -1924,14 +2013,23 @@ export default function AiChat() {
                 const allApproved = approvedCount === total;
                 const allRejected = approvedCount === 0;
                 const label = allApproved ? 'Đã phê duyệt' : allRejected ? 'Đã từ chối' : `Đã xử lý — ${approvedCount}/${total} phê duyệt`;
+                const approvedTxIds = msg.proposals!.filter(p => p.status === 'approved' && p.transactionId !== undefined).map(p => p.transactionId!);
                 return (
-                  <div className={`mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold ${
-                    allApproved ? 'bg-emerald-50 text-emerald-700' : allRejected ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-700'
-                  }`}>
-                    {allApproved
-                      ? <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
-                      : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>}
-                    {label}
+                  <div className="mt-2 flex items-center gap-3">
+                    <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold ${
+                      allApproved ? 'bg-emerald-50 text-emerald-700' : allRejected ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-700'
+                    }`}>
+                      {allApproved
+                        ? <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                        : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>}
+                      {label}
+                    </div>
+                    {approvedTxIds.length > 0 && (
+                      <button onClick={() => { stageTransactionHighlight(approvedTxIds); router.push('/user/transactions'); }}
+                        className="text-xs font-semibold text-emerald-700 hover:underline">
+                        Xem giao dịch →
+                      </button>
+                    )}
                   </div>
                 );
               })()}
@@ -2031,7 +2129,7 @@ export default function AiChat() {
         <HITLModal
           proposalIds={activeProposalIds}
           onClose={() => setActiveProposalIds(null)}
-          onResolved={results => results.forEach(r => markProposalResolved(r.id, r.approval))}
+          onResolved={results => results.forEach(r => markProposalResolved(r.id, r.approval, r.result_transaction_id))}
         />
       )}
       {ConfirmDialog}
