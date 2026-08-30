@@ -84,7 +84,7 @@ async def preview_ocr_scan(
     return OcrScanResult(
         is_receipt=extraction.is_receipt,
         description=extraction.merchant,
-        tx_date=extraction.tx_date,
+        tx_date=result.tx_date,
         amount=extraction.amount,
         type=TxType.chi,
         suggested_category_id=category.id if category else None,

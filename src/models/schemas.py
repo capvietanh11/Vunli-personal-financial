@@ -218,6 +218,10 @@ class WebCitation(BaseModel):
     source_tier: Literal["official", "academic", "nonprofit", "standard", "internal"] = "standard"
 
 
+class ChatLogTurnResponse(BaseModel):
+    session_id: int = Field(..., description="Phiên đã ghi lượt này vào — dùng cho các lượt kế tiếp")
+
+
 class ChatResponse(BaseModel):
     session_id: int = Field(..., description="Phiên trò chuyện lượt này thuộc về — dùng cho các lượt chat tiếp theo")
     used_fallback_model: str | None = Field(
@@ -278,19 +282,28 @@ class ChatResponse(BaseModel):
     )
 
 
+class ProposalRef(BaseModel):
+    id: int
+    # The proposal's CURRENT approval state, looked up fresh each time history is
+    # replayed (see src/api/routes.py's _session_messages_out). Lets the frontend show
+    # "Đã phê duyệt/Đã từ chối" correctly after a page reload instead of a stale "Xem đề
+    # xuất" button for something already resolved (the message's own stored `content`
+    # text never rewrites itself). None only if the AuditLog row somehow no longer
+    # exists — audit_logs is append-only, so this shouldn't normally happen.
+    approval: ApprovalStatus | None = None
+
+
 class ChatMessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     role: ChatRole
     content: str
-    proposal_id: int | None
-    # The proposal's CURRENT approval state, looked up fresh each time history is
-    # replayed (see src/api/routes.py's _session_messages_out) — None whenever
-    # proposal_id is None. Lets the frontend show "Đã phê duyệt/Đã từ chối" correctly
-    # after a page reload instead of a stale "Xem đề xuất" button for something already
-    # resolved (the message's own stored `content` text never rewrites itself).
-    proposal_approval: ApprovalStatus | None = None
+    # One entry per pending-or-resolved HITL proposal this AI turn created (see
+    # ChatMessage.proposal_ids_json) — a turn describing several expenses at once
+    # ("60k xăng, 30k trà chanh, 3k gửi xe") creates one propose_create_transaction
+    # proposal per expense, not just one.
+    proposals: list[ProposalRef] = Field(default_factory=list)
     feedback: Literal["up", "down"] | None = None
     created_at: datetime
     # Deserialized from ChatMessage.widget_json (see src/api/routes.py
@@ -304,6 +317,16 @@ class ChatMessageOut(BaseModel):
     transaction_detail: TransactionDetail | None = None
     top_expense_compare: TopExpenseCompare | None = None
     spending_personality: SpendingPersonality | None = None
+    # Same widget_json deserialization, for a turn logged via POST /chat/log-turn (the
+    # chat UI's OCR/CSV-import preview, which runs outside the main agent loop — see
+    # that endpoint's docstring). String forward refs: OcrScanResult/CsvImportPreview
+    # are defined later in this file; ChatMessageOut.model_rebuild() at the bottom
+    # resolves them at import time.
+    ocr_result: "OcrScanResult | None" = None
+    csv_preview: "CsvImportPreview | None" = None
+    # Straight from ChatMessage.image_url (a USER message's attached picture, not a
+    # widget) — re-shows the real photo instead of a raw filename on history reload.
+    image_url: str | None = None
     # Deserialized from ChatMessage.citations_json — re-shows the "Nguồn tham khảo"
     # sidebar for this message on history reload, same reasoning as the widget fields.
     citations: list[WebCitation] = Field(default_factory=list)
@@ -1204,6 +1227,26 @@ class OcrScanResult(BaseModel):
     confidence: float
 
 
+class ChatLogTurnRequest(BaseModel):
+    session_id: int | None = Field(
+        default=None, description="Phiên đang tiếp tục — None để tiếp tục phiên gần nhất hoặc tạo mới"
+    )
+    user_content: str = Field(..., min_length=1, max_length=5000)
+    ai_content: str = Field(..., min_length=1, max_length=5000)
+    # At most one of these — the OCR/CSV-import preview result this turn showed, so
+    # reloading the chat can show the same recap card instead of just the surrounding
+    # text (see ChatMessageOut.ocr_result/csv_preview and src/api/routes.py's
+    # _WIDGET_MODEL_BY_KIND). Rendered read-only on reload (frontend's `historical`
+    # flag) — this endpoint has no way to know whether the card was already acted on
+    # before the reload, so it must never come back editable/save-able a second time.
+    ocr_result: OcrScanResult | None = None
+    csv_preview: CsvImportPreview | None = None
+    # URL from POST /chat/upload-image, if the user attached a picture — stored on the
+    # USER message (see ChatMessage.image_url) so the photo itself, not just a raw
+    # filename, reappears after a reload or switching sessions and back.
+    image_url: str | None = None
+
+
 class OcrConfirmRequest(BaseModel):
     tx_date: date
     description: str = Field(..., min_length=1, max_length=500)
@@ -1238,3 +1281,9 @@ class UsageSummaryOut(BaseModel):
     success_rate_this_month: float
     avg_latency_ms_this_month: float | None
     by_day: list[UsageByDay] = Field(..., description="Từng ngày trong tháng, từ ngày 1 tới hôm nay")
+
+
+# ChatMessageOut.ocr_result/csv_preview are string forward refs (OcrScanResult and
+# CsvImportPreview are both defined further down the file) — resolve them now that
+# every class in the module has been declared.
+ChatMessageOut.model_rebuild()

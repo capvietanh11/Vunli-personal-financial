@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, ChevronRight, Info, Receipt, Sparkles, Upload } from 'lucide-react';
 import { type Category, type OcrScanResult, confirmOcrScan, listCategories, previewOcrScan } from '@/lib/api';
+import { VnDateInput } from '@/components/VnDateInput';
 
 const parseAmount = (s: string) => Number(s.replace(/\./g, '').replace(/,/g, ''));
 const formatAmountInput = (n: number) => (n ? n.toLocaleString('vi-VN') : '');
@@ -249,8 +250,8 @@ export default function Ocr() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-500 mb-1">Ngày giao dịch</label>
-                    <input type="date" value={form.tx_date} onChange={e => setForm(f => ({ ...f, tx_date: e.target.value }))}
-                      className={`w-full px-3 py-2.5 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${unusualDate ? 'border-amber-400' : 'border-slate-200'}`} />
+                    <VnDateInput value={form.tx_date} onChange={tx_date => setForm(f => ({ ...f, tx_date }))}
+                      className={`w-full px-3 py-2.5 pr-9 rounded-lg border bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${unusualDate ? 'border-amber-400' : 'border-slate-200'}`} />
                     {unusualDate && (
                       <p className="mt-1.5 text-xs leading-5 text-amber-600">⚠ Ngày OCR nhận được khá xa ngày hiện tại. Hãy kiểm tra lại ngày in trên hóa đơn trước khi lưu.</p>
                     )}

@@ -714,6 +714,147 @@ async def test_delete_chat_session_requires_ownership(client):
 
 
 @pytest.mark.asyncio
+async def test_log_chat_turn_creates_a_session_when_the_user_has_never_chatted(client):
+    """Reproduces the real bug this endpoint fixes: OCR/CSV preview in the chat UI never
+    calls POST /chat, so if it's the FIRST thing a user does, no session ever existed to
+    hold it — the whole exchange (and any later reload) looked like it never happened."""
+    r = await client.post(
+        "/api/v1/chat/log-turn",
+        json={"user_content": "receipt.jpg", "ai_content": "Mình đã đọc được thông tin từ hóa đơn."},
+    )
+    assert r.status_code == 200
+    session_id = r.json()["session_id"]
+
+    listed = await client.get("/api/v1/chat/sessions")
+    assert [s["id"] for s in listed.json()] == [session_id]
+    assert listed.json()[0]["title"] == "receipt.jpg"
+
+    messages = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
+    assert [(m["role"], m["content"]) for m in messages.json()] == [
+        ("user", "receipt.jpg"),
+        ("ai", "Mình đã đọc được thông tin từ hóa đơn."),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_log_chat_turn_continues_the_most_recent_session_without_an_explicit_id(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
+    r1 = await client.post("/api/v1/chat", json={"message": "Câu hỏi trước"})
+    existing_session_id = r1.json()["session_id"]
+
+    r2 = await client.post("/api/v1/chat/log-turn", json={"user_content": "receipt.jpg", "ai_content": "OK"})
+    assert r2.json()["session_id"] == existing_session_id
+
+    messages = await client.get(f"/api/v1/chat/sessions/{existing_session_id}/messages")
+    assert [m["content"] for m in messages.json()] == ["Câu hỏi trước", "OK", "receipt.jpg", "OK"]
+
+
+@pytest.mark.asyncio
+async def test_log_chat_turn_does_not_overwrite_an_existing_session_title(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent())
+    r1 = await client.post("/api/v1/chat", json={"message": "Tiêu đề gốc"})
+    session_id = r1.json()["session_id"]
+
+    await client.post("/api/v1/chat/log-turn", json={"session_id": session_id, "user_content": "receipt.jpg", "ai_content": "OK"})
+
+    listed = await client.get("/api/v1/chat/sessions")
+    assert listed.json()[0]["title"] == "Tiêu đề gốc"
+
+
+@pytest.mark.asyncio
+async def test_log_chat_turn_with_unknown_session_id_is_404(client):
+    r = await client.post(
+        "/api/v1/chat/log-turn", json={"session_id": 999999, "user_content": "x", "ai_content": "y"}
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_log_chat_turn_persists_and_replays_the_ocr_result_widget(client):
+    """The interactive review card itself (not just the surrounding text) must survive
+    a reload — otherwise the user has to re-scan the receipt to see what was read."""
+    ocr_result = {
+        "is_receipt": True, "description": "WinMart+", "tx_date": "2025-09-08", "amount": 147900,
+        "type": "chi", "suggested_category_id": 1, "suggested_category_name": "Mua sắm", "confidence": 0.95,
+    }
+    r = await client.post(
+        "/api/v1/chat/log-turn",
+        json={"user_content": "receipt.jpg", "ai_content": "Mình đã đọc được thông tin.", "ocr_result": ocr_result},
+    )
+    session_id = r.json()["session_id"]
+
+    messages = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
+    ai_message = messages.json()[1]
+    assert ai_message["ocr_result"] == ocr_result
+    assert ai_message["csv_preview"] is None
+
+
+def _image_bytes(content: bytes = b"\xff\xd8\xff\xe0fakejpegbytes", content_type: str = "image/jpeg"):
+    return {"file": ("receipt.jpg", content, content_type)}
+
+
+@pytest.mark.asyncio
+async def test_upload_chat_image_can_be_fetched_back(client, monkeypatch, tmp_path):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "_CHAT_UPLOAD_DIR", tmp_path)
+    content = b"\xff\xd8\xff\xe0fakejpegbytes"
+
+    r = await client.post("/api/v1/chat/upload-image", files=_image_bytes(content))
+    assert r.status_code == 200
+    image_url = r.json()["image_url"]
+    assert image_url.startswith("/api/v1/chat/uploads/")
+
+    fetched = await client.get(image_url)
+    assert fetched.status_code == 200
+    assert fetched.content == content
+
+
+@pytest.mark.asyncio
+async def test_upload_chat_image_rejects_non_image(client, tmp_path, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "_CHAT_UPLOAD_DIR", tmp_path)
+    r = await client.post("/api/v1/chat/upload-image", files=_image_bytes(b"not an image", "text/plain"))
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_get_chat_upload_rejects_a_different_owner_id(client):
+    r = await client.get("/api/v1/chat/uploads/999999/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg")
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_get_chat_upload_rejects_a_malformed_filename(client):
+    """Guards against path traversal — a filename that isn't exactly our own
+    uuid4().hex + known extension shape must 404 before ever touching the filesystem."""
+    r = await client.get("/api/v1/chat/uploads/2/../../../../etc/passwd")
+    assert r.status_code in (403, 404)  # 403 if it doesn't even match the caller's own id
+
+
+@pytest.mark.asyncio
+async def test_log_chat_turn_persists_the_image_url_on_the_user_message(client):
+    r = await client.post(
+        "/api/v1/chat/log-turn",
+        json={
+            "user_content": "receipt.jpg", "ai_content": "OK",
+            "image_url": "/api/v1/chat/uploads/2/deadbeefdeadbeefdeadbeefdeadbeef.jpg",
+        },
+    )
+    session_id = r.json()["session_id"]
+
+    messages = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
+    user_message, ai_message = messages.json()
+    assert user_message["image_url"] == "/api/v1/chat/uploads/2/deadbeefdeadbeefdeadbeefdeadbeef.jpg"
+    assert ai_message["image_url"] is None
+
+
+@pytest.mark.asyncio
 async def test_chat_surfaces_user_input_request(client, monkeypatch):
     from src.api import routes as routes_module
 
@@ -2042,17 +2183,55 @@ async def test_chat_persists_proposal_id_on_ai_message(client, monkeypatch):
     history = r.json()
     assert len(history) == 2
     assert history[0]["role"] == "user"
-    assert history[0]["proposal_id"] is None
+    assert history[0]["proposals"] == []
     assert history[1]["role"] == "ai"
-    assert history[1]["proposal_id"] == 7
+    assert [p["id"] for p in history[1]["proposals"]] == [7]
+
+
+class _FakeMultiProposalAgent:
+    """Simulates a turn where the user described several expenses at once ("60k xăng,
+    30k trà chanh, 3k gửi xe") — the agent calls propose_create_transaction once per
+    expense, creating several pending proposals in the same turn. Real bug this
+    reproduces: chat_messages.proposal_id used to be a single FK, so only the FIRST
+    proposal (#7) ever got a "Xem đề xuất" button — #8 and #9 were created successfully
+    but stuck pending forever with no way to act on them from the chat UI."""
+
+    async def ainvoke(self, payload, config=None):
+        return {
+            "messages": [
+                *payload["messages"],
+                ToolMessage(content="Đã tạo đề xuất #7 chờ phê duyệt.", name="propose_create_transaction", tool_call_id="1"),
+                ToolMessage(content="Đã tạo đề xuất #8 chờ phê duyệt.", name="propose_create_transaction", tool_call_id="2"),
+                ToolMessage(content="Đã tạo đề xuất #9 chờ phê duyệt.", name="propose_create_transaction", tool_call_id="3"),
+                AIMessage(content="Mình đã tạo 3 đề xuất ghi nhận giao dịch cho bạn: #7, #8, #9."),
+            ]
+        }
+
+
+@pytest.mark.asyncio
+async def test_chat_persists_every_proposal_from_a_multi_expense_turn(client, monkeypatch):
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeMultiProposalAgent())
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "Hôm nay tôi đã tiêu 60k tiền xăng, 30k tiền trà chanh, 3k tiền gửi xe"}
+    )
+    assert r.status_code == 200
+    assert r.json()["proposal_ids"] == [7, 8, 9]
+
+    r = await client.get("/api/v1/chat/history")
+    history = r.json()
+    ai_message = history[1]
+    assert ai_message["role"] == "ai"
+    assert [p["id"] for p in ai_message["proposals"]] == [7, 8, 9]
 
 
 @pytest.mark.asyncio
 async def test_chat_session_messages_reflect_current_proposal_approval(client_with_db):
     """Reproduces the user-reported bug: approving a proposal and then reloading chat
     history must show it as approved — not the stale "still pending" look a message's
-    own frozen `content` text and a bare proposal_id (with no approval state attached)
-    used to produce."""
+    own frozen `content` text (with no approval state attached) used to produce."""
     from src.db.models import ActionSource, ApprovalStatus, AuditLog, ChatMessage, ChatRole, ChatSession
 
     client, session_factory = client_with_db
@@ -2074,17 +2253,17 @@ async def test_chat_session_messages_reflect_current_proposal_approval(client_wi
         session.add(
             ChatMessage(
                 user_id=1, session_id=chat_session.id, role=ChatRole.ai,
-                content="Đã tạo đề xuất, vui lòng phê duyệt.", proposal_id=proposal.id,
+                content="Đã tạo đề xuất, vui lòng phê duyệt.", proposal_ids_json=f"[{proposal.id}]",
             )
         )
         await session.commit()
         session_id, proposal_id = chat_session.id, proposal.id
 
     r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
-    assert r.json()[0]["proposal_approval"] == "pending"
+    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "pending"}]
 
     r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
     assert r.status_code == 200
 
     r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
-    assert r.json()[0]["proposal_approval"] == "approved"
+    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "approved"}]

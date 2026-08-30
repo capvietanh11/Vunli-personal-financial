@@ -2,10 +2,13 @@ import json
 import logging
 import re
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel
@@ -34,13 +37,18 @@ from src.models.schemas import (
     BudgetCard,
     ChartData,
     ChartPoint,
+    ChatLogTurnRequest,
+    ChatLogTurnResponse,
     ChatMessageFeedbackRequest,
     ChatMessageOut,
     ChatRequest,
     ChatResponse,
     ChatSessionOut,
+    CsvImportPreview,
     DashboardSummary,
     GoalSimulation,
+    OcrScanResult,
+    ProposalRef,
     SpendingPersonality,
     TopExpenseCompare,
     TransactionDetail,
@@ -315,6 +323,8 @@ _WIDGET_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
     "transaction_detail": TransactionDetail,
     "top_expense_compare": TopExpenseCompare,
     "spending_personality": SpendingPersonality,
+    "ocr_result": OcrScanResult,
+    "csv_preview": CsvImportPreview,
 }
 
 
@@ -1004,6 +1014,28 @@ async def _resolve_chat_route(db: AsyncSession) -> ChatProviderRoute:
     return ChatProviderRoute(None, False, False, True)
 
 
+async def _resolve_or_create_session(db: AsyncSession, uid: int, session_id: int | None) -> ChatSession:
+    """Shared by POST /chat and POST /chat/log-turn. An explicit id must belong to the
+    caller (404 otherwise); None continues the most recently active thread, creating one
+    only if the user has never chatted — a genuinely new thread ("Trò chuyện mới") goes
+    through POST /chat/sessions first and passes that id explicitly instead."""
+    if session_id is not None:
+        session_obj = await db.get(ChatSession, session_id)
+        if session_obj is None or session_obj.user_id != uid:
+            raise HTTPException(status_code=404, detail="Không tìm thấy phiên trò chuyện")
+        return session_obj
+    session_obj = (
+        await db.scalars(
+            select(ChatSession).where(ChatSession.user_id == uid).order_by(ChatSession.updated_at.desc()).limit(1)
+        )
+    ).first()
+    if session_obj is None:
+        session_obj = ChatSession(user_id=uid)
+        db.add(session_obj)
+        await db.flush()
+    return session_obj
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
@@ -1040,24 +1072,7 @@ async def chat(
     # Resolve which thread this turn belongs to before the try/except below, which
     # turns any exception into a 500 — an unknown/foreign session_id must surface as
     # 404, not get swallowed into that generic error path.
-    if request.session_id is not None:
-        session_obj = await db.get(ChatSession, request.session_id)
-        if session_obj is None or session_obj.user_id != uid:
-            raise HTTPException(status_code=404, detail="Không tìm thấy phiên trò chuyện")
-    else:
-        # No session_id → continue the most recently active thread (today's default,
-        # single-conversation feel), creating one only if the user has never chatted.
-        # Starting a genuinely new thread ("Trò chuyện mới") goes through
-        # POST /chat/sessions first and passes that id explicitly instead.
-        session_obj = (
-            await db.scalars(
-                select(ChatSession).where(ChatSession.user_id == uid).order_by(ChatSession.updated_at.desc()).limit(1)
-            )
-        ).first()
-        if session_obj is None:
-            session_obj = ChatSession(user_id=uid)
-            db.add(session_obj)
-            await db.flush()
+    session_obj = await _resolve_or_create_session(db, uid, request.session_id)
 
     started = time.perf_counter()
     tracker = ToolCallTracker()
@@ -1254,7 +1269,7 @@ async def chat(
             session_id=session_obj.id,
             role=ChatRole.ai,
             content=response_text,
-            proposal_id=proposal_ids[0] if proposal_ids else None,
+            proposal_ids_json=json.dumps(proposal_ids) if proposal_ids else None,
             widget_json=_serialize_widget(
                 chart_data, dashboard_data, budget_card, goal_simulation, transaction_list, transaction_detail,
                 top_expense_compare, spending_personality,
@@ -1341,6 +1356,87 @@ async def chat(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@router.post("/chat/log-turn", response_model=ChatLogTurnResponse)
+async def log_chat_turn(
+    request: ChatLogTurnRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    """Records a user/AI exchange that already happened outside the main agent loop —
+    the chat UI's OCR/CSV-import preview (src/services/ocr.py, src/services/csv_import.py)
+    runs its own extraction call and never invokes POST /chat, so without this the
+    exchange — and the session itself, when it's the conversation's first message —
+    never reaches the database and silently vanishes the moment the page reloads."""
+    session_obj = await _resolve_or_create_session(db, user.id, request.session_id)
+    if session_obj.title is None:
+        session_obj.title = request.user_content.strip()[:120]
+    session_obj.updated_at = datetime.now(UTC).replace(tzinfo=None)
+
+    widget_json = None
+    if request.ocr_result is not None:
+        widget_json = json.dumps({"kind": "ocr_result", "data": request.ocr_result.model_dump(mode="json")})
+    elif request.csv_preview is not None:
+        widget_json = json.dumps({"kind": "csv_preview", "data": request.csv_preview.model_dump(mode="json")})
+
+    db.add(ChatMessage(
+        user_id=user.id, session_id=session_obj.id, role=ChatRole.user, content=request.user_content,
+        image_url=request.image_url,
+    ))
+    db.add(ChatMessage(
+        user_id=user.id, session_id=session_obj.id, role=ChatRole.ai, content=request.ai_content,
+        widget_json=widget_json,
+    ))
+    await db.commit()
+    return ChatLogTurnResponse(session_id=session_obj.id)
+
+
+# ./data is already a persistent Docker volume (see docker-compose.yml) shared with the
+# RAG index (data/chroma) — chat_uploads is a new subdirectory alongside it.
+_CHAT_UPLOAD_DIR = Path("./data/chat_uploads")
+_CHAT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+_CHAT_UPLOAD_MIME_TO_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+# Matches exactly what upload_chat_image generates below — get_chat_upload requires a
+# full match before touching the filesystem, so a path-traversal attempt in the URL
+# (e.g. "../../.env") can never reach Path() as anything but a 404.
+_CHAT_UPLOAD_FILENAME_RE = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp)$")
+
+
+@router.post("/chat/upload-image")
+async def upload_chat_image(file: UploadFile, user: User = Depends(get_current_user)) -> dict[str, str]:
+    """Persists a chat-attached image (the receipt/CSV-import upload in the chat UI) to
+    disk under an unguessable filename, scoped by user_id, so POST /chat/log-turn can
+    store a real URL on the message — without this, the picture only ever existed as a
+    browser-local blob: URL and vanished the instant the tab reloaded or the user
+    switched to another session and back (see ChatMessage.image_url's docstring)."""
+    ext = _CHAT_UPLOAD_MIME_TO_EXT.get(file.content_type)
+    if ext is None:
+        raise HTTPException(status_code=400, detail="Vui lòng tải lên ảnh JPG, PNG hoặc WEBP")
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="File rỗng")
+    if len(content) > _CHAT_UPLOAD_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="File vượt quá giới hạn 10MB")
+
+    user_dir = _CHAT_UPLOAD_DIR / str(user.id)
+    user_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid.uuid4().hex}{ext}"
+    (user_dir / filename).write_bytes(content)
+
+    return {"image_url": f"/api/v1/chat/uploads/{user.id}/{filename}"}
+
+
+@router.get("/chat/uploads/{owner_user_id}/{filename}")
+async def get_chat_upload(
+    owner_user_id: int, filename: str, user: User = Depends(get_current_user)
+) -> FileResponse:
+    if owner_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Không có quyền xem ảnh này")
+    if not _CHAT_UPLOAD_FILENAME_RE.fullmatch(filename):
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh")
+    path = _CHAT_UPLOAD_DIR / str(owner_user_id) / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh")
+    return FileResponse(path)
+
+
 async def _most_recent_session(db: AsyncSession, user_id: int) -> ChatSession | None:
     return (
         await db.scalars(
@@ -1360,13 +1456,15 @@ async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatM
 
     # Looked up fresh every time history is replayed — a message's stored `content`
     # text is a snapshot from when it was written ("đang chờ bạn phê duyệt") and never
-    # rewrites itself once the proposal is actually resolved, so the frontend needs the
-    # proposal's current state separately to show the right badge (see ChatMessageOut.
-    # proposal_approval's docstring).
-    proposal_ids = {row.proposal_id for row in rows if row.proposal_id is not None}
+    # rewrites itself once a proposal is actually resolved, so the frontend needs each
+    # proposal's current state separately to show the right badge (see ProposalRef's
+    # docstring). A row's proposal_ids_json can hold several ids — one turn describing
+    # several expenses at once creates one proposal per expense, not just one.
+    row_proposal_ids = {row.id: json.loads(row.proposal_ids_json) if row.proposal_ids_json else [] for row in rows}
+    all_proposal_ids = {pid for ids in row_proposal_ids.values() for pid in ids}
     approvals: dict[int, str] = {}
-    if proposal_ids:
-        audit_rows = (await db.scalars(select(AuditLog).where(AuditLog.id.in_(proposal_ids)))).all()
+    if all_proposal_ids:
+        audit_rows = (await db.scalars(select(AuditLog).where(AuditLog.id.in_(all_proposal_ids)))).all()
         approvals = {a.id: a.approval for a in audit_rows}
 
     return [
@@ -1374,11 +1472,11 @@ async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatM
             id=row.id,
             role=row.role,
             content=row.content,
-            proposal_id=row.proposal_id,
-            proposal_approval=approvals.get(row.proposal_id) if row.proposal_id is not None else None,
+            proposals=[ProposalRef(id=pid, approval=approvals.get(pid)) for pid in row_proposal_ids[row.id]],
             feedback=row.feedback,
             created_at=row.created_at,
             citations=_deserialize_citations(row.citations_json),
+            image_url=row.image_url,
             **_deserialize_widget(row.widget_json),
         )
         for row in rows

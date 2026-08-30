@@ -310,17 +310,36 @@ export async function sendChatMessage(
   });
 }
 
+// The OCR/CSV-import preview flow in ai-chat runs its own extraction call and never
+// goes through sendChatMessage — this records that exchange (and creates/continues a
+// session for it, same rule as sendChatMessage's sessionId) so it isn't silently lost
+// on reload, especially when it's the very first message of a new conversation.
+// ocrResult/csvPreview (at most one) get replayed as a read-only recap card on reload —
+// see messageFromRow's `historical` flag in ai-chat/page.tsx for why it's never
+// editable/save-able again once reloaded.
+export async function logChatTurn(
+  userContent: string, aiContent: string, sessionId?: number | null,
+  ocrResult?: OcrScanResult | null, csvPreview?: CsvImportPreview | null, imageUrl?: string | null,
+): Promise<{ session_id: number }> {
+  return request('/api/v1/chat/log-turn', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_id: sessionId ?? null, user_content: userContent, ai_content: aiContent,
+      ocr_result: ocrResult ?? null, csv_preview: csvPreview ?? null, image_url: imageUrl ?? null,
+    }),
+  });
+}
+
 export type ChatMessageRole = 'user' | 'ai';
 
 export interface ChatMessageOut {
   id: number;
   role: ChatMessageRole;
   content: string;
-  proposal_id: number | null;
-  // The proposal's current state, looked up fresh on every history load — null exactly
-  // when proposal_id is null. 'pending' still means "not yet decided", same as null did
-  // before this field existed.
-  proposal_approval: 'pending' | 'approved' | 'rejected' | null;
+  // One entry per pending-or-resolved proposal this AI turn created — a turn describing
+  // several expenses at once ("60k xăng, 30k trà chanh, 3k gửi xe") creates one proposal
+  // per expense, not just one. approval is looked up fresh on every history load.
+  proposals: { id: number; approval: 'pending' | 'approved' | 'rejected' | null }[];
   feedback: 'up' | 'down' | null;
   created_at: string;
   // Whichever ONE widget this message rendered live (see backend _pick_single_widget) —
@@ -333,6 +352,12 @@ export interface ChatMessageOut {
   transaction_detail: TransactionDetail | null;
   top_expense_compare: TopExpenseCompare | null;
   spending_personality: SpendingPersonality | null;
+  // Same widget replay, for a turn logged via logChatTurn (OCR/CSV-import preview).
+  ocr_result: OcrScanResult | null;
+  csv_preview: CsvImportPreview | null;
+  // The real, persisted URL for a USER message's attached picture (see uploadChatImage)
+  // — re-shows the actual photo on history reload instead of a raw filename.
+  image_url: string | null;
   // Persisted so the "Nguồn tham khảo" sidebar re-shows this message's sources on
   // history reload instead of going empty.
   citations: WebCitation[];
@@ -1090,21 +1115,37 @@ export interface Subscription {
   chat_limit_this_month: number | null;
   voice_minutes_used_this_month: number | null;
   voice_minutes_limit_this_month: number | null;
-  // Set while a self-service upgrade request (see requestSubscriptionUpgrade) is
-  // waiting on an admin — cleared once one grants a tier via the admin accounts page.
+  // Legacy field from before self-service went instant — only ever set if an admin
+  // manually creates a request; the settings page's own upgrade/downgrade flow never
+  // leaves one pending anymore (requestSubscriptionUpgrade below applies right away).
   pending_upgrade_request_tier: SubscriptionTier | null;
 }
 
-// No payment gateway yet — this only ever reflects a tier granted by demo seed data
-// or an admin (PUT /admin/users/{id}/subscription), never a real purchase.
+// No payment gateway yet — this only ever reflects a tier granted by demo seed data,
+// self-service (requestSubscriptionUpgrade below), or an admin override.
 export async function getSubscription(): Promise<Subscription> {
   return request('/api/v1/subscription');
 }
 
-// Self-service half of the no-payment-gateway plan grant: the user picks a plan, an
-// admin sees it (as a badge in /admin/accounts's Gói column) and actually grants it.
+// Self-service plan switch — applies immediately (no admin approval), since there's no
+// payment gateway yet and every tier should be free to try. An admin can still override
+// a user's plan by hand via the admin accounts page (PUT /admin/users/{id}/subscription).
 export async function requestSubscriptionUpgrade(tier: SubscriptionTier): Promise<Subscription> {
-  return request('/api/v1/subscription/upgrade-request', { method: 'POST', body: JSON.stringify({ tier }) });
+  const subscription = await request<Subscription>('/api/v1/subscription/upgrade-request', {
+    method: 'POST', body: JSON.stringify({ tier }),
+  });
+  // Tells UserSidebarLayout's own subscription state (a separate component tree) to
+  // refetch, so its tier badge doesn't keep showing the plan the user just left.
+  window.dispatchEvent(new Event('subscription-changed'));
+  return subscription;
+}
+
+// The plans modal (components/PlansModal.tsx) lives once in UserSidebarLayout so it can
+// overlay the whole app shell — any page below it (e.g. Settings' "Đổi gói" button) opens
+// it through this event instead of holding its own copy of the modal.
+export const PLANS_MODAL_EVENT = 'open-plans-modal';
+export function openPlansModal() {
+  window.dispatchEvent(new Event(PLANS_MODAL_EVENT));
 }
 
 // ---- CSV Import ----
@@ -1242,6 +1283,15 @@ export async function previewOcrScan(file: File): Promise<OcrScanResult> {
   const formData = new FormData();
   formData.append('file', file);
   return uploadFile('/api/v1/transactions/ocr/preview', formData);
+}
+
+// Persists a chat-attached image to a real URL (see logChatTurn) so it survives a
+// reload or switching sessions and back — separate call from previewOcrScan above,
+// which only reads the bytes for extraction and never stores them.
+export async function uploadChatImage(file: File): Promise<{ image_url: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return uploadFile('/api/v1/chat/upload-image', formData);
 }
 
 export interface OcrConfirmInput {
