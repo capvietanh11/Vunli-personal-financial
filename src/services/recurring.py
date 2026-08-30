@@ -151,7 +151,8 @@ async def _fill_missing_categories(db: AsyncSession, user_id: int, candidates: l
         if candidate["category_id"] is not None:
             continue
         suggestion = await suggest_category_for_transaction(
-            candidate["description"], candidate["type"], list(categories)
+            candidate["description"], candidate["type"], list(categories),
+            amount=candidate["amount"],
         )
         if suggestion.category_id is not None and suggestion.confidence >= threshold:
             candidate["category_id"] = suggestion.category_id

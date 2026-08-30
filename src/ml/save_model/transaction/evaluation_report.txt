@@ -1,0 +1,70 @@
+===========================================================================
+VUNLI TRANSACTION CATEGORIZATION MODEL EVALUATION REPORT
+Generated at: 2026-08-24 14:35:26
+===========================================================================
+
+1. WINNING MODEL SUMMARY
+--------------------------------------------------
+  * Winning Model Tag      : 🏆 LightGBM-Standard
+  * Model Architecture     : LightGBM
+  * Imbalance Variant      : Standard
+  * Total Feature Count    : 37
+  * Target Categories Count: 9
+
+2. HELD-OUT TEST SET METRICS
+--------------------------------------------------
+  * Accuracy Score        : 0.9468
+  * Precision (Macro Avg) : 0.9353
+  * Recall (Macro Avg)    : 0.9214
+  * F1-Score (Macro Avg)  : 0.9220
+  * F1-Score (Weighted)   : 0.9467
+  * Test OvR ROC-AUC      : 0.9845
+  * Top-2 Accuracy        : 0.9720
+  * Multi-Class Log-Loss  : 0.2678
+  * Population Stability  : 0.0010 (PSI)
+
+3. DETAILED CLASSIFICATION REPORT
+--------------------------------------------------
+                   precision    recall  f1-score   support
+
+  Food & Beverage     0.9792    0.9278    0.9528      2079
+   Transportation     0.9306    1.0000    0.9640       992
+         Shopping     0.9124    0.9849    0.9472       793
+Bills & Utilities     0.9881    1.0000    0.9940       662
+    Entertainment     0.9767    0.9378    0.9569       402
+ Health & Fitness     0.9389    0.8083    0.8687       266
+           Others     0.7000    0.9563    0.8083       366
+           Salary     1.0000    0.9972    0.9986      1084
+            Bonus     0.9920    0.6804    0.8072       363
+
+         accuracy                         0.9468      7007
+        macro avg     0.9353    0.9214    0.9220      7007
+     weighted avg     0.9532    0.9468    0.9467      7007
+
+
+4. RAW CONFUSION MATRIX (9x9 SAMPLE COUNTS)
+--------------------------------------------------
+Predicted -> Food & B Transpor Shopping Bills &  Entertai Health &   Others   Salary    Bonus
+True Food & Bev:     1929       29       13        4        3        2       97        0        2
+True Transporta:        0      992        0        0        0        0        0        0        0
+True Shopping  :        0        1      781        0        0       11        0        0        0
+True Bills & Ut:        0        0        0      662        0        0        0        0        0
+True Entertainm:        0       25        0        0      377        0        0        0        0
+True Health & F:        5        7       39        0        0      215        0        0        0
+True Others    :        1        6        3        1        5        0      350        0        0
+True Salary    :        1        0        0        0        0        0        2     1081        0
+True Bonus     :       34        6       20        3        1        1       51        0      247
+
+5. FULL MODEL PERFORMANCE LEADERBOARD
+--------------------------------------------------
+              model imbalance_data  Val Accuracy  Val Macro F1  Test Accuracy  Test Macro F1  Test Weighted F1  Test OvR ROC-AUC  Top-2 Accuracy  Log Loss    PSI
+           LightGBM       Standard        0.9878        0.9784         0.9468         0.9220            0.9467            0.9845          0.9720    0.2678 0.0010
+           LightGBM Class-Weighted        0.9877        0.9800         0.9463         0.9207            0.9475            0.9796          0.9693    0.2825 0.0010
+            XGBoost Class-Weighted        0.9820        0.9695         0.9413         0.9099            0.9426            0.9807          0.9696    0.2721 0.0006
+            XGBoost       Standard        0.9770        0.9596         0.9382         0.9062            0.9380            0.9868          0.9716    0.2538 0.0008
+      Random Forest Class-Weighted        0.9466        0.9382         0.9141         0.8838            0.9153            0.9783          0.9702    0.4807 0.0005
+Logistic Regression Class-Weighted        0.9062        0.8756         0.8793         0.8322            0.8837            0.9691          0.9682    0.5229 0.0005
+      Random Forest       Standard        0.9445        0.8772         0.9097         0.8229            0.9003            0.9812          0.9436    0.4332 0.0005
+Logistic Regression       Standard        0.9263        0.8529         0.9020         0.8158            0.8901            0.9679          0.9618    0.4806 0.0004
+
+===========================================================================

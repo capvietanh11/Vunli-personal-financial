@@ -1,0 +1,63 @@
+===========================================================================
+                    SPENDING RISK MODEL EVALUATION REPORT
+===========================================================================
+Generated Date      : 2026-08-23 16:42:54
+Selected ML Model   : XGBoost (Standard)
+Optimal Threshold   : 0.3200 (Selected on Validation Set)
+Random State        : 42
+===========================================================================
+
+1. DATASET & TIME-BASED SPLIT SUMMARY
+--------------------------------------------------
+  * Total Selected Features : 38
+  * Training Set            : 28,000 rows (2025-01-01 to 2026-08-19)
+  * Validation Set          : 6,000 rows (2025-01-01 to 2026-08-19)
+  * Final Test Set          : 6,000 rows (2025-01-01 to 2026-08-16)
+
+2. SELECTED MODEL PERFORMANCE METRICS
+--------------------------------------------------
+  [Cross-Validation & Validation]
+  * CV AUC Mean +/- Std     : 0.9108 +/- 0.0042
+  * CV PR-AUC Mean +/- Std  : 0.8787 +/- 0.0069
+  * CV KS Score Mean +/- Std: 0.7033 +/- 0.0078
+  * Validation Set AUC      : 0.9146
+
+  [Final Test Set Performance (Held-Out)]
+  * Test ROC-AUC            : 0.9025
+  * Test PR-AUC             : 0.8608
+  * Test KS Statistic       : 0.6865
+  * Accuracy                : 0.8657
+  * Precision               : 0.8221
+  * Recall                  : 0.7722
+  * F1-Score                : 0.7964
+  * Brier Score             : 0.1008
+  * PSI (Pop. Stability)    : 0.0013
+  * Capture Rate @ 5%       : 0.1460
+  * Capture Rate @ 10%      : 0.2871
+  * Capture Rate @ 20%      : 0.5478
+
+3. BASELINE BENCHMARK COMPARISON
+--------------------------------------------------
+  * Baseline Test AUC       : 0.7189
+  * Baseline Test PR-AUC    : 0.5453
+  * Baseline Test KS        : 0.4161
+  * Baseline Precision      : 0.6078
+  * Baseline Recall         : 0.6218
+  * Baseline F1-Score       : 0.6147
+  * Baseline Brier Score    : 0.2782
+  * Test AUC Difference     : +0.1836
+  * Test PR-AUC Difference  : +0.3155
+
+4. FULL MODEL MATRIX COMPARISON
+--------------------------------------------------
+              model imbalance_data  CV AUC Mean  Val AUC  Test AUC  Test PR-AUC  Precision  Recall     F1    PSI
+            XGBoost       Standard       0.9108   0.9146    0.9025       0.8608     0.8221  0.7722 0.7964 0.0013
+           LightGBM Class-Weighted       0.9063   0.9127    0.9011       0.8571     0.8504  0.7491 0.7966 0.0024
+            XGBoost Class-Weighted       0.9095   0.9121    0.9011       0.8559     0.8474  0.7565 0.7994 0.0017
+           LightGBM       Standard       0.9063   0.9129    0.9003       0.8582     0.8525  0.7477 0.7967 0.0019
+Logistic Regression Class-Weighted       0.9094   0.9115    0.9003       0.8558     0.8278  0.7585 0.7916 0.0010
+Logistic Regression       Standard       0.9093   0.9114    0.9003       0.8551     0.8260  0.7604 0.7918 0.0015
+      Random Forest       Standard       0.9065   0.9099    0.8985       0.8504     0.8101  0.7776 0.7935 0.0019
+      Random Forest Class-Weighted       0.9066   0.9099    0.8980       0.8460     0.8260  0.7697 0.7969 0.0030
+
+===========================================================================

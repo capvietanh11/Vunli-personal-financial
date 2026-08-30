@@ -272,9 +272,21 @@ async def _process_normalized_transaction(
     classification_confidence: float | None = None
     merchant: str | None = None
     try:
-        suggestion = await suggest_category_for_transaction(tx.description, tx.tx_type, list(categories))
+        suggestion = await suggest_category_for_transaction(
+            tx.description, tx.tx_type, list(categories),
+            amount=abs(tx.signed_amount), tx_date=tx.tx_date, tx_time=tx.tx_time,
+        )
         category_id, classification_confidence, merchant = suggestion.category_id, suggestion.confidence, suggestion.merchant
         if category_id is None:
+            classification_status = ClassificationStatus.needs_review
+        elif suggestion.source == "ml":
+            # The SePay webhook is the only classification call site with no human
+            # review before the category is written -- Tier 1's confidence is a raw
+            # tree-leaf probability, not a calibrated correctness estimate (a
+            # description can match a generic keyword but still get a confidently
+            # wrong class, e.g. "Nhận lương" vs "Thưởng"), so it's never trusted to
+            # auto-commit here regardless of how high it scores. Still stored as the
+            # pre-filled guess for the human reviewer in the admin review queue.
             classification_status = ClassificationStatus.needs_review
         elif classification_confidence < settings.classification_confidence_threshold:
             classification_status = ClassificationStatus.needs_review

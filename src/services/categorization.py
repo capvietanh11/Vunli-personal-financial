@@ -11,16 +11,27 @@ adds no extra cost or latency. Same discipline as category suggestions: null
 rather than a guessed name when the description doesn't clearly identify one.
 
 Fails soft: any missing API key, network error, or malformed model output
-just yields no suggestions rather than breaking the CSV preview."""
+just yields no suggestions rather than breaking the CSV preview.
+
+Tier 1 is the offline LightGBM pre-filter (src/services/ml_categorization.py,
+kill-switched via settings.ml_categorization_enabled) — a confident,
+non-"Others" prediction skips the LLM entirely (no cost, no latency, no merchant
+name since the model was never trained to extract one). Only rows it isn't
+confident about fall through to Tier 2 (the LLM), same as before this tier
+existed."""
 
 import logging
 from dataclasses import dataclass
+from datetime import date, time
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from src.config import get_settings
 from src.db.models import Category, TxType
 from src.models.schemas import CsvImportRow
 from src.services.llm import get_llm, llm_api_key_configured
+from src.services.ml_categorization import predict_category, should_use_prediction
 from src.services.pii import mask_pii
 
 logger = logging.getLogger(__name__)
@@ -51,6 +62,12 @@ class CategorySuggestion:
     category_id: int | None
     confidence: float
     merchant: str | None = None
+    # Which tier produced this -- "ml" (Tier 1, src/services/ml_categorization.py) or
+    # "llm" (Tier 2). Callers with no human review step before a suggestion is committed
+    # (currently only bank_sync.py's SePay webhook) need this: the ML tier's confidence
+    # is a raw tree-leaf probability, not a calibrated correctness estimate, so it isn't
+    # trusted to auto-commit there no matter how high -- see bank_sync.py.
+    source: Literal["ml", "llm"] = "llm"
 
 
 def _build_prompt(rows: list[CsvImportRow], categories: list[Category]) -> str:
@@ -82,27 +99,43 @@ async def suggest_categories(
     if not candidates:
         return {}
 
+    valid_ids = {c.id for c in categories}
+    suggestions: dict[int, CategorySuggestion] = {}
+    unresolved = candidates
+    if get_settings().ml_categorization_enabled:
+        unresolved = []
+        for r in candidates:
+            cat_id, confidence = predict_category(
+                description=r.description or "", amount=r.amount or 0, tx_date=r.tx_date or date.today(),
+                tx_time=r.tx_time, balance=0, roll_sum_amount_7d=0,
+            )
+            if should_use_prediction(cat_id, confidence) and cat_id in valid_ids:
+                suggestions[r.row_number] = CategorySuggestion(category_id=cat_id, confidence=confidence, source="ml")
+            else:
+                unresolved.append(r)
+        if not unresolved:
+            return suggestions
+
     if not llm_api_key_configured():
-        return {}
+        return suggestions
 
     try:
         structured_llm = get_llm().with_structured_output(_CategorizationOutput)
-        result = await structured_llm.ainvoke(_build_prompt(candidates, categories))
+        result = await structured_llm.ainvoke(_build_prompt(unresolved, categories))
     except Exception:
-        logger.warning("AI category suggestion failed; falling back to no suggestions", exc_info=True)
-        return {}
+        logger.warning("AI category suggestion failed; returning whatever Tier 1 already found", exc_info=True)
+        return suggestions
 
-    valid_ids = {c.id for c in categories}
-    candidate_row_numbers = {r.row_number for r in candidates}
-    return {
-        s.row_number: CategorySuggestion(
-            category_id=s.category_id if s.category_id in valid_ids else None,
-            confidence=s.confidence,
-            merchant=s.merchant,
-        )
-        for s in result.suggestions
-        if s.row_number in candidate_row_numbers
-    }
+    unresolved_row_numbers = {r.row_number for r in unresolved}
+    for s in result.suggestions:
+        if s.row_number in unresolved_row_numbers:
+            suggestions[s.row_number] = CategorySuggestion(
+                category_id=s.category_id if s.category_id in valid_ids else None,
+                confidence=s.confidence,
+                merchant=s.merchant,
+                source="llm",
+            )
+    return suggestions
 
 
 class _SingleCategorization(BaseModel):
@@ -112,7 +145,13 @@ class _SingleCategorization(BaseModel):
 
 
 async def suggest_category_for_transaction(
-    description: str, tx_type: TxType, categories: list[Category]
+    description: str,
+    tx_type: TxType,
+    categories: list[Category],
+    *,
+    amount: int = 0,
+    tx_date: date | None = None,
+    tx_time: time | None = None,
 ) -> CategorySuggestion:
     """Single-transaction variant of suggest_categories, used by the SePay webhook
     (src/services/bank_sync.py), the agent's propose_create_transaction fallback
@@ -121,9 +160,25 @@ async def suggest_category_for_transaction(
     a CSV batch. Same fail-soft contract: returns CategorySuggestion(None, 0.0, None)
     on any missing API key, network error, or malformed model output — the caller is
     responsible for marking the transaction needs_review in that case, never for
-    dropping it."""
+    dropping it.
+
+    amount/tx_date/tx_time are optional (Tier 1's model features degrade gracefully
+    without them, same as an unmatched OS/payment-method field) — pass them when the
+    caller already has real values on hand rather than defaulting to 0/today."""
     same_type = [c for c in categories if c.type == tx_type]
-    if not same_type or not llm_api_key_configured():
+    if not same_type:
+        return CategorySuggestion(None, 0.0, None)
+
+    if get_settings().ml_categorization_enabled:
+        cat_id, confidence = predict_category(
+            description=description, amount=amount, tx_date=tx_date or date.today(), tx_time=tx_time,
+            balance=0, roll_sum_amount_7d=0,
+        )
+        valid_ids = {c.id for c in same_type}
+        if should_use_prediction(cat_id, confidence) and cat_id in valid_ids:
+            return CategorySuggestion(cat_id, confidence, source="ml")
+
+    if not llm_api_key_configured():
         return CategorySuggestion(None, 0.0, None)
 
     cat_lines = "\n".join(f'- id={c.id}, tên="{c.name}"' for c in same_type)
@@ -145,4 +200,4 @@ async def suggest_category_for_transaction(
 
     valid_ids = {c.id for c in same_type}
     category_id = result.category_id if result.category_id in valid_ids else None
-    return CategorySuggestion(category_id, result.confidence, result.merchant)
+    return CategorySuggestion(category_id, result.confidence, result.merchant, source="llm")
