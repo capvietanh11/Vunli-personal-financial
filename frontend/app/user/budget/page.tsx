@@ -23,6 +23,15 @@ function statusColor(pct: number) {
   return { bar: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-600', label: 'Tốt' };
 }
 
+// Once spent passes the limit, "Còn lại" (remaining) is the wrong word for what's
+// left of a limit.abs() used to hide the sign and keep showing "Còn lại" with a
+// positive-looking number even over budget -- misleading, flagged in review 08-23.
+function remainingInfo(limit: number, spent: number) {
+  const diff = limit - spent;
+  if (diff < 0) return { label: 'Đã vượt', amount: fmt(-diff), overBudget: true };
+  return { label: 'Còn lại', amount: fmt(diff), overBudget: false };
+}
+
 function CreateBudgetModal({
   categories, period, budget, onClose, onSaved,
 }: { categories: Category[]; period: string; budget?: Budget; onClose: () => void; onSaved: () => void }) {
@@ -211,6 +220,7 @@ export default function Budget() {
           (() => {
             const pct = overallBudget.limit_amount ? Math.round((overallBudget.spent / overallBudget.limit_amount) * 100) : 0;
             const st = statusColor(pct);
+            const rem = remainingInfo(overallBudget.limit_amount, overallBudget.spent);
             return (
               <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-5 hover-lift transition-fast">
                 <div className="flex items-start justify-between mb-3">
@@ -229,7 +239,7 @@ export default function Budget() {
                 </div>
                 <div className="flex justify-between text-xs text-slate-400 mt-2">
                   <span>Đã chi: {fmt(overallBudget.spent)}</span>
-                  <span>Còn lại: {fmt(Math.abs(overallBudget.limit_amount - overallBudget.spent))}</span>
+                  <span className={rem.overBudget ? 'text-red-500 font-semibold' : ''}>{rem.label}: {rem.amount}</span>
                 </div>
               </div>
             );
@@ -269,7 +279,10 @@ export default function Budget() {
             </div>
             <div className="flex justify-between text-xs text-slate-400 mt-2">
               <span>Đã chi: {fmt(totalSpent)}</span>
-              <span>Còn lại: {fmt(totalBudget - totalSpent)}</span>
+              {(() => {
+                const rem = remainingInfo(totalBudget, totalSpent);
+                return <span className={rem.overBudget ? 'text-red-500 font-semibold' : ''}>{rem.label}: {rem.amount}</span>;
+              })()}
             </div>
           </div>
 
@@ -296,6 +309,7 @@ export default function Budget() {
             {budgets.map(b => {
               const pct = b.limit_amount ? Math.round((b.spent / b.limit_amount) * 100) : 0;
               const st = statusColor(pct);
+              const rem = remainingInfo(b.limit_amount, b.spent);
               return (
                 <div key={b.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 hover:border-emerald-200 transition-fast hover-lift">
                   <div className="flex items-center justify-between mb-3">
@@ -324,15 +338,15 @@ export default function Budget() {
                       <p className="font-semibold text-slate-500 mt-0.5">{pct}%</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-slate-400">Còn lại</p>
-                      <p className={`font-bold mt-0.5 font-mono ${b.limit_amount - b.spent < 0 ? 'text-red-500' : 'text-emerald-600'}`}>{fmt(Math.abs(b.limit_amount - b.spent))}</p>
+                      <p className="text-slate-400">{rem.label}</p>
+                      <p className={`font-bold mt-0.5 font-mono ${rem.overBudget ? 'text-red-500' : 'text-emerald-600'}`}>{rem.amount}</p>
                     </div>
                   </div>
 
                   {pct >= 100 && (
                     <div className="mt-3 p-2 rounded-lg bg-red-50 border border-red-200 flex items-center gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
-                      <p className="text-xs text-red-500">Đã vượt {fmt(b.spent - b.limit_amount)}</p>
+                      <p className="text-xs text-red-500">Đã vượt ngân sách danh mục này</p>
                     </div>
                   )}
                 </div>
