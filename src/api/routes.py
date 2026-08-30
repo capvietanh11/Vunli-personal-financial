@@ -1463,16 +1463,21 @@ async def _session_messages_out(db: AsyncSession, session_id: int) -> list[ChatM
     row_proposal_ids = {row.id: json.loads(row.proposal_ids_json) if row.proposal_ids_json else [] for row in rows}
     all_proposal_ids = {pid for ids in row_proposal_ids.values() for pid in ids}
     approvals: dict[int, str] = {}
+    result_transaction_ids: dict[int, int | None] = {}
     if all_proposal_ids:
         audit_rows = (await db.scalars(select(AuditLog).where(AuditLog.id.in_(all_proposal_ids)))).all()
         approvals = {a.id: a.approval for a in audit_rows}
+        result_transaction_ids = {a.id: a.result_transaction_id for a in audit_rows}
 
     return [
         ChatMessageOut(
             id=row.id,
             role=row.role,
             content=row.content,
-            proposals=[ProposalRef(id=pid, approval=approvals.get(pid)) for pid in row_proposal_ids[row.id]],
+            proposals=[
+                ProposalRef(id=pid, approval=approvals.get(pid), result_transaction_id=result_transaction_ids.get(pid))
+                for pid in row_proposal_ids[row.id]
+            ],
             feedback=row.feedback,
             created_at=row.created_at,
             citations=_deserialize_citations(row.citations_json),

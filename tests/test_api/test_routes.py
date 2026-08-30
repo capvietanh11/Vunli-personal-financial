@@ -2260,10 +2260,59 @@ async def test_chat_session_messages_reflect_current_proposal_approval(client_wi
         session_id, proposal_id = chat_session.id, proposal.id
 
     r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
-    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "pending"}]
+    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "pending", "result_transaction_id": None}]
 
     r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
     assert r.status_code == 200
 
     r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
-    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "approved"}]
+    # create_goal, not create_transaction — no transaction is ever created for it.
+    assert r.json()[0]["proposals"] == [{"id": proposal_id, "approval": "approved", "result_transaction_id": None}]
+
+
+@pytest.mark.asyncio
+async def test_chat_session_messages_expose_result_transaction_id_after_approval(client_with_db):
+    """The "Xem giao dịch" link (frontend) needs the real created Transaction's id to
+    survive a reload of chat history, not just the live approve response."""
+    from sqlalchemy import select
+
+    from src.db.models import ActionSource, ApprovalStatus, AuditLog, ChatMessage, ChatRole, ChatSession, Transaction
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        chat_session = ChatSession(user_id=1)
+        session.add(chat_session)
+        await session.flush()
+
+        proposal = AuditLog(
+            user_id=1,
+            action="Ghi nhận giao dịch",
+            source=ActionSource.ai_agent,
+            approval=ApprovalStatus.pending,
+            action_payload=(
+                '{"type": "create_transaction", "tx_date": "2025-08-05", "description": "Ăn trưa", '
+                '"tx_type": "chi", "amount": 50000, "category_id": 1, "note": null}'
+            ),
+        )
+        session.add(proposal)
+        await session.flush()
+
+        session.add(
+            ChatMessage(
+                user_id=1, session_id=chat_session.id, role=ChatRole.ai,
+                content="Đã tạo đề xuất, vui lòng phê duyệt.", proposal_ids_json=f"[{proposal.id}]",
+            )
+        )
+        await session.commit()
+        session_id, proposal_id = chat_session.id, proposal.id
+
+    r = await client.post(f"/api/v1/proposals/{proposal_id}/approve")
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        tx_id = (await session.execute(select(Transaction))).scalar_one().id
+
+    r = await client.get(f"/api/v1/chat/sessions/{session_id}/messages")
+    assert r.json()[0]["proposals"] == [
+        {"id": proposal_id, "approval": "approved", "result_transaction_id": tx_id}
+    ]

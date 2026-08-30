@@ -291,6 +291,9 @@ class ProposalRef(BaseModel):
     # text never rewrites itself). None only if the AuditLog row somehow no longer
     # exists — audit_logs is append-only, so this shouldn't normally happen.
     approval: ApprovalStatus | None = None
+    # Set only once approved and only for a "create_transaction" proposal — powers the
+    # "Xem giao dịch" link surviving a reload, same reasoning as `approval` above.
+    result_transaction_id: int | None = None
 
 
 class ChatMessageOut(BaseModel):
@@ -570,6 +573,10 @@ class ProposalOut(BaseModel):
     approval: ApprovalStatus
     result: str
     created_at: datetime
+    # Set only once approved and only for a "create_transaction" proposal — the chat
+    # UI's "Xem giao dịch" link uses this to jump straight to the real row instead of
+    # just saying "approved" with no way to find what was actually written.
+    result_transaction_id: int | None = None
 
 
 # ---- Bank accounts (SePay sync) ----
