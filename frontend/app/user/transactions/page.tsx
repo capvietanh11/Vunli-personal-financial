@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowLeftRight, CreditCard, Link2, TrendingDown, TrendingUp, Unlink2 } from 'lucide-react';
 import {
   type Category, type Transaction, type TxType,
-  createCategory, createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
+  consumeStagedTransactionHighlight, createCategory, createTransaction, deleteTransaction, listCategories, listTransactions, updateTransaction,
 } from '@/lib/api';
 
 const fmt = (n: number) => (n < 0 ? '-' : '+') + Math.abs(n).toLocaleString('vi-VN') + 'đ';
@@ -533,7 +533,7 @@ export default function Transactions() {
   const [showAdd, setShowAdd] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [highlightedIds, setHighlightedIds] = useState<Set<number>>(new Set());
   const [linkingTx, setLinkingTx] = useState<Transaction | null>(null);
   // Suggestions a user has said "Không phải" to — session-only (not persisted), so a
   // rejected guess doesn't keep reappearing this visit but isn't remembered forever
@@ -675,16 +675,17 @@ export default function Transactions() {
       ]);
       setTxList(tx);
       setCategories(cats);
-      const pendingHighlight = sessionStorage.getItem('finmate:highlightTransactionId');
-      if (pendingHighlight) {
-        const transactionId = Number(pendingHighlight);
-        const index = tx.findIndex(item => item.id === transactionId);
+      const pendingIds = consumeStagedTransactionHighlight();
+      if (pendingIds.length > 0) {
+        // Jump to whichever page has the first staged id — good enough since callers
+        // stage ids that were just created together (same tx_date), so they land on
+        // the same page in the default newest-first sort almost always.
+        const index = tx.findIndex(item => pendingIds.includes(item.id));
         if (index >= 0) {
           setPage(Math.floor(index / TRANSACTIONS_PER_PAGE) + 1);
-          setHighlightedId(transactionId);
-          window.setTimeout(() => setHighlightedId(null), 5000);
+          setHighlightedIds(new Set(pendingIds));
+          window.setTimeout(() => setHighlightedIds(new Set()), 5000);
         }
-        sessionStorage.removeItem('finmate:highlightTransactionId');
       }
     } catch {
       if (!silent) setError('Không thể tải giao dịch. Vui lòng kiểm tra kết nối tới máy chủ.');
@@ -926,7 +927,7 @@ export default function Transactions() {
               </thead>
               <tbody>
                 {paged.map(tx => (
-                  <tr key={tx.id} className={`border-b border-slate-100 transition-all ${highlightedId === tx.id ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300' : 'hover:bg-slate-50'}`}>
+                  <tr key={tx.id} className={`border-b border-slate-100 transition-all ${highlightedIds.has(tx.id) ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300' : 'hover:bg-slate-50'}`}>
                     <td className="py-3.5 px-2 sm:px-4 text-xs text-slate-400 whitespace-nowrap">{formatDate(tx.tx_date)}</td>
                     <td className="py-3.5 px-2 sm:px-4 font-medium text-slate-900">
                       <div className="flex items-center gap-1.5 flex-wrap">
