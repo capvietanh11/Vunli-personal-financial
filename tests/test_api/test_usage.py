@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -7,6 +7,7 @@ from src.db.models import (
     AgentLog,
     AgentStatus,
     ApprovalStatus,
+    BillingCycle,
     Subscription,
     SubscriptionTier,
     SubscriptionUpgradeRequest,
@@ -96,6 +97,22 @@ async def test_request_subscription_upgrade_applies_immediately(client_with_db):
     async with session_factory() as session:
         subscription = (await session.scalars(select(Subscription))).one()
         assert subscription.tier == SubscriptionTier.plus
+        assert subscription.billing_cycle == BillingCycle.monthly
+        # Timed off the real cycle length, not a flat far-future placeholder.
+        assert subscription.current_period_end == date.today() + timedelta(days=30)
+
+
+@pytest.mark.asyncio
+async def test_request_subscription_upgrade_yearly_sets_365_day_period(client_with_db):
+    client, session_factory = client_with_db
+    r = await client.post("/api/v1/subscription/upgrade-request", json={"tier": "plus", "billing_cycle": "yearly"})
+    assert r.status_code == 200
+    assert r.json()["billing_cycle"] == "yearly"
+
+    async with session_factory() as session:
+        subscription = (await session.scalars(select(Subscription))).one()
+        assert subscription.billing_cycle == BillingCycle.yearly
+        assert subscription.current_period_end == date.today() + timedelta(days=365)
 
 
 @pytest.mark.asyncio

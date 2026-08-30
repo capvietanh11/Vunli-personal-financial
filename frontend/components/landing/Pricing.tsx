@@ -1,5 +1,9 @@
+"use client";
+
+import { useState } from "react";
 import { Check } from "lucide-react";
-import { PRICING_PLANS } from "@/lib/pricingPlans";
+import type { BillingCycle } from "@/lib/api";
+import { PRICING_PLANS, planPriceFor } from "@/lib/pricingPlans";
 
 const CTA_LABEL: Record<string, string> = {
   free: "Dùng thử miễn phí",
@@ -10,6 +14,8 @@ const CTA_LABEL: Record<string, string> = {
 const plans = PRICING_PLANS.map((p) => ({ ...p, cta: CTA_LABEL[p.tier] }));
 
 export function Pricing() {
+  const [cycle, setCycle] = useState<BillingCycle>("monthly");
+
   return (
     <div id="pricing" className="mx-auto max-w-6xl px-6 py-24">
       <div className="mx-auto mb-5 max-w-xl text-center">
@@ -24,8 +30,40 @@ export function Pricing() {
         </p>
       </div>
 
+      <div className="mb-10 flex justify-center">
+        <div className="relative inline-flex gap-0.5 rounded-full bg-slate-100 p-1">
+          <span
+            className="absolute inset-y-1 w-[calc(50%-2px)] rounded-full bg-emerald-600 shadow-[0_2px_8px_rgba(5,150,105,0.35)] transition-transform duration-200 ease-out"
+            style={{ transform: cycle === "yearly" ? "translateX(calc(100% + 4px))" : "translateX(0)" }}
+          />
+          {(["monthly", "yearly"] as const).map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCycle(c)}
+              className={
+                "relative z-10 flex items-center gap-1.5 rounded-full px-5 py-2 text-[13.5px] font-semibold transition-colors " +
+                (cycle === c ? "text-white" : "text-muted")
+              }
+            >
+              {c === "monthly" ? "Theo tháng" : "Theo năm"}
+              <span
+                className={
+                  "rounded-full px-[7px] py-px text-[11px] font-bold " +
+                  (cycle === c ? "bg-white/25 text-white" : "bg-emerald-50 text-emerald-700")
+                }
+              >
+                -17%
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:items-stretch">
-        {plans.map((plan) => (
+        {plans.map((plan) => {
+          const { price, unit, note } = planPriceFor(plan, cycle);
+          return (
           <div
             key={plan.name}
             className={
@@ -51,9 +89,10 @@ export function Pricing() {
             </div>
 
             <div className="mb-1.5 flex items-baseline gap-1">
-              <span className="text-[34px] font-extrabold tracking-tight text-navy">{plan.price}</span>
-              {plan.unit && <span className="text-sm font-medium text-muted">{plan.unit}</span>}
+              <span className="text-[34px] font-extrabold tracking-tight text-navy">{price}</span>
+              {unit && <span className="text-sm font-medium text-muted">{unit}</span>}
             </div>
+            <div className="mb-1.5 min-h-[15px] text-[12px] font-medium text-emerald-700">{note}</div>
             <div className="mb-[22px] min-h-[18px] text-[13px] text-muted">{plan.tagline}</div>
 
             <a
@@ -91,7 +130,8 @@ export function Pricing() {
               ))}
             </ul>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <p className="mt-9 text-center text-[13px] text-muted">

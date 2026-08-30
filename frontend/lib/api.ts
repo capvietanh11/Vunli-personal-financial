@@ -1102,10 +1102,12 @@ export async function getUsageSummary(): Promise<UsageSummary> {
 }
 
 export type SubscriptionTier = 'free' | 'plus' | 'pro';
+export type BillingCycle = 'monthly' | 'yearly';
 
 export interface Subscription {
   tier: SubscriptionTier;
   status: 'active' | 'expired';
+  billing_cycle: BillingCycle;
   current_period_end: string | null;
   // Only set for the tier they're relevant to — e.g. a Plus/Pro user has no
   // chat_used_today (that's a Free-only daily cap), a non-Pro user has no voice fields.
@@ -1130,9 +1132,11 @@ export async function getSubscription(): Promise<Subscription> {
 // Self-service plan switch — applies immediately (no admin approval), since there's no
 // payment gateway yet and every tier should be free to try. An admin can still override
 // a user's plan by hand via the admin accounts page (PUT /admin/users/{id}/subscription).
-export async function requestSubscriptionUpgrade(tier: SubscriptionTier): Promise<Subscription> {
+export async function requestSubscriptionUpgrade(
+  tier: SubscriptionTier, billingCycle: BillingCycle = 'monthly'
+): Promise<Subscription> {
   const subscription = await request<Subscription>('/api/v1/subscription/upgrade-request', {
-    method: 'POST', body: JSON.stringify({ tier }),
+    method: 'POST', body: JSON.stringify({ tier, billing_cycle: billingCycle }),
   });
   // Tells UserSidebarLayout's own subscription state (a separate component tree) to
   // refetch, so its tier badge doesn't keep showing the plan the user just left.
