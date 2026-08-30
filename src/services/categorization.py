@@ -23,6 +23,7 @@ existed."""
 import logging
 from dataclasses import dataclass
 from datetime import date, time
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -61,6 +62,12 @@ class CategorySuggestion:
     category_id: int | None
     confidence: float
     merchant: str | None = None
+    # Which tier produced this -- "ml" (Tier 1, src/services/ml_categorization.py) or
+    # "llm" (Tier 2). Callers with no human review step before a suggestion is committed
+    # (currently only bank_sync.py's SePay webhook) need this: the ML tier's confidence
+    # is a raw tree-leaf probability, not a calibrated correctness estimate, so it isn't
+    # trusted to auto-commit there no matter how high -- see bank_sync.py.
+    source: Literal["ml", "llm"] = "llm"
 
 
 def _build_prompt(rows: list[CsvImportRow], categories: list[Category]) -> str:
@@ -103,7 +110,7 @@ async def suggest_categories(
                 tx_time=r.tx_time, balance=0, roll_sum_amount_7d=0,
             )
             if should_use_prediction(cat_id, confidence) and cat_id in valid_ids:
-                suggestions[r.row_number] = CategorySuggestion(category_id=cat_id, confidence=confidence)
+                suggestions[r.row_number] = CategorySuggestion(category_id=cat_id, confidence=confidence, source="ml")
             else:
                 unresolved.append(r)
         if not unresolved:
@@ -126,6 +133,7 @@ async def suggest_categories(
                 category_id=s.category_id if s.category_id in valid_ids else None,
                 confidence=s.confidence,
                 merchant=s.merchant,
+                source="llm",
             )
     return suggestions
 
@@ -168,7 +176,7 @@ async def suggest_category_for_transaction(
         )
         valid_ids = {c.id for c in same_type}
         if should_use_prediction(cat_id, confidence) and cat_id in valid_ids:
-            return CategorySuggestion(cat_id, confidence)
+            return CategorySuggestion(cat_id, confidence, source="ml")
 
     if not llm_api_key_configured():
         return CategorySuggestion(None, 0.0, None)
@@ -192,4 +200,4 @@ async def suggest_category_for_transaction(
 
     valid_ids = {c.id for c in same_type}
     category_id = result.category_id if result.category_id in valid_ids else None
-    return CategorySuggestion(category_id, result.confidence, result.merchant)
+    return CategorySuggestion(category_id, result.confidence, result.merchant, source="llm")

@@ -39,6 +39,7 @@ async def test_suggest_categories_confident_ml_skips_llm_entirely(monkeypatch):
     assert result[1].category_id == 1
     assert result[1].confidence == 0.9
     assert result[1].merchant is None  # Tier 1 never extracts a merchant name
+    assert result[1].source == "ml"
 
 
 @pytest.mark.asyncio
@@ -71,6 +72,7 @@ async def test_suggest_categories_unconfident_ml_falls_through_to_llm(monkeypatc
     assert result[1].category_id == 1
     assert result[1].confidence == 0.75
     assert result[1].merchant == "Highlands Coffee"
+    assert result[1].source == "llm"
 
 
 @pytest.mark.asyncio
@@ -98,6 +100,7 @@ async def test_suggest_category_for_transaction_confident_ml_skips_llm(monkeypat
     result = await suggest_category_for_transaction("Grab xe om", TxType.chi, _CATEGORIES, amount=30000)
     assert result.category_id == 2
     assert result.confidence == 0.88
+    assert result.source == "ml"
 
 
 @pytest.mark.asyncio
