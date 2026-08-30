@@ -22,6 +22,12 @@ live app has no matching data source, documented here rather than silently guess
 category_id 1-9 from the model maps 1:1 onto this app's default Category rows (verified
 against the live DB: 1=Ăn uống ... 9=Thưởng) — no translation needed there.
 
+Out-of-distribution guard: a description matching none of the _TFIDF_KEYWORDS patterns
+gets its confidence capped at 0.30 regardless of what the tree predicts (see
+predict_category) — a decision tree always emits *some* class, so without this, an
+unrecognized description could still score a confident-looking prediction from amount/
+day features alone.
+
 Fails soft throughout: a missing/corrupt model file, or any exception during feature
 build or inference, yields (None, 0.0) — the caller's existing LLM fallback handles it
 exactly like today's "LLM found nothing" case."""
@@ -102,12 +108,18 @@ def _load_model() -> dict | None:
 def _build_features(
     artifact: dict, description: str, amount: int, tx_date: date, tx_time: time | None,
     balance: int, roll_sum_amount_7d: int,
-) -> dict[str, float]:
+) -> tuple[dict[str, float], int]:
+    """Returns (features, matched_keyword_count) — the count feeds predict_category's
+    out-of-distribution guard below, since a description matching none of the trained
+    keywords is exactly the input this model was never taught to recognize."""
     desc_lower = (description or "").lower()
     features: dict[str, float] = {}
+    matched_count = 0
 
     for name, pattern in _TFIDF_KEYWORDS:
-        features[name] = 1.0 if pattern.search(desc_lower) else 0.0
+        matched = bool(pattern.search(desc_lower))
+        features[name] = 1.0 if matched else 0.0
+        matched_count += int(matched)
 
     features["amount"] = float(abs(amount))
     features["word_count"] = float(len((description or "").split()))
@@ -134,7 +146,7 @@ def _build_features(
         if name.startswith("operating_system_") or name.startswith("payment_method_name_"):
             features.setdefault(name, 0.0)
 
-    return {name: features.get(name, 0.0) for name in artifact["selected_features"]}
+    return {name: features.get(name, 0.0) for name in artifact["selected_features"]}, matched_count
 
 
 def predict_category(
@@ -143,7 +155,14 @@ def predict_category(
 ) -> tuple[int | None, float]:
     """(category_id, confidence) from the live-computed feature set, or (None, 0.0) if the
     model isn't available or prediction fails for any reason. Caller decides what "usable"
-    means (see should_use_prediction) — this always returns the model's raw best guess."""
+    means (see should_use_prediction) — this always returns the model's raw best guess.
+
+    Out-of-distribution guard: every _TFIDF_KEYWORDS pattern missing means the description
+    has no signal this model was trained to recognize at all — the tree will still emit
+    some prediction (decision trees can't say "I don't know"), so it's capped at a
+    below-threshold confidence here rather than trusted, forcing the caller's LLM fallback
+    instead of a confident-looking guess on unfamiliar input. Caught live: an unrecognized
+    description was otherwise scored 0.67 confidence purely from amount/day features."""
     artifact = _load_model()
     if artifact is None:
         return None, 0.0
@@ -151,12 +170,17 @@ def predict_category(
     try:
         import pandas as pd
 
-        features = _build_features(artifact, description, amount, tx_date, tx_time, balance, roll_sum_amount_7d)
+        features, matched_count = _build_features(
+            artifact, description, amount, tx_date, tx_time, balance, roll_sum_amount_7d
+        )
         x_input = pd.DataFrame([features])[artifact["selected_features"]]
         proba = artifact["model"].predict_proba(x_input)[0]
         pred_idx = int(proba.argmax())
         category_id = pred_idx + 1  # model classes are 0-indexed; category_map/DB ids are 1-indexed
-        return category_id, float(proba[pred_idx])
+        confidence = float(proba[pred_idx])
+        if matched_count == 0:
+            confidence = min(confidence, 0.30)
+        return category_id, confidence
     except Exception:
         logger.warning("ML category prediction failed", exc_info=True)
         return None, 0.0

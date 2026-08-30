@@ -272,7 +272,10 @@ async def _process_normalized_transaction(
     classification_confidence: float | None = None
     merchant: str | None = None
     try:
-        suggestion = await suggest_category_for_transaction(tx.description, tx.tx_type, list(categories))
+        suggestion = await suggest_category_for_transaction(
+            tx.description, tx.tx_type, list(categories),
+            amount=abs(tx.signed_amount), tx_date=tx.tx_date, tx_time=tx.tx_time,
+        )
         category_id, classification_confidence, merchant = suggestion.category_id, suggestion.confidence, suggestion.merchant
         if category_id is None:
             classification_status = ClassificationStatus.needs_review

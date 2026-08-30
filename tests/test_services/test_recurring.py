@@ -228,7 +228,7 @@ async def test_upsert_auto_classifies_pattern_with_no_category(monkeypatch, seed
     still get an AI-suggested category on the resulting recurring-transaction proposal
     rather than being left blank."""
 
-    async def confident_suggestion(description, tx_type, categories):
+    async def confident_suggestion(description, tx_type, categories, **kwargs):
         return CategorySuggestion(1, 0.9, "Netflix")  # id=1 "Giải trí", seeded by the fixture
 
     monkeypatch.setattr("src.services.recurring.suggest_category_for_transaction", confident_suggestion)
@@ -246,7 +246,7 @@ async def test_upsert_auto_classifies_pattern_with_no_category(monkeypatch, seed
 
 @pytest.mark.asyncio
 async def test_upsert_leaves_category_blank_when_suggestion_unconfident(monkeypatch, seeded_session_factory):
-    async def unsure_suggestion(description, tx_type, categories):
+    async def unsure_suggestion(description, tx_type, categories, **kwargs):
         return CategorySuggestion(1, 0.1, None)  # below the default 0.6 threshold
 
     monkeypatch.setattr("src.services.recurring.suggest_category_for_transaction", unsure_suggestion)
