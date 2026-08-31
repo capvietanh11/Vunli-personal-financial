@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-08-31
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Anh | Yêu cầu bỏ hẳn phần ML (LightGBM phân loại giao dịch + XGBoost đánh giá rủi ro) khỏi app, dùng hoàn toàn LLM — lý do: độ chính xác ML thực tế không đạt kỳ vọng | ✅ Done | Hỏi lại riêng phần đánh giá rủi ro chi tiêu trước khi làm (2 hướng: bỏ hẳn tính năng, hay giữ tool lấy số liệu thật nhưng để LLM tự nhận xét) — Anh chọn giữ tool, bỏ mô hình. **Phân loại giao dịch**: [categorization.py](src/services/categorization.py) bỏ hẳn tầng ML (Tier 1), quay lại 100% LLM như trước khi có tầng ML — bỏ luôn field `source` trên `CategorySuggestion` và nhánh xử lý riêng cho ML ở [bank_sync.py](src/services/bank_sync.py) (không còn cần vì không còn nguồn "ml" nào nữa). **Đánh giá rủi ro**: tool `evaluate_spending_risk` ([db_tools.py](src/agents/tools/db_tools.py)) vẫn giữ nguyên phần lấy số dư ví + tốc độ chi 7 ngày + giao dịch gần nhất THẬT từ DB, nhưng bỏ lời gọi mô hình XGBoost — trả thẳng số liệu thật cho LLM tự nhận định bằng lời (không tự bịa số, không tự chấm % rủi ro cụ thể). Cập nhật lại rule trong [graph.py](src/agents/graph.py) cho khớp. Xoá hẳn `ml_categorization.py`, `ml_spending_risk.py`, 2 file model `.joblib` đã commit, cờ `ml_categorization_enabled` (không còn chỗ nào dùng), và toàn bộ test riêng cho ML. `ruff` sạch, 681 test pass (giảm đúng 13 test — 3 file test ML bị xoá, các test còn lại sửa theo hành vi mới) | - |
+
+---
+
 ## 2026-08-30
 
 | Member | Task | Status | Output | Time |

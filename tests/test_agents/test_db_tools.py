@@ -498,33 +498,18 @@ async def test_get_transaction_detail_scoped_to_owning_user(seeded_session_facto
 
 
 @pytest.mark.asyncio
-async def test_evaluate_spending_risk_reports_real_balance_and_rolling_spend(seeded_session_factory, monkeypatch):
-    def _fake_predict(**kwargs):
-        # Real balance/roll_sum_amount_7d get computed by the tool itself from the DB —
-        # asserting on them here pins down that the tool actually queried real numbers
-        # instead of passing through placeholders.
-        assert kwargs["balance"] == -65000  # fixture's one seeded transaction, no cash account yet
-        assert kwargs["roll_sum_amount_7d"] == 0  # the seeded transaction is outside the last 7 days
-        return {"risk_probability": 0.82, "risk_code": "HIGH", "risk_label": "🔴 Rủi ro cao", "is_risky": True}
-
-    monkeypatch.setattr("src.agents.tools.db_tools.predict_spending_risk", _fake_predict)
-
+async def test_evaluate_spending_risk_reports_real_balance_and_rolling_spend(seeded_session_factory):
     tools = build_finance_db_tools(user_id=1)
     result = await _tool(tools, "evaluate_spending_risk").ainvoke({})
-    assert "Rủi ro cao" in result
-    assert "82%" in result
+    # Real balance/roll_sum_7d computed by the tool from the DB — fixture has one seeded
+    # transaction, no cash account yet, and that transaction is outside the last 7 days.
     assert "-65,000" in result or "-65000" in result
+    assert "Tổng chi 7 ngày gần nhất: 0" in result
+    assert "Giao dịch gần nhất" in result
 
 
 @pytest.mark.asyncio
-async def test_evaluate_spending_risk_handles_no_transactions(seeded_session_factory, monkeypatch):
-    def _fake_predict(**kwargs):
-        assert kwargs["description"] == ""
-        assert kwargs["amount"] == 0
-        return {"risk_probability": 0.0, "risk_code": "LOW", "risk_label": "🟢 An toàn", "is_risky": False}
-
-    monkeypatch.setattr("src.agents.tools.db_tools.predict_spending_risk", _fake_predict)
-
+async def test_evaluate_spending_risk_handles_no_transactions(seeded_session_factory):
     tools = build_finance_db_tools(user_id=2)  # user_id=2 has no seeded transactions at all
     result = await _tool(tools, "evaluate_spending_risk").ainvoke({})
-    assert "An toàn" in result
+    assert "Chưa có giao dịch nào được ghi nhận" in result

@@ -75,11 +75,9 @@ async def _seed_bank_account(
         await session.commit()
 
 
-def _mock_classification(
-    monkeypatch, category_id: int | None, confidence: float, merchant: str | None = None, source: str = "llm"
-):
+def _mock_classification(monkeypatch, category_id: int | None, confidence: float, merchant: str | None = None):
     async def _fake(*args, **kwargs):
-        return CategorySuggestion(category_id, confidence, merchant, source=source)
+        return CategorySuggestion(category_id, confidence, merchant)
 
     monkeypatch.setattr("src.services.bank_sync.suggest_category_for_transaction", _fake)
 
@@ -199,9 +197,9 @@ class TestSepayWebhook:
             assert tx.category_id == 1
             assert tx.classification_status == "needs_review"
 
-    async def test_high_confidence_llm_classification_marks_classified(self, client_with_db, monkeypatch):
+    async def test_high_confidence_classification_marks_classified(self, client_with_db, monkeypatch):
         ac, session_factory = client_with_db
-        _mock_classification(monkeypatch, category_id=1, confidence=0.9, source="llm")
+        _mock_classification(monkeypatch, category_id=1, confidence=0.9)
         await _seed_bank_account(session_factory, user_id=1, account_number="0123456789", sepay_id="bank_demo_001")
 
         res = await _post_webhook(ac, _payload())
@@ -211,23 +209,6 @@ class TestSepayWebhook:
             tx = (await session.scalars(select(Transaction).where(Transaction.source == TxSource.sepay))).one()
             assert tx.category_id == 1
             assert tx.classification_status == "classified"
-
-    async def test_high_confidence_ml_classification_still_marks_needs_review(self, client_with_db, monkeypatch):
-        """Regression test: Tier 1 (ML) confidence is a raw tree-leaf probability, not a
-        calibrated correctness estimate, and the SePay webhook is the only classification
-        call site with no human review before the category is written -- so even a
-        high-confidence ML pick must never auto-commit here (see bank_sync.py)."""
-        ac, session_factory = client_with_db
-        _mock_classification(monkeypatch, category_id=1, confidence=0.9, source="ml")
-        await _seed_bank_account(session_factory, user_id=1, account_number="0123456789", sepay_id="bank_demo_001")
-
-        res = await _post_webhook(ac, _payload())
-        assert res.status_code == 200
-
-        async with session_factory() as session:
-            tx = (await session.scalars(select(Transaction).where(Transaction.source == TxSource.sepay))).one()
-            assert tx.category_id == 1  # still kept as the pre-filled guess for the reviewer
-            assert tx.classification_status == "needs_review"
 
     async def test_classification_failure_does_not_lose_transaction(self, client_with_db, monkeypatch):
         ac, session_factory = client_with_db

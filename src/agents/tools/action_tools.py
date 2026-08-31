@@ -383,8 +383,7 @@ def build_action_tools(user_id: int) -> list[BaseTool]:
             merchant: str | None = None
             if category_id is None:
                 suggestion = await suggest_category_for_transaction(
-                    description, TxType(tx_type), list(same_type_categories),
-                    amount=amount, tx_date=parsed_date,
+                    description, TxType(tx_type), list(same_type_categories)
                 )
                 merchant = suggestion.merchant
                 if suggestion.category_id is not None:

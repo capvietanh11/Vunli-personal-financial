@@ -32,7 +32,7 @@ FREE_CHAT_PER_DAY = 10
 # Rough Vietnamese speech rate used to estimate spoken duration from reply text length
 # — OpenAI's TTS endpoint returns raw audio bytes, no duration/usage figure to compute
 # an exact one from (see src/api/tts.py's cost_usd comment). Documented as an
-# estimate, not a measured cost, same discipline as ml_categorization.py's known gaps.
+# estimate, not a measured cost.
 _WORDS_PER_MINUTE_SPOKEN = 150
 _CHARS_PER_WORD_VI = 5.1
 
