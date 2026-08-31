@@ -9,6 +9,7 @@
 | Member | Task | Status | Output | Time |
 |--------|------|--------|--------|------|
 | Anh | Merge nhánh `v0` vào `anh/fix-agent`, yêu cầu không đụng nội dung nhánh `v0` và không đồng bộ log của nhánh đó | ✅ Done | `git merge origin/v0 --no-ff` (fetch trước, `origin/v0` có 21 commit mới hơn — bỏ ML dùng LLM thuần, gói năm/billing_cycle, reprice Plus/Pro 49k/99k, sửa nhãn "Còn lại") — merge sạch không conflict, KHÔNG checkout/push gì vào `v0` nên nhánh đó nguyên vẹn. Sau merge, `git checkout HEAD -- WORKLOG.md` để phục hồi lại đúng bản log của `anh/fix-agent`, loại bỏ hẳn phần log riêng của `v0` trước khi commit merge | - |
+| Anh | Yêu cầu lặp lại y hệt yêu cầu merge ở trên — `origin/v0` vừa có thêm 4 commit mới (dọn README thừa, sửa báo cáo eval, sync docs kiến trúc, kèm log riêng của `v0`) | ✅ Done | `git merge origin/v0 --no-ff` — lần này conflict đúng 1 file `WORKLOG.md` (do `v0` tự thêm log riêng vào cùng vùng), các file khác (`ARCHITECTURE.md`, `docs/architecture_diagram.md`, `docs/feedback.md`, `eval/results/report.md`, xoá `READMEP212.md`/`README_boilerplate.md`) merge sạch tự động. Giải quyết conflict bằng `git checkout --ours WORKLOG.md` (giữ đúng bản log của `anh/fix-agent`, bỏ hẳn phần log của `v0`) rồi mới commit merge — `v0` vẫn không bị đụng tới | - |
 
 ---
 
