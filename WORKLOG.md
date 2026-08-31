@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-08-31
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Anh | Merge nhánh `v0` vào `anh/fix-agent`, yêu cầu không đụng nội dung nhánh `v0` và không đồng bộ log của nhánh đó | ✅ Done | `git merge origin/v0 --no-ff` (fetch trước, `origin/v0` có 21 commit mới hơn — bỏ ML dùng LLM thuần, gói năm/billing_cycle, reprice Plus/Pro 49k/99k, sửa nhãn "Còn lại") — merge sạch không conflict, KHÔNG checkout/push gì vào `v0` nên nhánh đó nguyên vẹn. Sau merge, `git checkout HEAD -- WORKLOG.md` để phục hồi lại đúng bản log của `anh/fix-agent`, loại bỏ hẳn phần log riêng của `v0` trước khi commit merge | - |
+
+---
+
 ## 2026-08-30
 
 | Member | Task | Status | Output | Time |
