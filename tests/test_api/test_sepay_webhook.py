@@ -197,6 +197,19 @@ class TestSepayWebhook:
             assert tx.category_id == 1
             assert tx.classification_status == "needs_review"
 
+    async def test_high_confidence_classification_marks_classified(self, client_with_db, monkeypatch):
+        ac, session_factory = client_with_db
+        _mock_classification(monkeypatch, category_id=1, confidence=0.9)
+        await _seed_bank_account(session_factory, user_id=1, account_number="0123456789", sepay_id="bank_demo_001")
+
+        res = await _post_webhook(ac, _payload())
+        assert res.status_code == 200
+
+        async with session_factory() as session:
+            tx = (await session.scalars(select(Transaction).where(Transaction.source == TxSource.sepay))).one()
+            assert tx.category_id == 1
+            assert tx.classification_status == "classified"
+
     async def test_classification_failure_does_not_lose_transaction(self, client_with_db, monkeypatch):
         ac, session_factory = client_with_db
         _mock_classification_error(monkeypatch)

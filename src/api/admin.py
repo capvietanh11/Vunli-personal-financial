@@ -247,10 +247,13 @@ async def update_user_subscription(
         period_end = date.today() + timedelta(days=3650)
 
     if subscription is None:
-        subscription = Subscription(user_id=user_id, tier=payload.tier, current_period_end=period_end)
+        subscription = Subscription(
+            user_id=user_id, tier=payload.tier, billing_cycle=payload.billing_cycle, current_period_end=period_end
+        )
         db.add(subscription)
     else:
         subscription.tier = payload.tier
+        subscription.billing_cycle = payload.billing_cycle
         subscription.current_period_end = period_end
 
     # Whatever the user was asking for, an admin just acted on their plan directly --

@@ -10,6 +10,7 @@ from src.db.models import (
     AuthProvider,
     BalanceSource,
     BankConnectionStatus,
+    BillingCycle,
     ChatRole,
     ClassificationStatus,
     NotificationSeverity,
@@ -720,6 +721,7 @@ class SubscriptionOut(BaseModel):
 
     tier: SubscriptionTier
     status: SubscriptionStatus
+    billing_cycle: BillingCycle = BillingCycle.monthly
     current_period_end: date | None = None
     # Real-time quota usage, computed the same way the enforcement in
     # src/services/quota.py computes it — None for whichever fields don't apply to this
@@ -738,13 +740,18 @@ class SubscriptionOut(BaseModel):
 
 class SubscriptionUpgradeRequestIn(BaseModel):
     tier: SubscriptionTier
+    # Ignored for tier=free (nothing to bill). Determines current_period_end: today
+    # +30 days for monthly, +365 days for yearly — see request_subscription_upgrade.
+    billing_cycle: BillingCycle = BillingCycle.monthly
 
 
 class AdminSubscriptionUpdate(BaseModel):
     tier: SubscriptionTier
+    billing_cycle: BillingCycle = BillingCycle.monthly
     # None -> server picks a sensible default (no expiry tracking for free, ~10 years
     # out for a manually granted paid tier — there's no real billing cycle to expire
-    # against yet). Set explicitly only when testing an expiry-specific scenario.
+    # against yet, unlike the self-service endpoint which times it off billing_cycle).
+    # Set explicitly only when testing an expiry-specific scenario.
     current_period_end: date | None = None
 
 

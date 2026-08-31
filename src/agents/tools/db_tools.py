@@ -1,9 +1,9 @@
 import calendar
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from langchain_core.tools import BaseTool, tool
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from src.db.base import AsyncSessionLocal
 from src.db.models import Budget, Category, Goal, OverallBudget, Transaction, TxType
@@ -18,6 +18,7 @@ from src.services.analytics import (
 from src.services.injection_detection import wrap_untrusted_content
 from src.services.period import period_bounds, shift_period
 from src.services.pii import mask_pii
+from src.services.wallet import get_wallet_balance
 
 _CODE_DIGITS_RE = re.compile(r"\d+")
 
@@ -541,6 +542,53 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
             "các giai đoạn khác trong tháng)."
         )
 
+    @tool
+    async def evaluate_spending_risk() -> str:
+        """Lấy số liệu THẬT (số dư ví, tốc độ chi tiêu 7 ngày gần nhất, giao dịch gần nhất —
+        tính bằng SQL, không phải ước lượng) để TỰ nhận định bằng lời mức độ rủi ro chi
+        tiêu hiện tại — dùng khi người dùng hỏi "tôi có đang tiêu quá tay không", "có rủi
+        ro gì tháng này không", hoặc xin đánh giá mức độ an toàn tài chính hiện tại.
+
+        Chỉ được dùng ĐÚNG các con số công cụ này trả về để nhận định (ví dụ so sánh tốc
+        độ chi 7 ngày với số dư còn lại) — KHÔNG tự bịa thêm số liệu nào khác, và KHÔNG tự
+        chấm điểm % rủi ro cụ thể (không có mô hình nào tính ra con số đó). Đây là một
+        nhận định tham khảo bổ sung — KHÔNG thay thế get_spending_summary/get_budget_status
+        cho câu hỏi cần số liệu chính xác cụ thể.
+        """
+        async with AsyncSessionLocal() as session:
+            balance = await get_wallet_balance(session, user_id)
+            seven_days_ago = date.today() - timedelta(days=7)
+            roll_7d = (
+                await session.scalar(
+                    select(func.coalesce(func.sum(func.abs(Transaction.amount)), 0)).where(
+                        Transaction.user_id == user_id,
+                        Transaction.type == TxType.chi,
+                        Transaction.tx_date >= seven_days_ago,
+                    )
+                )
+                or 0
+            )
+            last_tx = (
+                await session.scalars(
+                    select(Transaction)
+                    .where(Transaction.user_id == user_id)
+                    .order_by(Transaction.tx_date.desc(), Transaction.id.desc())
+                    .limit(1)
+                )
+            ).first()
+
+        last_tx_line = (
+            f"Giao dịch gần nhất: {mask_pii(last_tx.description)} "
+            f"{'+' if last_tx.amount > 0 else ''}{last_tx.amount:,}đ vào {last_tx.tx_date}."
+            if last_tx is not None
+            else "Chưa có giao dịch nào được ghi nhận."
+        )
+        return (
+            f"Số dư ví hiện tại: {balance:,}đ. Tổng chi 7 ngày gần nhất: {roll_7d:,}đ. {last_tx_line} "
+            "Hãy tự nhận định mức độ rủi ro chi tiêu bằng lời dựa đúng trên các số liệu THẬT trên "
+            "(không bịa thêm số nào khác, không tự chấm % rủi ro cụ thể)."
+        )
+
     return [
         get_transactions,
         get_transaction_detail,
@@ -551,4 +599,5 @@ def build_finance_db_tools(user_id: int) -> list[BaseTool]:
         get_goals,
         suggest_budget_amount,
         get_spending_pattern,
+        evaluate_spending_risk,
     ]

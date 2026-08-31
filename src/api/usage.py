@@ -12,6 +12,7 @@ from src.db.models import (
     AgentStatus,
     ApprovalStatus,
     AuditLog,
+    BillingCycle,
     Subscription,
     SubscriptionStatus,
     SubscriptionTier,
@@ -49,9 +50,10 @@ async def get_subscription(db: AsyncSession = Depends(get_db), user: User = Depe
     subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
     tier = subscription.tier if subscription is not None else SubscriptionTier.free
     status = subscription.status if subscription is not None else SubscriptionStatus.active
+    billing_cycle = subscription.billing_cycle if subscription is not None else BillingCycle.monthly
     period_end = subscription.current_period_end if subscription is not None else None
 
-    out = SubscriptionOut(tier=tier, status=status, current_period_end=period_end)
+    out = SubscriptionOut(tier=tier, status=status, billing_cycle=billing_cycle, current_period_end=period_end)
     if tier == SubscriptionTier.free:
         out.chat_used_today = await get_today_chat_count(db, user.id)
         out.chat_limit_today = FREE_CHAT_PER_DAY
@@ -72,16 +74,30 @@ async def request_subscription_upgrade(
     """Self-service plan switch — applies immediately, no admin approval gate. There's
     no payment gateway yet, so every tier is free to try; this lets any user switch
     between Free/Plus/Pro at will to experience the full product instead of waiting on
-    PUT /admin/users/{id}/subscription (still there for an admin to override by hand)."""
+    PUT /admin/users/{id}/subscription (still there for an admin to override by hand).
+
+    current_period_end is timed off the chosen billing_cycle (today +30d for monthly,
+    +365d for yearly) rather than a flat far-future date — there's still no real
+    recurring billing behind it (nothing auto-renews or auto-expires), but the date
+    itself is honest about what a real monthly vs. yearly plan would cover."""
     subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
     old_value = subscription.tier.value if subscription is not None else SubscriptionTier.free.value
 
-    period_end = None if payload.tier == SubscriptionTier.free else date.today() + timedelta(days=3650)
+    if payload.tier == SubscriptionTier.free:
+        period_end = None
+    elif payload.billing_cycle == BillingCycle.yearly:
+        period_end = date.today() + timedelta(days=365)
+    else:
+        period_end = date.today() + timedelta(days=30)
+
     if subscription is None:
-        subscription = Subscription(user_id=user.id, tier=payload.tier, current_period_end=period_end)
+        subscription = Subscription(
+            user_id=user.id, tier=payload.tier, billing_cycle=payload.billing_cycle, current_period_end=period_end
+        )
         db.add(subscription)
     else:
         subscription.tier = payload.tier
+        subscription.billing_cycle = payload.billing_cycle
         subscription.current_period_end = period_end
 
     # Resolve any request left pending from before self-service went instant, so it
@@ -102,7 +118,9 @@ async def request_subscription_upgrade(
         actor_user_id=user.id,
         action="Tự đổi gói subscription (demo, không cần admin duyệt)",
         old_value=old_value,
-        new_value=payload.tier.value,
+        new_value=f"{payload.tier.value} ({payload.billing_cycle.value})"
+        if payload.tier != SubscriptionTier.free
+        else payload.tier.value,
         source=ActionSource.user,
         approval=ApprovalStatus.approved,
         result="success",

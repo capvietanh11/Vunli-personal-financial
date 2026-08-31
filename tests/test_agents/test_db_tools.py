@@ -495,3 +495,21 @@ async def test_get_transaction_detail_scoped_to_owning_user(seeded_session_facto
     tools = build_finance_db_tools(user_id=2)
     result = await _tool(tools, "get_transaction_detail").ainvoke({"code": "GD1"})
     assert "Không tìm thấy giao dịch" in result
+
+
+@pytest.mark.asyncio
+async def test_evaluate_spending_risk_reports_real_balance_and_rolling_spend(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=1)
+    result = await _tool(tools, "evaluate_spending_risk").ainvoke({})
+    # Real balance/roll_sum_7d computed by the tool from the DB — fixture has one seeded
+    # transaction, no cash account yet, and that transaction is outside the last 7 days.
+    assert "-65,000" in result or "-65000" in result
+    assert "Tổng chi 7 ngày gần nhất: 0" in result
+    assert "Giao dịch gần nhất" in result
+
+
+@pytest.mark.asyncio
+async def test_evaluate_spending_risk_handles_no_transactions(seeded_session_factory):
+    tools = build_finance_db_tools(user_id=2)  # user_id=2 has no seeded transactions at all
+    result = await _tool(tools, "evaluate_spending_risk").ainvoke({})
+    assert "Chưa có giao dịch nào được ghi nhận" in result
