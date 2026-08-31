@@ -6,30 +6,40 @@
 graph TB
     User([Người dùng]) -->|HTTPS, JWT cookie| UI[Next.js 15 Frontend<br/>React 19 + Tailwind v4]
     UI -->|REST /api/v1| MW[Correlation-ID + CORS middleware]
+    SePayHook([SePay webhook<br/>ngân hàng thật báo giao dịch]) -->|HTTPS, HMAC signature| MW
 
     subgraph Backend["FastAPI Backend"]
-        MW --> Routes[API Routes<br/>chat · transactions · budgets · goals ·<br/>recurring · admin · auth · csv_import · ocr]
+        MW --> Routes[API Routes<br/>chat · transactions · budgets · goals · recurring ·<br/>bank_accounts/sepay/bankhub · ocr · usage · auth]
+        Routes -->|role=admin, RBAC-gated| Admin[Admin routes<br/>super_admin / reviewer / read_only]
         Routes --> Agent[LangGraph Agent<br/>create_react_agent, 1 instance / user]
-        Agent --> LLM[Gemini 3.1 Flash Lite<br/>langchain-google-genai]
+        Agent --> LLM[LLM via LLM_PROVIDER<br/>production: OpenAI gpt-4o-mini]
         Agent --> Tools[Agent Tools]
-        Tools --> DBTools[DB read tools<br/>get_spending_summary, get_budget_status,<br/>forecast_spending, get_goals]
+        Tools --> DBTools[DB read tools<br/>get_spending_summary, get_budget_status,<br/>forecast_spending, get_goals, evaluate_spending_risk]
         Tools --> HITL[propose_* tools<br/>never write directly]
-        Tools --> RAG[search_knowledge]
-        Tools --> WebT[research_web<br/>Gemini Search grounding]
+        Tools --> RAG[search_knowledge<br/>ChromaDB RAG]
+        Tools --> WebT[research_web<br/>Tavily search, real citations]
         Tools --> Scenario[simulate_scenario<br/>what-if goal simulator]
         Tools --> Widgets[UI widget tools<br/>chart_* / dashboard_summary / budget_card]
+        Routes --> OCR[OCR hoá đơn<br/>Vision model to proposal, HITL]
+        BankSync[bank_sync service<br/>LLM phân loại, chưa chắc to hàng đợi admin]
         Recurring[Recurring-transaction detector<br/>date-gap + amount math, code only]
         Alerts[Alert scheduler<br/>DB/LLM health + error-rate threshold]
+        Quota[Subscription tier + quota check<br/>Free/Plus/Pro — tracked, not yet enforced]
     end
 
-    DBTools --> DB[(SQLite dev /<br/>PostgreSQL prod)]
+    MW --> BankSync
+    BankSync --> DB[(SQLite dev /<br/>PostgreSQL prod)]
+    OCR --> DB
+    DBTools --> DB
     HITL -->|INSERT pending| DB
-    RAG --> Vector[(ChromaDB<br/>Gemini embeddings)]
-    WebT -.->|grounded search| Google[(Google Search)]
+    RAG --> Vector[(ChromaDB<br/>Gemini/OpenAI embeddings)]
+    WebT -.->|HTTPS API| TavilyAPI[(Tavily Search API)]
     Routes -->|after CSV import confirm| Recurring
     Recurring --> DB
+    Routes --> Quota
+    Quota --> DB
     Alerts --> DB
-    Alerts -->|threshold breach| SMTP[[SMTP email alert]]
+    Alerts -->|threshold breach| Email[[Email alert<br/>SMTP dev / Resend prod]]
     UI -->|approve/reject| Routes
 ```
 
@@ -116,9 +126,11 @@ graph LR
 | Frontend | Next.js 15 + React 19 + Tailwind v4 | UI, real-time chat widgets (chart/dashboard/budget-card/goal-simulator), admin portal |
 | Backend | FastAPI + Uvicorn | REST API, auth, HITL orchestration, correlation-ID middleware |
 | Agent | LangGraph `create_react_agent` | Tool-calling ReAct loop, 1 cached instance per user |
-| LLM | Gemini 3.1 Flash Lite (`langchain-google-genai`) | Chat + tool-calling + Google Search grounding |
-| Database | SQLite (dev) / PostgreSQL (prod-ready) | `users`, `transactions`, `budgets`, `goals`, `recurring_transactions`, `agent_logs`, `agent_tool_calls`, `audit_logs`, `notifications` |
-| Vector Store | ChromaDB + Gemini embeddings | RAG over 8 hand-authored personal-finance docs (`knowledge_base/`) |
+| LLM | Configurable via `LLM_PROVIDER` (OpenAI / Gemini / OpenAI-compatible); production runs OpenAI `gpt-4o-mini` | Chat + tool-calling; `research_web` uses Tavily (not the chat LLM) for real, cited web grounding |
+| Bank sync | SePay webhook, HMAC-verified | Real bank transactions land within seconds; LLM-classified, low-confidence results route to an admin review queue instead of auto-committing |
+| Database | PostgreSQL (default, what's actually deployed) / SQLite (still supported, used by the test suite) | 22 tables — `users`, `transactions`, `budgets`, `goals`, `subscriptions`, `bank_accounts`, `recurring_transactions`, `agent_logs`, `agent_tool_calls`, `audit_logs`, `notifications`, `system_settings`, `alert_history`, and more — full ER diagram in [`ARCHITECTURE.md`](../ARCHITECTURE.md#entity-relationship-diagram) |
+| Subscriptions | `subscriptions` + `system_settings`-backed quota | Free/Plus/Pro tiers, admin-editable limits — usage tracked and shown for real, enforcement deliberately a no-op until a real payment gateway exists |
+| Vector Store | ChromaDB + Gemini embeddings (configurable to OpenAI) | RAG over 8 hand-authored personal-finance docs (`knowledge_base/`) |
 | Observability | Custom (`src/services/health.py`, `cost.py`, `tool_tracking.py`, `alerts.py`, `request_context.py`) | Live health checks, per-request cost, per-tool latency/success, correlation IDs, threshold email alerts |
 | Migrations | Alembic | Schema versioned, applied via `alembic upgrade head` |
 
@@ -135,8 +147,9 @@ graph LR
     end
     FE -->|REST| BE
     BE --> DBC
-    BE -.->|API calls| Gemini[(Gemini API)]
-    BE -.->|SMTP| Mail[(Email — OTP + alerts)]
+    BE -.->|chat + web search| OpenAI[(OpenAI API)]
+    BE -.->|embeddings only| Gemini[(Gemini API)]
+    BE -.->|SMTP by default locally| Mail[(Email — OTP + alerts)]
 ```
 
 Production (Railway, live — see [`README.md`](../README.md#live-demo)): 3 independent services (frontend, backend, managed Postgres), full diagram + rationale in [`ARCHITECTURE.md`](../ARCHITECTURE.md#deployment-architecture).
