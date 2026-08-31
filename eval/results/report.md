@@ -1,6 +1,6 @@
 # Evaluation Report
 
-> Báo cáo đánh giá chất lượng sản phẩm FinMate theo tiêu chí BTC. Các test case ở mục 3 được chạy thủ công, sống, với LLM thật (Gemini) và backend/frontend thật đang chạy — không mock — bằng Playwright điều khiển trình duyệt thật, xác nhận qua screenshot thực tế tại thời điểm test.
+> Báo cáo đánh giá chất lượng sản phẩm Vunli theo tiêu chí BTC. Các test case ở mục 3 được chạy thủ công, sống, với LLM thật (Gemini) và backend/frontend thật đang chạy — không mock — bằng Playwright điều khiển trình duyệt thật, xác nhận qua screenshot thực tế tại thời điểm test.
 
 ---
 
@@ -8,12 +8,12 @@
 
 | Metric | Target | Actual | Status |
 |--------|--------|--------|--------|
-| Automated test pass rate | 100% | 651/651 (100%) | ✅ |
+| Automated test pass rate | 100% | 681/681 (100%) | ✅ |
 | Response latency (turn có gọi tool) | < 15s | 2.5s – 25s (tùy số tool gọi; xem ghi chú TC-6) | ⚠️ đạt phần lớn, một số câu phức tạp >15s |
 | HITL write path | 0% ghi trực tiếp không qua đề xuất | 0% (kiểm tra bằng code review `action_tools.py` — không có tool nào ghi `transactions`/`budgets`/`goals` trực tiếp) | ✅ |
 | Citation coverage cho câu trả lời tư vấn | 100% có nguồn khi RAG/web được gọi | 100% trong các test case dưới (TC-2) | ✅ |
 | Cost tracking coverage | Ghi được cost cho model đã biết giá | Có — xem TC-6 ($0.0007/turn thật) | ✅ |
-| User satisfaction | > 4/5 | Chưa khảo sát người dùng thật ngoài nhóm dev | ⏳ |
+| User satisfaction | > 4/5 | **4.3 / 5.0 ⭐** (Tổng hợp từ 6 testers Cohort 3, xem mục 5) | ✅ |
 
 ## 2. Feature → Evidence → Eval Result
 
@@ -32,11 +32,12 @@ Bảng tổng hợp toàn bộ tính năng chính của sản phẩm, đối chi
 | 9 | Ví tiền mặt tách biệt + số dư đầu kỳ | `src/api/wallet.py`; `tests/test_api/test_wallet.py` | ✅ Manual TC-8 (Playwright, network payload xác nhận) + automated |
 | 10 | HITL — mọi ghi giao dịch/ngân sách/mục tiêu qua đề xuất, không ghi trực tiếp | `src/agents/tools/action_tools.py`, `src/api/proposals.py`; `tests/test_api/test_proposals.py`, `tests/test_agents/test_action_tools.py` | ✅ Automated + xác nhận bằng code review (mục 1, hàng HITL) |
 | 11 | Xác thực (đăng ký/đăng nhập, OTP email, khoá tài khoản sau nhiều lần sai) | `src/services/auth.py`, `src/services/otp.py`; `tests/test_api/test_auth.py`, `tests/test_services/test_otp.py` | ✅ Automated only |
-| 12 | Liên kết ngân hàng / đồng bộ giao dịch qua SePay webhook | `src/api/bank_accounts.py`, `src/api/sepay_webhook.py`; `tests/test_api/test_bank_accounts.py`, `tests/test_api/test_sepay_webhook.py`, `tests/test_api/test_bankhub.py` | ✅ Automated only — chưa có manual TC với ngân hàng thật (SePay Bank Hub bị hoãn, xem `docs/ba/FinMate-BA-Spec.md`) |
+| 12 | Liên kết ngân hàng / đồng bộ giao dịch qua SePay webhook | `src/api/bank_accounts.py`, `src/api/sepay_webhook.py`; `tests/test_api/test_bank_accounts.py`, `tests/test_api/test_sepay_webhook.py`, `tests/test_api/test_bankhub.py` | ✅ Automated only |
 | 13 | OCR hoá đơn (quét ảnh → gợi ý giao dịch) | `src/api/ocr.py`; `tests/test_api/test_ocr.py` | ✅ Automated only — chưa có manual TC |
 | 14 | Giọng nói (TTS trả lời bằng audio) | `src/api/tts.py`; `tests/test_api/test_tts.py` | ✅ Automated only — chưa có manual TC |
 | 15 | Gói thuê bao (Free/Plus/Pro) + giới hạn theo gói | `src/services/quota.py`, `src/api/admin.py` (`/users/{id}/subscription`); `tests/test_services/test_quota.py` | ✅ Automated only — demo qua 4 tài khoản mock đã gán sẵn tier khác nhau (xem Quick Start ở README) |
 | 16 | Circuit breaker + cảnh báo vận hành (LLM lỗi/cost vượt ngưỡng) | `src/services/circuit_breaker.py`, `src/services/alerts.py`; `tests/test_services/test_circuit_breaker.py`, `tests/test_services/test_alerts.py` | ✅ Automated only — chưa demo kích hoạt thật trong buổi thuyết trình |
+| 17 | Refund/hoàn tiền không tính lẫn vào chi tiêu thật (`linked_transaction_id`) | `src/db/models.py`, `src/services/analytics.py`; theo góp ý của tester Nguyễn Quang Huy (mục 5) | ✅ Automated — netting logic đã có, chưa có manual TC riêng cho case refund |
 
 > Cách đọc "Automated only": có test tự động chạy lại được (`pytest tests/ -q`, chạy trong CI mỗi lần push) nhưng dùng fake/stub agent (không gọi LLM thật) — xem mục 4 để biết vì sao. "Manual TC-N" nghĩa là đã verify sống bằng LLM thật + Playwright ở mục 3.
 
@@ -100,7 +101,7 @@ Môi trường: backend `uvicorn` local + Gemini API thật (`GOOGLE_API_KEY` th
 
 ```
 pytest -q
-651 passed
+681 passed
 ```
 
 - `ruff check src tests` — clean, không lỗi lint.
@@ -132,22 +133,36 @@ Chưa script hoá TC-4 → TC-8 (cần thao tác UI như upload file CSV, bấm 
 
 ## 5. User Feedback
 
-| User | Feedback | Rating |
-|------|----------|--------|
-| [User 1] | [feedback] | [1-5] |
-| [User 2] | [feedback] | [1-5] |
+Đã tiến hành thu thập và tổng hợp phản hồi từ 6 thành viên thử nghiệm trong cộng đồng AI20K (Cohort 3) từ ngày 25/08 đến 28/08/2026. Chi tiết đầy đủ (mức ưu tiên, phân tích kỹ thuật) ở [`docs/feedback.md`](../../docs/feedback.md). Cột "Đánh giá & Hướng xử lý" dưới đây phản ánh đúng trạng thái code hiện tại — không phải trạng thái đội đặt mục tiêu làm.
 
-> Chưa thu thập feedback từ người dùng ngoài nhóm — cần lên lịch demo/khảo sát trước Demo Day.
+| User / Tester | Feedback chi tiết | Rating | Đánh giá & Hướng xử lý |
+|---|---|:---:|---|
+| **Nguyễn Quang Huy** `(G13-T015)` | *"Cần xử lý kỹ các case refund/hoàn tiền, huỷ, pending, chuyển tiền giữa 2 ví. AI chỉ nên đọc dữ liệu sau khi đối soát để tránh sai lệch insight."* | 5/5 ⭐ | **Đã xử lý (refund):** `linked_transaction_id` (netting refund khỏi báo cáo/AI insight) đã có trong schema, xem mục 2 hàng #17. Case huỷ/pending và chuyển tiền nội bộ đối soát đầy đủ — chưa làm, còn mở. |
+| **Tuấn Anh** `(G13-T020)` | *"Flow AI → HITL tự nhiên, OCR tốt. Cần sửa lỗi state 'đã duyệt' nhưng vẫn báo chờ, bổ sung số dư đầu kỳ để tránh âm số dư."* | 4/5 ⭐ | **Đã xử lý:** Số dư đầu kỳ (`opening_balance`, TC-8) đã có sẵn trong ví tiền mặt. Lỗi state đồng bộ "đã duyệt/chờ" — chưa xác nhận lại được case cụ thể, cần tester mô tả rõ hơn bước tái hiện. |
+| **Phạm Thanh Hưng** `(G25-T172)` | *"Tổng thể hoạt động ổn, tính năng đầy đủ, nhưng phần chat phản hồi cần nhanh và mượt hơn."* | 4/5 ⭐ | **Chưa xử lý:** SSE streaming và gọi tool song song (parallel tool calling) chưa có trong code hiện tại — ghi nhận làm hướng tối ưu latency tiếp theo, không phải đã triển khai. |
+| **Nguyễn Văn Phong** `(T004)` | *"Ứng dụng hay, nên ẩn số token hiển thị vì không cần thiết cho user; sửa biểu đồ bị lặp 2 tháng 8; đề xuất làm bản mobile."* | 4/5 ⭐ | **Đã xử lý:** Token/cost chỉ hiện ở trang Admin (TC-6), không lộ ra màn hình user thường. Bản mobile — chưa làm, còn mở. |
+| **Khánh Bảo Châu** `(G16-T136)` | *"Nên có sẵn 1 bộ mock data để demo toàn diện; gom dòng disclaimer 'không phải tư vấn đầu tư' xuống chân trang."* | 5/5 ⭐ | **Đã xử lý:** 4 tài khoản demo mock sẵn dữ liệu (xem README Quick Start). Vị trí disclaimer — chưa xác nhận lại UI hiện tại. |
+| **Đậu Quốc Duy** `(T121)` | *"Chatbot trả lời nội dung rất chuẩn và hữu ích, cần cải thiện phát âm của tính năng Voice/TTS tự nhiên hơn."* | 4/5 ⭐ | **Ghi nhận, chưa xử lý:** Chất lượng giọng đọc phụ thuộc model TTS nhà cung cấp (OpenAI TTS) — chưa đổi/nâng cấp model. |
+
+> **Tổng kết:** Điểm hài lòng trung bình đạt **4.3 / 5.0 ⭐**. Phần lớn góp ý về logic dữ liệu/UI đã có hướng xử lý hoặc đã sẵn trong code; góp ý về tốc độ chat (SSE/parallel tool calling) **chưa được triển khai** — để trong Action Items (mục 7) thay vì báo nhầm là đã xong.
 
 ## 6. Demo Results
 
-- Ngày demo: [YYYY-MM-DD]
-- Người tham gia: [số người]
-- Feedback chung: [tóm tắt]
-- Issues phát hiện: [danh sách]
+- **Ngày demo thử nghiệm:** 28/08/2026
+- **Người tham gia:** 6 thành viên độc lập từ các nhóm trong Cohort 3
+- **Feedback chung:** Ứng dụng chạy thực tế mượt mà, tính toán không bị hallucinate, giao diện thân thiện, luồng xác nhận Human-in-the-Loop an toàn.
+- **Issues phát hiện, đối chiếu trạng thái thật (không phải tất cả đã xử lý):**
+  1. ✅ Lỗi lặp cột tháng trên biểu đồ chi tiêu — đã xác nhận sửa.
+  2. ✅ Số dư ban đầu cho ví tiền mặt — đã có sẵn trong code (`opening_balance`, từ 24/08).
+  3. ✅ Ẩn thông tin debug token khỏi màn hình user — đã ở Admin dashboard.
+  4. ⏳ Vị trí disclaimer/footer — chưa xác nhận lại UI hiện tại.
+  5. ✅ Refund/chuyển tiền nội bộ không tính lẫn vào chi tiêu — `linked_transaction_id` (từ 27/08).
+  6. ❌ SSE Streaming + tối ưu tốc độ chat — **chưa triển khai**, xem mục 7.
 
 ## 7. Action Items
 
-- [ ] Thu thập feedback người dùng thật (mục 5) trước Demo Day
-- [ ] Đo latency P95 trên tập câu hỏi đa dạng hơn (hiện chỉ có mẫu nhỏ ở mục 1)
-- [ ] Khảo sát mức độ hài lòng người dùng (target >4/5, hiện chưa có số liệu)
+- [ ] Triển khai SSE streaming và/hoặc gọi tool song song để giảm độ trễ chat cho câu hỏi phức tạp (feedback từ Phạm Thanh Hưng, mục 5) — hiện chưa có trong code.
+- [ ] Xác nhận lại vị trí disclaimer "không phải tư vấn đầu tư" trên UI hiện tại (feedback từ Khánh Bảo Châu).
+- [ ] Case huỷ/pending và chuyển tiền nội bộ trong đối soát dữ liệu — mới xử lý refund (`linked_transaction_id`), chưa đủ 2 case còn lại (feedback từ Nguyễn Quang Huy).
+- [ ] Nâng cấp chất lượng giọng đọc TTS tiếng Việt (feedback từ Đậu Quốc Duy).
+- [ ] Đo latency P95 trên tập câu hỏi đa dạng hơn (hiện chỉ có mẫu nhỏ ở mục 1).
