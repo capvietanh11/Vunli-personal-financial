@@ -55,18 +55,18 @@ See [`docs/architecture_diagram.md`](docs/architecture_diagram.md) for the agent
 - **Agent Type:** ReAct (`langgraph.prebuilt.create_react_agent`) — the model decides which tool to call each turn, one cached agent instance per user (`@lru_cache` on `get_agent(user_id)`).
 - **State:** Standard LangGraph message-list state; conversation history persisted in `chat_messages` and replayed (last 20 messages) as context on every turn.
 - **Tools** (`src/agents/tools/`):
-  - **Read-only, DB-computed:** `get_transactions`, `get_spending_summary`, `get_budget_status`, `forecast_spending`, `get_goals`, `get_spending_pattern`, `suggest_budget_amount` — all compute via SQL/Python, never LLM arithmetic.
-  - **HITL write proposals:** `propose_create_transaction`, `propose_create_goal` — insert a `pending` row in `audit_logs`, never write the real table directly; the user must approve in the chat UI before anything is applied.
-  - **Direct writes (no HITL):** `create_or_update_budget` (category-specific when `category_name` is given, overall budget when left empty) — apply immediately (a budget is a tracked limit, not a money movement) and still log an already-`approved` `audit_logs` row for the same admin visibility, plus render a budget-status widget as confirmation.
+  - **Read-only, DB-computed:** `get_transactions`, `get_transaction_detail`, `get_spending_summary`, `get_multi_month_summary`, `get_budget_status`, `forecast_spending`, `get_goals`, `get_spending_pattern`, `suggest_budget_amount` — all compute via SQL/Python, never LLM arithmetic. `evaluate_spending_risk` is the one qualitative exception: it hands the model real numbers (wallet balance, 7-day spend rate, most recent transaction, all SQL-computed) and lets it *describe* the risk in words — explicitly barred by its own docstring from inventing extra numbers or a fabricated risk percentage (see "Từng thử ML" in the pitch deck for why this tool no longer has an ML model behind it).
+  - **HITL write proposals:** `propose_create_transaction`, `propose_create_goal`, `propose_create_category` — insert a `pending` row in `audit_logs`, never write the real table directly; the user must approve in the chat UI before anything is applied.
+  - **Direct writes (no HITL):** `create_or_update_budget` (category-specific when `category_name` is given, overall budget when left empty) and `contribute_to_goal` — apply immediately (a budget is a tracked limit and a goal contribution is a progress number, neither moves real money) and still log an already-`approved` `audit_logs` row for the same admin visibility, plus render a confirmation widget.
   - **RAG/web:** `search_knowledge` (ChromaDB + Gemini embeddings over `knowledge_base/`, hybrid rerank of vector similarity + lexical term overlap, and a relevance-score floor so an off-topic query returns nothing instead of padding out to k regardless of quality), `research_web` (Tavily searches — one fast HTTP call, ~1-2s, provider-independent — then `WEB_RESEARCH_MODEL`, decoupled from `LLM_PROVIDER`, writes the grounded Vietnamese answer from Tavily's results; real citations either way). Replaced OpenAI's built-in `web_search_preview` tool, which averaged ~8.75s/call since every attempt paid for a full model completion loop around the search itself, not just the search. Both RAG/web tools persist every query + outcome to `rag_query_logs` (see Observability) because they fail soft — a zero-result call still looks like a successful `AgentToolCall`.
-  - **Memory & personalization:** `remember_preference` (durable qualitative facts the user shares, e.g. a savings goal's real motivation — never a financial number, those are always recomputed live) and `set_payday_and_salary` (manual override for payday/expected income, since recurring-income detection only ever fires from a CSV import and misses most users otherwise).
+  - **Memory & personalization:** `remember_preference` (durable qualitative facts the user shares, e.g. a savings goal's real motivation — never a financial number, those are always recomputed live), `set_payday_and_salary` (manual override for payday/expected income, since recurring-income detection only ever fires from a CSV import and misses most users otherwise), and `analyze_spending_personality` (a DB-computed spending-behavior summary over N months, rendered as a widget — same "describe real numbers, don't invent new ones" discipline as `evaluate_spending_risk`).
   - **What-if:** `simulate` (safe arithmetic on user-supplied numbers only), `simulate_scenario` (goal what-if projection from real recent spending averages).
-  - **UI artifacts:** `chart_spending_by_category`, `chart_income_vs_expense`, `chart_goal_progress`, `chart_category_over_time`, `chart_spending_by_day`, `request_dashboard_summary`, `request_budget_card`, `request_user_input`, `suggest_replies` — use `response_format="content_and_artifact"` so the frontend gets structured, DB-computed data the model never restates or can drift from.
+  - **UI artifacts:** `chart_spending_by_category`, `chart_income_vs_expense`, `chart_period_comparison`, `chart_goal_progress`, `chart_category_over_time`, `chart_spending_by_day`, `request_dashboard_summary`, `request_budget_card`, `request_user_input`, `suggest_replies` — use `response_format="content_and_artifact"` so the frontend gets structured, DB-computed data the model never restates or can drift from.
 - **Flow:** see the ReAct loop diagram in `docs/architecture_diagram.md`.
 
 ### 4. Database
 - **Type:** PostgreSQL by default (`postgresql+asyncpg`, via `docker-compose.yml`'s `postgres` service) — SQLite (`sqlite+aiosqlite`) is still fully supported for a no-Docker local run and is what the test suite always uses (an isolated in-memory DB per test, independent of `DATABASE_URL`). Switching is a single `DATABASE_URL` change, no code changes — both dialects are exercised by the same async SQLAlchemy models.
-- **16 tables**, all owned by `src/db/models.py` (single source of truth for the schema) and versioned through Alembic — see the ER diagram and per-table reference below.
+- **22 tables**, all owned by `src/db/models.py` (single source of truth for the schema) and versioned through Alembic — see the ER diagram and per-table reference below.
 - **Migrations:** Alembic, one migration per schema change (`alembic/versions/`), applied via `alembic upgrade head`. Two Postgres-specific gotchas worth knowing if you add a migration: (1) adding an enum-typed column needs the Postgres enum type `CREATE TYPE`'d explicitly first (SQLite has no native enum type so it never needed this); (2) adding a value to an *existing* enum needs `ALTER TYPE ... ADD VALUE` on Postgres, not a column-type swap — see `alembic/versions/f1a2b3c4d5e6_*.py` for the dialect-branching pattern.
 
 #### Entity-relationship diagram
@@ -86,6 +86,11 @@ erDiagram
     USERS ||--o{ BANK_ACCOUNTS : owns
     USERS ||--o| CASH_ACCOUNTS : owns
     USERS ||--o{ USER_MEMORIES : owns
+    USERS ||--o| SUBSCRIPTIONS : has
+    USERS ||--o{ SUBSCRIPTION_UPGRADE_REQUESTS : requests
+    USERS ||--o{ CHAT_SESSIONS : owns
+    USERS ||--o{ SYSTEM_SETTINGS : "updates (nullable)"
+    CHAT_SESSIONS ||--o{ CHAT_MESSAGES : contains
 
     CATEGORIES ||--o{ TRANSACTIONS : categorizes
     CATEGORIES ||--o{ BUDGETS : caps
@@ -149,13 +154,51 @@ erDiagram
         int saved_amount
         date deadline "nullable"
     }
+    CHAT_SESSIONS {
+        int id PK
+        int user_id FK
+        string title "nullable — set from the first user message once it arrives"
+        datetime updated_at "indexed — sessions list ordered by this"
+    }
     CHAT_MESSAGES {
         int id PK
         int user_id FK
+        int session_id FK "-> chat_sessions, CASCADE"
         enum role "user | ai"
         text content
-        int proposal_id FK "nullable, -> audit_logs"
+        text proposal_ids_json "nullable — JSON list of audit_logs ids; one turn can create several proposals"
         string feedback "up | down | NULL"
+        text widget_json "nullable — the one UI widget this reply rendered, survives reload"
+        text citations_json "nullable — RAG/web citations, survives reload"
+        string image_url "nullable — chat-attached receipt/CSV image"
+    }
+    SUBSCRIPTIONS {
+        int id PK
+        int user_id FK "unique — 1 row/user, backfilled to free for every existing user"
+        enum tier "free | plus | pro"
+        enum status "active | expired"
+        enum billing_cycle "monthly | yearly"
+        date current_period_end "nullable — null for free (nothing to expire)"
+    }
+    SUBSCRIPTION_UPGRADE_REQUESTS {
+        int id PK
+        int user_id FK
+        enum requested_tier "free | plus | pro"
+        enum status "pending | approved | rejected — reuses ApprovalStatus"
+        datetime resolved_at "nullable"
+    }
+    SYSTEM_SETTINGS {
+        string key PK
+        string value
+        int updated_by_user_id FK "nullable"
+    }
+    ALERT_HISTORY {
+        int id PK
+        string key "indexed"
+        string event "fired | cleared — one row per state transition, not per scheduler tick"
+        string status
+        float value "nullable"
+        float threshold "nullable"
     }
     AGENT_LOGS {
         int id PK
@@ -244,7 +287,12 @@ erDiagram
 | `budgets` | Per-category monthly spending cap. `spent` is **never stored** — always computed live as `SUM(ABS(amount))` for that category+period, so it can never drift from the ledger (same principle used for the mocked wallet's balance). | Unique `(user_id, category_id, period)`; `category_id` required, CASCADE |
 | `overall_budgets` | Same idea as `budgets` but for the user's whole month, not one category. | Unique `(user_id, period)` |
 | `goals` | Savings goals. `saved_amount` *is* stored directly (unlike budget `spent`) since it's incremented by explicit contributions/wallet transfers, not derived from a transaction category. | FK to `users` (CASCADE) |
-| `chat_messages` | Full conversation history per user, replayed (last 20) as agent context each turn. `proposal_id` links an AI message back to the HITL proposal it created, so the "Xem đề xuất" button survives a page reload. | `proposal_id` nullable, SET NULL if the proposal is ever deleted |
+| `chat_sessions` | One conversation thread — the unit the "Lịch sử hoạt động" panel lists and switches between. `title` is set from the first user message once it arrives; a session started via "Trò chuyện mới" is titleless until then. | FK to `users`, CASCADE |
+| `chat_messages` | Full conversation history, grouped by `session_id` and replayed (last 20 of the active session) as agent context each turn. `proposal_ids_json` (a JSON list, not a single FK) links an AI message back to every HITL proposal it created — one turn describing several expenses at once creates one proposal per expense, not just one. `widget_json`/`citations_json`/`image_url` persist the one UI widget, the citations, and any attached receipt/CSV image so reloading history shows them again instead of only the surrounding text. | FK to `chat_sessions`, CASCADE |
+| `subscriptions` | One row per user — their billing tier. Backfilled to `free` for every existing user at migration time (unlike `cash_accounts`, created lazily) so quota checks never special-case a missing row. No payment gateway yet: `tier` is set by hand via demo seed data or the admin endpoint, not a real checkout flow. | Unique `user_id`; FK CASCADE |
+| `subscription_upgrade_requests` | A user asking for a paid tier since there's no self-service checkout — an admin sees the pending request and grants it via `PUT /admin/users/{id}/subscription`, which auto-resolves the matching request. | FK to `users`, CASCADE |
+| `system_settings` | Generic admin-toggleable key/value config, checked live on every request that cares about it (e.g. `chat_enabled`, the AI kill switch) — takes effect immediately, no redeploy needed. A missing key means "not overridden"; callers must fail open to normal operation, never fail closed to disabled. | PK is `key` (string), not an int id |
+| `alert_history` | One row per ops-alert state *transition* (fired or cleared), not per scheduler tick — durable incident timeline (when an alert started, how long it lasted) behind the live snapshot the admin ops page shows. | No FK — standalone log table |
 | `agent_logs` | One row per agent invocation — model, token split, real USD cost, latency, correlation id for cross-referencing server logs. | `user_id` SET NULL (log survives account deletion) |
 | `agent_tool_calls` | One row per individual tool call *within* an agent turn (an `agent_log` can have several) — real per-tool latency/success captured via a LangChain callback, not inferred from text. | FK to `agent_logs`, CASCADE |
 | `rag_query_logs` | One row per `search_knowledge`/`research_web` call — real query text, result count, and cited titles. Exists because both tools fail soft (a zero-result call still registers as a *successful* `agent_tool_calls` row), so this is the only record of retrieval effectiveness: which real queries came up empty and which docs actually get cited. Powers the admin "Giám sát AI" RAG section. | FK to `agent_logs`, CASCADE |
@@ -270,6 +318,11 @@ Not a table: the **mocked e-wallet** has no `wallets` table at all (one existed 
 - **Reliability:** a LangChain callback (`ToolCallTracker`) records real per-tool-call latency and success/failure, persisted to `agent_tool_calls` — admin can see success rate and avg latency per tool.
 - **RAG effectiveness:** `search_knowledge`/`research_web` persist every query + outcome to `rag_query_logs`, split by tool since they fail for different reasons — a `search_knowledge` zero-result run is a knowledge-base content gap, a `research_web` zero-result run is a sourcing/API issue. Surfaced in `/admin/ai-oversight`: overall + per-tool zero-result rate, top/never-cited docs (local RAG only — web citations are arbitrary URLs, not a fixed corpus), and the most recent zero-result queries.
 - **Alerting:** a background scheduler checks DB health, LLM key, rolling error rate, latency P95, daily AI cost, and review backlog every `ALERT_CHECK_INTERVAL_MINUTES`; emails `ADMIN_ALERT_EMAIL` on a state *transition* into a breaching condition (deduped, not resent every tick). Email delivery is provider-agnostic (`EMAIL_PROVIDER=smtp|resend`) — see Deployment Architecture for why production needs `resend`.
+
+### 7. Subscriptions & Fair-Use Quotas (`src/services/quota.py`, `system_settings.py`)
+- **Tiers:** Free / Plus / Pro, one `subscriptions` row per user (backfilled to `free`). No payment gateway exists yet — a tier is set by hand (demo seed data, or an admin via `PUT /admin/users/{id}/subscription`), not a real checkout flow; `subscription_upgrade_requests` is the self-service half, where a user asks and an admin grants.
+- **Limits:** admin-editable via `system_settings` (fallback to hardcoded `QUOTA_DEFAULTS` when never set) rather than hardcoded constants, so a limit can change without a redeploy.
+- **Deliberately not enforced:** the `check_*`/`should_force_*` functions in `quota.py` are intentionally no-ops — with no real payment gateway, nobody has actually failed to pay for anything, so blocking a user for being "over their limit" would just punish demo/grading traffic for no reason. Usage is still tracked and shown for real via `GET /subscription`; the functions are kept as the single place to flip real enforcement on later. Same "don't fake what isn't real yet" discipline as the rest of this doc.
 
 ## Data Flow
 
