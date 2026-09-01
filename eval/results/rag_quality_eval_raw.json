@@ -1,0 +1,55 @@
+{
+  "results": [
+    {
+      "question": "Quy tắc ngân sách 50/30/20 chia thu nhập thành mấy nhóm, tỷ lệ bao nhiêu?",
+      "num_contexts_retrieved": 3,
+      "answer": "Quy tắc ngân sách 50/30/20 chia thu nhập thành ba nhóm: 50% cho nhu cầu thiết yếu, 30% cho mong muốn cá nhân và 20% cho tiết kiệm và trả nợ.",
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "question": "Quỹ dự phòng khẩn cấp nên để dành bao nhiêu tháng chi phí?",
+      "num_contexts_retrieved": 3,
+      "answer": "Quỹ dự phòng khẩn cấp nên để dành từ 3 đến 6 tháng chi phí sinh hoạt thiết yếu. Người có thu nhập không ổn định hoặc là trụ cột thu nhập duy nhất trong gia đình nên cân nhắc mức cao hơn, gần 6 tháng hoặc hơn.",
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "question": "Ngân sách zero-based (zero-based budgeting) nghĩa là gì?",
+      "num_contexts_retrieved": 0,
+      "answer": "Ngân sách zero-based (zero-based budgeting) là phương pháp lập ngân sách mà trong đó mọi khoản chi tiêu đều phải được biện minh từ đầu cho mỗi kỳ ngân sách mới, thay vì chỉ điều chỉnh từ ngân sách kỳ trước. Tức là, mỗi khoản chi được xem xét và phải được phê duyệt dựa trên nhu cầu và mục tiêu cụ thể, không dựa vào các khoản chi trong quá khứ.",
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "question": "Mục tiêu tiết kiệm theo nguyên tắc SMART là viết tắt của những từ gì?",
+      "num_contexts_retrieved": 3,
+      "answer": "Mục tiêu tiết kiệm theo nguyên tắc SMART là viết tắt của những từ: Specific (Cụ thể), Measurable (Đo lường được), Achievable (Khả thi), Relevant (Liên quan), Time-bound (Có thời hạn).",
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "question": "Phương pháp trả nợ Avalanche hoạt động như thế nào?",
+      "num_contexts_retrieved": 0,
+      "answer": "Phương pháp trả nợ Avalanche hoạt động bằng cách ưu tiên trả nợ với lãi suất cao nhất trước. Người dùng sẽ xác định các khoản nợ của mình, sắp xếp chúng theo thứ tự từ lãi suất cao đến thấp, và tập trung vào việc trả nhiều tiền nhất có thể cho khoản nợ có lãi suất cao nhất trong khi chỉ trả tối thiểu cho các khoản nợ khác. Khi khoản nợ cao nhất được trả hết, người dùng sẽ chuyển sang khoản nợ tiếp theo có lãi suất cao hơn, và tiếp tục quá trình này cho đến khi tất cả các khoản nợ được thanh toán. Phương pháp này giúp giảm tổng số tiền lãi phải trả theo thời gian.",
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 0.0,
+      "context_recall": 0.8
+    }
+  ],
+  "averages": {
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_precision": 0.8,
+    "context_recall": 0.96
+  }
+}

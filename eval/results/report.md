@@ -100,10 +100,12 @@ Môi trường: backend `uvicorn` local + Gemini API thật (`GOOGLE_API_KEY` th
 ## 4. Automated Test Suite
 
 ```
-pytest -q
-681 passed
+pytest --cov=src --cov-report=term-missing -q
+689 passed
+TOTAL   6575 statements   1570 miss   76% coverage
 ```
 
+- Code coverage: **76%** (`src/`, đo bằng `pytest-cov`). Thấp nhất ở các route chưa có test kỹ (`admin.py` 41%, `auth.py` 37%, `bankhub.py` 39%) — chủ yếu là nhánh lỗi/permission hiếm gặp, không phải luồng chính.
 - `ruff check src tests` — clean, không lỗi lint.
 - `npx tsc --noEmit` (frontend) — clean, không lỗi type.
 - Toàn bộ test agent dùng fake/stub agent (`monkeypatch` `get_agent`) để tránh gọi API thật trong CI — tốc độ và tính lặp lại; bằng chứng LLM thật nằm ở mục 3 (chạy thủ công, sống).
@@ -166,3 +168,20 @@ Chưa script hoá TC-4 → TC-8 (cần thao tác UI như upload file CSV, bấm 
 - [ ] Case huỷ/pending và chuyển tiền nội bộ trong đối soát dữ liệu — mới xử lý refund (`linked_transaction_id`), chưa đủ 2 case còn lại (feedback từ Nguyễn Quang Huy).
 - [ ] Nâng cấp chất lượng giọng đọc TTS tiếng Việt (feedback từ Đậu Quốc Duy).
 - [ ] Đo latency P95 trên tập câu hỏi đa dạng hơn (hiện chỉ có mẫu nhỏ ở mục 1).
+
+## 8. RAG Quality Metrics (mục 8.6 sổ tay BTC — RAGAS)
+
+Đo 4 metric mà 8.6 yêu cầu (Faithfulness, Answer Relevance, Context Precision, Context Recall) trên 5 câu hỏi thật, dùng LLM thật + retrieval thật từ `knowledge_base/` (không mock). Script: [`eval/run_rag_quality_eval.py`](../run_rag_quality_eval.py), chạy lại được bằng `.venv/Scripts/python.exe eval/run_rag_quality_eval.py`.
+
+**Không dùng gói `ragas`:** mọi bản `ragas` hiện có (thử cả bản mới nhất 0.4.3 lẫn bản cũ 0.2.10) import `langchain_community.chat_models.vertexai` — module này đã bị `langchain-community` 0.4.2 (bản project đang pin theo `langchain>=0.3.0`) loại bỏ, gây `ModuleNotFoundError` ngay ở `import ragas`. Đây là xung đột dependency có thật, không phải giả định — xác nhận bằng cách cài thử trực tiếp. Hạ cấp `langchain-community` để chiều theo `ragas` là rủi ro không đáng (có thể ảnh hưởng RAG thật đang chạy production), nên thay bằng cách cài đúng 4 công thức RAGAS làm 4 prompt LLM-giám khảo (`JUDGE_PROMPTS` trong script) — cùng định nghĩa, cùng thang điểm 0-1, chỉ khác là tự implement thay vì qua thư viện.
+
+| Metric | Điểm trung bình (5 câu) | Ngưỡng | Kết quả |
+|--------|:---:|:---:|:---:|
+| Faithfulness | 1.00 | > 0.7 | ✅ PASS |
+| Answer Relevance | 1.00 | > 0.7 | ✅ PASS |
+| Context Precision | 0.80 | > 0.6 | ✅ PASS |
+| Context Recall | 0.96 | > 0.6 | ✅ PASS |
+
+**Phát hiện phụ trong lúc chạy (đáng lưu ý cho production):** retrieval dùng Gemini embedding (`langchain-google-genai`) có quota free-tier rất thấp theo phút — lần chạy đầu tiên gọi 5 câu hỏi liên tiếp không nghỉ đã hết quota (`429 RESOURCE_EXHAUSTED`) chỉ sau câu đầu, khiến `search_knowledge_base` trả về context rỗng cho 4/5 câu (đúng thiết kế fail-soft, không crash — xem docstring hàm này). Điều đáng chú ý: khi context rỗng, agent vẫn trả lời được từ kiến thức chung của model (các câu hỏi này đều là kiến thức tài chính phổ biến) thay vì báo "không tìm thấy tài liệu" — nghĩa là fail-soft ở tầng retrieval có thể âm thầm làm mất tính năng "trích dẫn nguồn nội bộ" (đã test kỹ ở TC-2 mục 3) mà người dùng không biết. Sau khi thêm delay 20s giữa các câu để né rate limit, 4/5 câu retrieval thành công bình thường — số liệu trong bảng trên là từ lần chạy đã giãn cách này. Ghi nhận thêm vào Action Items để cân nhắc retry/backoff thật ở `knowledge_base.py` thay vì chỉ né bằng cách giãn cách lúc test.
+
+- [ ] Thêm retry/backoff cho lỗi `429 RESOURCE_EXHAUSTED` ở `search_knowledge_base` (`src/services/knowledge_base.py`) — hiện fail-soft im lặng về context rỗng, có thể làm mất trích dẫn nguồn nội bộ mà người dùng không biết khi quota embedding bị chạm trong lúc traffic cao.

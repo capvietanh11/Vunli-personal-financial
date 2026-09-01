@@ -52,6 +52,7 @@ FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản
 - App: https://www.vunli.io.vn (custom domain, HTTPS)
 - Backend API (docs/health check trực tiếp): https://backend-production-8e93.up.railway.app (`/health`, `/docs`) — app thật gọi API qua proxy cùng origin (`/api/*`), không gọi domain này trực tiếp từ browser, để cookie đăng nhập luôn là first-party (tránh lỗi trình duyệt mobile chặn cookie bên thứ 3).
 - Tài khoản demo: xem bảng ở mục [Quick Start](#quick-start) bên dưới.
+- Video Demo: https://www.youtube.com/watch?v=AwDKn7oMP7Y
 
 ## Quick Start
 
@@ -214,9 +215,9 @@ Xem chi tiết tại [`docs/architecture_diagram.md`](docs/architecture_diagram.
 - [x] Source Code (GitHub)
 - [x] README.md
 - [x] Architecture Diagram (`docs/architecture_diagram.md`, `ARCHITECTURE.md`)
-- [x] AI Logs (auto-collected, `.ai-log/`)
+- [x] AI Logs — agent tool-calling traces ([`eval/results/report.md`](eval/results/report.md#3-manual-test-cases-real-llm-real-backend-no-mock), TC-1→TC-8, LLM thật; LangSmith wired sẵn qua `LANGCHAIN_TRACING_V2`/`LANGCHAIN_API_KEY` trong `src/main.py`)
 - [x] Live URL / Deploy ([xem mục Live Demo](#live-demo))
-- [x] Video Demo
+- [x] Video Demo ([xem mục Live Demo](#live-demo))
 - [x] Pitch Deck (`presentation/Vunli-Pitch-Deck.pptx`)
 - [x] Weekly Journal (`JOURNAL.md`)
 - [x] Worklog (`WORKLOG.md`)
@@ -224,7 +225,7 @@ Xem chi tiết tại [`docs/architecture_diagram.md`](docs/architecture_diagram.
 
 ## AI-Assisted Development
 
-Phần lớn code trong repo này được viết với sự hỗ trợ của Claude Code (Anthropic), dùng như một agentic pair-programmer trong suốt quá trình phát triển — không phải autocomplete rời rạc. Minh bạch có chủ đích, không giấu:
+Phần lớn code trong repo này được viết với sự hỗ trợ của Claude Code (Anthropic), dùng như một agentic pair-programmer trong suốt quá trình phát triển — không phải autocomplete rời rạc. Minh bạch có chủ đích, không giấu. *(Lưu ý: đây là log quá trình dev có AI hỗ trợ — khác với deliverable "AI Logs" ở mục Checklist bên trên, vốn là bằng chứng LangGraph agent trong sản phẩm tự chạy đúng.)*
 
 - **Nhật ký thô, tự động, không chỉnh sửa tay**: [`.ai-log/`](.ai-log/) — mỗi phiên làm việc với AI được ghi lại nguyên văn (prompt + tool call), 17+ file theo ngày từ 2026-07-26 đến nay.
 - **Nhật ký có diễn giải, theo từng task**: [`WORKLOG.md`](WORKLOG.md) — mỗi dòng việc đã làm ghi rõ *đã yêu cầu gì*, *AI làm gì*, và *đã verify bằng cách nào* (test pass, `tsc --noEmit`, Playwright, review code thủ công) trước khi merge.

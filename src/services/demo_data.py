@@ -176,7 +176,8 @@ def _generate_mock_transactions(rng: random.Random, monthly_income: int) -> list
     for month_start in _recent_month_starts(MOCK_MONTHS):
         is_current_month = month_start.year == today.year and month_start.month == today.month
         max_day = today.day if is_current_month else calendar.monthrange(month_start.year, month_start.month)[1]
-        max_day = max(max_day, 5)  # always room for the salary date even very early in a month
+        if not is_current_month:
+            max_day = max(max_day, 5)  # always room for the salary date even very early in a month
 
         salary_day = min(5, max_day)
         transactions.append(
