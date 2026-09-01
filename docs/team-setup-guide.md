@@ -1,4 +1,4 @@
-# FinMate — Chạy project
+# Vunli — Chạy project
 
 ## Setup lần đầu (chỉ làm 1 lần)
 
@@ -52,7 +52,7 @@ npm run dev
 ```
 Lấy URL ngrok → cập nhật (nếu đổi khác lần trước) trên SePay dashboard → Tích hợp WebHooks →
 URL webhook = `https://<url-ngrok>/api/v1/integrations/sepay/webhook`. Sau đó chuyển khoản thật
-vào tài khoản đã liên kết → kiểm tra trang **Giao dịch** trong FinMate, giao dịch sẽ tự hiện
+vào tài khoản đã liên kết → kiểm tra trang **Giao dịch** trong Vunli, giao dịch sẽ tự hiện
 kèm nhãn "SePay" trong ~30s.
 
 ---

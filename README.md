@@ -13,7 +13,7 @@
 
 ## Giải pháp (Solution)
 
-FinMate là một AI agent (LangGraph + Gemini) tích hợp trong web app quản lý chi tiêu cá nhân:
+Vunli là một AI agent (LangGraph + Gemini) tích hợp trong web app quản lý chi tiêu cá nhân:
 
 - **Chat với AI agent** — hỏi bằng ngôn ngữ tự nhiên ("tháng này tôi chi nhiều nhất vào đâu?", "tôi nên để dành bao nhiêu cho quỹ dự phòng?"), agent tự chọn tool phù hợp (tra cứu DB, RAG tài liệu nội bộ, web search có trích dẫn) — **không bao giờ tự cộng/trừ số liệu trong đầu**, mọi con số đều tính bằng SQL/code. Hỗ trợ cả **giọng nói** — nói câu hỏi bằng mic, AI đọc câu trả lời lại (browser-native speech, không tốn API).
 - **Trực quan hóa động** — 5 tool vẽ biểu đồ riêng biệt theo mục đích (chi tiêu theo danh mục, thu/chi theo tháng, tiến độ mục tiêu, một danh mục theo thời gian, chi tiêu theo ngày) thay vì một tool chung — agent chọn đúng loại biểu đồ theo đúng câu hỏi, kể cả khi câu hỏi so sánh nhiều tháng/nhiều danh mục cùng lúc.
@@ -140,7 +140,7 @@ cd frontend && npx tsc --noEmit  # frontend type-check
 
 ## Câu hỏi mẫu để thử (Sample queries)
 
-Đăng nhập bằng tài khoản demo ở trên, vào **FinMate AI** (`/user/ai-chat`) và thử:
+Đăng nhập bằng tài khoản demo ở trên, vào **Vunli AI** (`/user/ai-chat`) và thử:
 
 | Câu hỏi | Tool được gọi | Kết quả |
 |---|---|---|
