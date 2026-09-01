@@ -77,6 +77,9 @@ from src.services.llm import (
 )
 from src.services.period import (
     has_comparison_wording,
+    has_extremum_wording,
+    has_two_named_months,
+    infer_comparison_month_period,
     infer_day_range_from_text,
     infer_top_expense_period,
     is_advice_seeking_query,
@@ -84,6 +87,7 @@ from src.services.period import (
     is_top_single_expense_query,
     period_bounds,
     shift_period,
+    wants_smallest_expense,
 )
 from src.services.pii import mask_pii
 from src.services.quota import check_chat_quota, should_force_fallback_for_free_tier
@@ -465,15 +469,27 @@ def _correct_transaction_list_range(
     transaction type / amount threshold, if the wording implies one) the user actually
     asked for, and sort them chronologically (oldest first) so "từ ngày 1 đến 15" reads
     starting at day 1 instead of the tool's own default newest-first order. No-op when
-    the phrasing isn't present, or there's no transaction_list widget this turn."""
+    none of that phrasing is present, or there's no transaction_list widget this turn.
+
+    An amount threshold ("lớn hơn 50k") isn't tied to day-range phrasing at all — a
+    plain period-scoped question like "tháng 8 ... lớn hơn 50k" has no day range to
+    infer, but `get_transactions` has no amount parameter of its own, so this is the
+    only place that threshold ever gets applied. When there's no day range, filter the
+    widget's existing rows by amount alone (if one was asked for) without touching
+    their order or date bounds."""
     if transaction_list is None:
         return None
     inferred_range = infer_day_range_from_text(user_message, datetime.now(VIETNAM_TIMEZONE).date())
+    amount_threshold = _infer_amount_threshold_from_text(user_message)
     if inferred_range is None:
-        return transaction_list
+        if amount_threshold is None:
+            return transaction_list
+        return TransactionListData(transactions=[
+            tx for tx in transaction_list.transactions
+            if _matches_amount_threshold(tx.amount, amount_threshold)
+        ])
     start, end = inferred_range
     tx_type = _infer_tx_type_from_text(user_message)
-    amount_threshold = _infer_amount_threshold_from_text(user_message)
     filtered = [
         tx for tx in transaction_list.transactions
         if start <= tx.tx_date <= end
@@ -582,14 +598,20 @@ async def _attach_netted_totals(
 
 
 async def _resolve_top_expense_compare_query(
-    db: AsyncSession, user_id: int, user_message: str,
+    db: AsyncSession, user_id: int, user_message: str, *, is_followup: bool = False, want_smallest: bool = False,
 ) -> tuple[TopExpenseCompare | None, str] | None:
     """Fully authoritative deterministic answer for "khoản/giao dịch/chi tiêu nào lớn
-    nhất" (a single top transaction — not a category breakdown, not a two-month total).
-    Returns None when `is_top_single_expense_query` doesn't match this message;
-    otherwise (top_expense_compare_or_None, response_text) that the caller MUST use in
-    place of whatever the model produced this turn — both the widget AND the response
-    text, discarding the model's own tool choice and prose entirely.
+    nhất"/"nhỏ nhất" (a single extreme transaction — not a category breakdown, not a
+    two-month total). Returns None when `is_top_single_expense_query` doesn't match
+    this message (unless `is_followup` says otherwise — see below); otherwise
+    (top_expense_compare_or_None, response_text) that the caller MUST use in place of
+    whatever the model produced this turn — both the widget AND the response text,
+    discarding the model's own tool choice and prose entirely.
+
+    `want_smallest` (computed by the caller via `wants_smallest_expense`/
+    `has_extremum_wording`, inheriting the previous turn's direction for a bare
+    follow-up that restates neither) picks the smallest transaction instead of the
+    biggest — same DB query, just sorted ascending instead of descending.
 
     This question shape kept getting misrouted even after tightening tool docstrings
     twice: the model reliably reaches for `chart_income_vs_expense` whenever the
@@ -600,21 +622,34 @@ async def _resolve_top_expense_compare_query(
     the model doesn't reliably follow.
 
     When the message also has comparison wording (`has_comparison_wording` — "so
-    với"/"so sánh", looser than requiring both months named), the prior month's top
-    transaction is computed too and returned alongside for visual comparison — this
-    covers phrasing like "so với tháng trước thì tháng này chi tiêu nào lớn nhất" that
-    explicitly asks for the comparison, not just the current month's answer in
-    isolation."""
-    if not is_top_single_expense_query(user_message):
+    với"/"so sánh", looser than requiring both months named), that other month's top
+    transaction is computed too and returned alongside for visual comparison. The
+    comparison month is whichever second month the user actually named (e.g. "tháng 8
+    so với tháng 10" — via `infer_comparison_month_period`), falling back to the prior
+    calendar month only when no second month is named ("so với tháng trước thì tháng
+    này chi tiêu nào lớn nhất").
+
+    `is_followup=True` (set by the caller when the PREVIOUS user turn itself matched
+    `is_top_single_expense_query`) lets a short continuation like "thế tháng 7 với
+    tháng 9 đi" re-trigger this same deterministic path even though it doesn't repeat
+    "lớn nhất"/"giao dịch" — without it, that phrasing falls through to the model's own
+    free-form answer, which (confirmed live) produces inconsistent formatting: plain
+    prose instead of the `top_expense_compare` card, and an incomplete `transaction_list`
+    widget holding only one of the two months' data. A follow-up also always implies
+    the comparison branch below (naming two months IS the comparison, independent of
+    `has_comparison_wording`'s "so với"/"so sánh" substring check)."""
+    if not is_followup and not is_top_single_expense_query(user_message):
         return None
 
     today = datetime.now(VIETNAM_TIMEZONE).date()
     period = infer_top_expense_period(user_message, today)
     tx_type = _infer_tx_type_from_text(user_message) or TxType.chi
     verb = "thu" if tx_type == TxType.thu else "chi"
+    extremum_word = "nhỏ nhất" if want_smallest else "lớn nhất"
 
     async def _top_for_period(p: str) -> tuple[Transaction, str | None] | None:
         start, end = period_bounds(p)
+        amount_col = func.abs(Transaction.amount)
         stmt = (
             select(Transaction, Category.name)
             .outerjoin(Category, Transaction.category_id == Category.id)
@@ -623,7 +658,7 @@ async def _resolve_top_expense_compare_query(
                 Transaction.tx_date.between(start, end),
                 Transaction.type == tx_type,
             )
-            .order_by(func.abs(Transaction.amount).desc(), Transaction.id.asc())
+            .order_by(amount_col.asc() if want_smallest else amount_col.desc(), Transaction.id.asc())
             .limit(1)
         )
         return (await db.execute(stmt)).first()
@@ -644,8 +679,11 @@ async def _resolve_top_expense_compare_query(
     previous_item: TransactionListItem | None = None
     previous_label: str | None = None
     pct_change: float | None = None
-    if has_comparison_wording(user_message):
-        prev_period = shift_period(period, -1)
+    if is_followup or has_comparison_wording(user_message):
+        prev_period = (
+            infer_comparison_month_period(user_message, today, period)
+            or shift_period(period, -1)
+        )
         prev_row = await _top_for_period(prev_period)
         if prev_row is not None:
             ptx, pcat = prev_row
@@ -673,13 +711,13 @@ async def _resolve_top_expense_compare_query(
         else:
             pct_text = ", so với"
         content = (
-            f'Trong {current_label.lower()}, khoản {verb} lớn nhất của bạn là "{current_desc}" '
-            f"({cat_name or 'Khác'}) — {abs(tx.amount):,}đ{pct_text} khoản lớn nhất {previous_label.lower()} "
+            f'Trong {current_label.lower()}, khoản {verb} {extremum_word} của bạn là "{current_desc}" '
+            f"({cat_name or 'Khác'}) — {abs(tx.amount):,}đ{pct_text} khoản {extremum_word} {previous_label.lower()} "
             f'("{mask_pii(previous_item.description)}" — {abs(previous_item.amount):,}đ).'
         )
     else:
         content = (
-            f'Trong {current_label.lower()}, khoản {verb} lớn nhất của bạn là "{current_desc}" '
+            f'Trong {current_label.lower()}, khoản {verb} {extremum_word} của bạn là "{current_desc}" '
             f"({cat_name or 'Khác'}) — {abs(tx.amount):,}đ."
         )
     return compare, content
@@ -1159,8 +1197,45 @@ async def chat(
         # won, injection-aware) response and replace it with an unrelated real DB lookup —
         # confirmed live: this is exactly what caused the "silently answers a different
         # question" regression instead of the agent's own explicit decline.
+        # A short continuation like "thế tháng 7 với tháng 9 đi" doesn't repeat "lớn
+        # nhất"/"giao dịch", so it wouldn't match is_top_single_expense_query on its own
+        # — but if the MOST RECENT AI turn rendered a top_expense_compare widget, and
+        # this turn names two months, treat it as continuing that same question
+        # (confirmed live: without this, the follow-up fell through to the model's own
+        # free-form answer with inconsistent formatting and an incomplete
+        # transaction_list widget). Checked via the persisted widget kind rather than
+        # re-matching the previous user message's wording — a first pass that keyed off
+        # `is_top_single_expense_query(previous_user_message)` only ever looked back
+        # exactly one turn, so a SECOND consecutive follow-up ("thế còn tháng 9 với
+        # tháng 10" right after "thế còn tháng 7 với tháng 9") broke the chain: that
+        # previous follow-up message doesn't contain "lớn nhất"/"giao dịch" either, so
+        # the one-turn-back check failed even though the conversation was still
+        # unambiguously in a top-expense-compare exchange. The widget kind survives any
+        # chain length since every turn resolved via this override persists it again.
+        last_ai_row = next((m for m in history_rows if m.role == ChatRole.ai), None)
+        is_top_expense_followup = bool(
+            last_ai_row
+            and "top_expense_compare" in _deserialize_widget(last_ai_row.widget_json)
+            and has_two_named_months(request.message)
+        )
+        # Which direction (biggest vs smallest) this turn wants: whatever this message
+        # states explicitly takes priority; a bare follow-up that restates neither
+        # ("thế còn tháng 9 với tháng 10") inherits whichever direction the previous
+        # turn's own answer used — otherwise a mid-conversation switch to "nhỏ nhất"
+        # ("...nhỏ nhất của tháng 7 với...tháng 10...") would silently keep answering
+        # with the biggest transaction instead (confirmed live: same numbers as the
+        # prior "lớn nhất" answer, silently wrong rather than merely reformatted).
+        want_smallest_expense = (
+            wants_smallest_expense(request.message)
+            if has_extremum_wording(request.message)
+            else bool(last_ai_row and wants_smallest_expense(last_ai_row.content))
+        )
         top_expense_override = (
-            None if injection_patterns else await _resolve_top_expense_compare_query(db, uid, request.message)
+            None
+            if injection_patterns
+            else await _resolve_top_expense_compare_query(
+                db, uid, request.message, is_followup=is_top_expense_followup, want_smallest=want_smallest_expense
+            )
         )
         if top_expense_override is not None:
             top_expense_compare, response_text = top_expense_override
@@ -1229,6 +1304,32 @@ async def chat(
                     spending_personality,
                 )
             )
+            # A brand-new session's very first turn, routed as smalltalk (e.g. "hi" —
+            # the smalltalk system prompt explicitly tells the model to skip
+            # suggest_replies for a generic greeting), leaves a first-time user staring
+            # at a dead end with no idea what to ask next. Force in the same starter
+            # questions the empty-chat GreetingCard already offers before any message is
+            # sent, so the very first exchange always ends with something clickable
+            # regardless of what the model did. Scoped to `tool_mode == "smalltalk"`
+            # (not just "no widget/suggestions") so a substantive first question that
+            # genuinely has neither — a long informational answer, say — doesn't get
+            # generic starters tacked onto real content; and to `not history_rows` (this
+            # turn's history was fetched before it started) so later smalltalk turns
+            # ("cảm ơn" -> "Không có gì!") don't keep re-injecting the same starters.
+            if (
+                tool_mode == "smalltalk"
+                and not history_rows
+                and not suggested_replies
+                and not has_widget
+                and not proposal_ids
+                and user_input_request is None
+            ):
+                suggested_replies = [
+                    "Tháng này tôi đã chi bao nhiêu?",
+                    "So sánh thu chi tháng này",
+                    "Mẹo tiết kiệm cho tôi",
+                    "Tôi có giao dịch bất thường không?",
+                ]
             # An advice-seeking question ("... tôi nên làm gì để tối ưu hơn?") can still
             # end up with a widget this turn (the model calling a chart tool on its own
             # initiative, independent of the this-vs-last-month backstop above) — but a

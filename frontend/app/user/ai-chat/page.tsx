@@ -879,7 +879,7 @@ function MiniCsvConfirm({ preview, readOnly }: { preview: CsvImportPreview; read
 
 function SuggestionChips({ suggestions, onPick }: { suggestions: string[]; onPick: (text: string) => void }) {
   return (
-    <div className="mt-2 flex flex-col items-end gap-1.5">
+    <div className="mt-2 flex flex-wrap gap-2 max-w-[380px]">
       {suggestions.map(s => (
         <button key={s} onClick={() => onPick(s)}
           className="px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-fast">
@@ -2046,23 +2046,15 @@ export default function AiChat() {
               {msg.spendingPersonality && <MiniSpendingPersonality data={msg.spendingPersonality} />}
               {msg.ocrResult && <MiniOcrConfirm result={msg.ocrResult} categories={categories} readOnly={msg.historical} />}
               {msg.csvPreview && <MiniCsvConfirm preview={msg.csvPreview} readOnly={msg.historical} />}
+              {msg.role === 'ai' && msg.suggestedReplies && !loading && msg.id === messages[messages.length - 1].id && (
+                <SuggestionChips suggestions={msg.suggestedReplies} onPick={sendMessage} />
+              )}
             </div>
             {msg.role === 'user' && (
               <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-slate-900 text-sm font-bold flex-shrink-0 mt-0.5">N</div>
             )}
           </div>
         ))}
-        {!historyLoading && (() => {
-          const lastMsg = messages[messages.length - 1];
-          if (!lastMsg || lastMsg.role !== 'ai' || !lastMsg.suggestedReplies || loading) return null;
-          return (
-            <div className="flex justify-end">
-              <div className="max-w-md">
-                <SuggestionChips suggestions={lastMsg.suggestedReplies} onPick={sendMessage} />
-              </div>
-            </div>
-          );
-        })()}
         {loading && (
           <div className="flex justify-start">
             <div className="bg-white border border-slate-200 shadow-sm rounded-2xl rounded-tl-md pl-4 pr-3 py-2 flex items-center gap-2">
