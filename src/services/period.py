@@ -107,24 +107,47 @@ def has_comparison_wording(text: str) -> bool:
     return any(w in lowered for w in _COMPARE_WORDS)
 
 
-# "khoản/giao dịch/chi tiêu nào lớn nhất" — a single top TRANSACTION, not a category
-# breakdown (which mentions "danh mục" instead).
+# "khoản/giao dịch/chi tiêu nào lớn nhất"/"nhỏ nhất" — a single top-or-bottom
+# TRANSACTION, not a category breakdown (which mentions "danh mục" instead).
 _TOP_SINGLE_RE = re.compile(r"lớn nhất|nhiều nhất|cao nhất", re.IGNORECASE)
+# Deliberately excludes "ít nhất" — that phrase is just as commonly "at least N" ("ít
+# nhất 5 giao dịch") as "smallest amount", too ambiguous to treat as a reliable signal
+# either way.
+_BOTTOM_SINGLE_RE = re.compile(r"nhỏ nhất|thấp nhất", re.IGNORECASE)
 _TRANSACTION_WORDS = ("khoản", "giao dịch", "chi tiêu")
 
 
 def is_top_single_expense_query(text: str) -> bool:
-    """Whether the text is asking for the single biggest transaction/expense — e.g.
-    "chi tiêu nào lớn nhất", "khoản chi nào nhiều nhất tháng này" — as opposed to a
+    """Whether the text is asking for a single extreme transaction/expense — biggest
+    ("lớn nhất"/"nhiều nhất"/"cao nhất") OR smallest ("nhỏ nhất"/"thấp nhất") — e.g.
+    "chi tiêu nào lớn nhất", "khoản chi nào nhỏ nhất tháng này" — as opposed to a
     per-category breakdown ("danh mục nào chi nhiều nhất", excluded) or a multi-item
     top-N list. Deliberately loose substring checks, same reasoning as
     `is_this_vs_last_month_comparison` above."""
     lowered = text.lower()
     return (
-        bool(_TOP_SINGLE_RE.search(lowered))
+        bool(_TOP_SINGLE_RE.search(lowered) or _BOTTOM_SINGLE_RE.search(lowered))
         and any(w in lowered for w in _TRANSACTION_WORDS)
         and "danh mục" not in lowered
     )
+
+
+def has_extremum_wording(text: str) -> bool:
+    """Whether the text states EITHER direction explicitly ("lớn nhất" or "nhỏ nhất"
+    etc, without requiring the "khoản"/"giao dịch"/"chi tiêu" word `is_top_single_expense_query`
+    also needs) — used to tell a follow-up that restates the direction ("thế còn nhỏ
+    nhất tháng 7 với tháng 9") apart from one that doesn't ("thế còn tháng 7 với tháng
+    9", which must inherit whichever direction the previous turn answered with)."""
+    lowered = text.lower()
+    return bool(_TOP_SINGLE_RE.search(lowered) or _BOTTOM_SINGLE_RE.search(lowered))
+
+
+def wants_smallest_expense(text: str) -> bool:
+    """Whether an `is_top_single_expense_query`/`has_extremum_wording` match asked for
+    the SMALLEST transaction ("nhỏ nhất"/"thấp nhất") rather than the biggest. Checked
+    before falling back to "biggest" so a message naming both directions (unlikely) is
+    treated as smallest rather than silently defaulting to biggest."""
+    return bool(_BOTTOM_SINGLE_RE.search(text.lower()))
 
 
 # "nên làm gì", "làm sao để tối ưu", "cách nào để cải thiện" — the user wants
@@ -144,6 +167,38 @@ def is_advice_seeking_query(text: str) -> bool:
     advice question, and must not get hijacked into `is_this_vs_last_month_comparison`
     territory just because those words are present."""
     return bool(_ADVICE_RE.search(text.lower()))
+
+
+def has_two_named_months(text: str) -> bool:
+    """Whether the text names at least two distinct calendar months explicitly
+    ("tháng 7 ... tháng 9") — used to detect an implicit follow-up to a previous
+    top-expense-compare question ("thế tháng 7 với tháng 9 đi") that doesn't repeat the
+    original "lớn nhất"/"giao dịch" wording `is_top_single_expense_query` requires, so
+    it wouldn't otherwise re-trigger the deterministic override on its own. Deliberately
+    loose (raw month-digit dedup, not full year-aware period dedup — `_EXPLICIT_MONTH_RE`
+    only ever appears in this kind of short phrasing, where two mentions of the same
+    month number are never actually meant as the same and a different year)."""
+    months = {match.group(1) for match in _EXPLICIT_MONTH_RE.finditer(text.lower())}
+    return len(months) >= 2
+
+
+def infer_comparison_month_period(text: str, today: date, primary_period: str) -> str | None:
+    """Find a second, explicitly-named "tháng N[/năm]" in the text that differs from
+    `primary_period` — e.g. "tháng 8 so với ... tháng 10" names both months directly,
+    which `infer_top_expense_period`'s single `.search()` never sees since it stops at
+    the first match. Used to prefer an explicitly-named comparison month over the
+    "tháng trước" (previous calendar month) default whenever the user actually named a
+    different one. Returns None when no second, distinct month is named — callers
+    should fall back to `shift_period(primary_period, -1)` in that case."""
+    for match in _EXPLICIT_MONTH_RE.finditer(text.lower()):
+        month = int(match.group(1))
+        if not (1 <= month <= 12):
+            continue
+        year = int(match.group(2)) if match.group(2) else today.year
+        candidate = f"{year:04d}-{month:02d}"
+        if candidate != primary_period:
+            return candidate
+    return None
 
 
 def infer_top_expense_period(text: str, today: date) -> str:

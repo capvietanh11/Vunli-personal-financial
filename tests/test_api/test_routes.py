@@ -1324,6 +1324,42 @@ async def test_chat_corrects_transaction_list_by_amount_threshold(client, monkey
 
 
 @pytest.mark.asyncio
+async def test_chat_corrects_transaction_list_by_amount_threshold_without_day_range(client, monkeypatch):
+    """Regression test: a period-scoped question with no day-range phrasing (e.g. 'tháng
+    8 ... lớn hơn 50k') must still filter by amount — previously the amount threshold
+    was only ever applied when infer_day_range_from_text also matched, so a plain
+    month-scoped question fell through untouched and the whole month's rows showed up
+    regardless of the threshold."""
+    from src.api import routes as routes_module
+
+    class _FakeMixedAmountAgent:
+        async def ainvoke(self, payload, config=None):
+            return {
+                "messages": [
+                    *payload["messages"],
+                    ToolMessage(
+                        content="...", name="get_transactions", tool_call_id="call_1",
+                        artifact={"transactions": [
+                            {"code": "GD1", "tx_date": "2025-08-05", "description": "Ăn trưa", "category_name": "Ăn uống", "type": "chi", "amount": -40_000},
+                            {"code": "GD2", "tx_date": "2025-08-10", "description": "Tiền điện", "category_name": "Hóa đơn", "type": "chi", "amount": -650_000},
+                        ]},
+                    ),
+                    AIMessage(content="Đây là các giao dịch của bạn."),
+                ]
+            }
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeMixedAmountAgent())
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)
+
+    r = await client.post(
+        "/api/v1/chat", json={"message": "tháng 8 tôi có giao dịch nào lớn hơn 50k không"}
+    )
+    assert r.status_code == 200
+    rows = r.json()["transaction_list"]["transactions"]
+    assert [tx["code"] for tx in rows] == ["GD2"]
+
+
+@pytest.mark.asyncio
 async def test_chat_day_range_table_excludes_income_when_asked_about_spending(client_with_db, monkeypatch):
     """Regression test: the user asked specifically about 'chi tiêu' (spending) — income
     rows (e.g. a bonus/thưởng) in the same date range must not show up in the table,
@@ -1629,6 +1665,252 @@ async def test_chat_top_expense_compare_includes_previous_month_with_comparison_
     assert compare["pct_change"] is not None
     assert "Tiền điện tháng 7" in body["response"]
     assert "650,000" in body["response"] or "650000" in body["response"]
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_uses_explicitly_named_second_month(
+    client_with_db, monkeypatch
+):
+    """Regression test for a real observed bug: 'giao dịch lớn nhất của tháng 8 so với
+    giao dịch lớn nhất tháng 10 chênh lệch bao nhiêu?' named two specific, non-adjacent
+    months — but the comparison always defaulted to 'tháng liền trước' (August paired
+    with July) regardless of which second month the user actually named, silently
+    ignoring 'tháng 10' entirely. When a second, distinct month is explicitly named,
+    it must be used instead of shifting back one calendar month from the first."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        # July: would be picked by the old "previous month" default — must NOT appear.
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-3_000_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 10), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 5), description="Sửa xe máy", type=TxType.chi, amount=-900_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r = await client.post(
+        "/api/v1/chat",
+        json={"message": "giao dịch lớn nhất của tháng 8 so với giao dịch lớn nhất tháng 10 chênh lệch bao nhiêu?"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    compare = body["top_expense_compare"]
+    assert compare is not None
+    assert compare["current"]["description"] == "Tiền điện tháng 7"  # August's biggest
+    assert compare["current"]["amount"] == -650_000
+    assert compare["previous_label"] == "Tháng 10/2025"
+    assert compare["previous"]["description"] == "Sửa xe máy"  # October's biggest, not July's
+    assert compare["previous"]["amount"] == -900_000
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_followup_uses_newly_named_month(
+    client_with_db, monkeypatch
+):
+    """Regression test for a real observed bug: after asking 'giao dịch lớn nhất của
+    tháng 7 so với giao dịch lớn nhất tháng 10 chênh lệch bao nhiêu?' (correctly
+    answered via the override), a short follow-up 'thế tháng 7 với tháng 9 đi' doesn't
+    repeat 'lớn nhất'/'giao dịch' so it wouldn't match is_top_single_expense_query on
+    its own — previously this fell through to the model's free-form answer, producing
+    inconsistent formatting (plain prose instead of the top_expense_compare card) and
+    an incomplete transaction_list widget with only one of the two months' data. Since
+    the PREVIOUS turn was itself a top-single-expense query and this turn names two
+    months, it must be treated as a continuation and answered with the same card,
+    swapping in September (not the old October) as the comparison month."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-600_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 9, 15), description="Ăn tối nhà hàng cuối tuần", type=TxType.chi, amount=-300_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 6), description="Tiền điện tháng 9", type=TxType.chi, amount=-680_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r1 = await client.post(
+        "/api/v1/chat",
+        json={"message": "giao dịch lớn nhất của tháng 7 so với giao dịch lớn nhất tháng 10 chênh lệch bao nhiêu? hãy tính cụ thể giúp tôi"},
+    )
+    assert r1.status_code == 200
+    compare1 = r1.json()["top_expense_compare"]
+    assert compare1["previous_label"] == "Tháng 10/2025"
+    assert compare1["previous"]["description"] == "Tiền điện tháng 9"
+
+    r2 = await client.post("/api/v1/chat", json={"message": "thế tháng 7 với tháng 9 đi"})
+    assert r2.status_code == 200
+    body2 = r2.json()
+    compare2 = body2["top_expense_compare"]
+    assert compare2 is not None
+    assert compare2["current"]["description"] == "Tiền điện tháng 6"  # tháng 7's biggest
+    assert compare2["previous_label"] == "Tháng 9/2025"
+    assert compare2["previous"]["description"] == "Ăn tối nhà hàng cuối tuần"  # tháng 9's biggest, not October's
+    assert body2["transaction_list"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_followup_chain_survives_multiple_turns(
+    client_with_db, monkeypatch
+):
+    """Regression test for a real observed bug: a SECOND consecutive follow-up broke
+    the chain. Turn 1 ('so sánh...tháng 8...tháng 10...') matches
+    is_top_single_expense_query directly. Turn 2 ('thế còn tháng 7 với tháng 9 thì
+    sao') is a follow-up of turn 1 and worked under the previous fix. But turn 3 ('thế
+    còn tháng 9 với tháng 10') is a follow-up of turn 2 — and turn 2's OWN message text
+    doesn't contain 'lớn nhất'/'giao dịch' either, so a check that only looks one turn
+    back at the previous USER message's wording fails here, even though the
+    conversation is unambiguously still comparing top expenses. Checking the most
+    recent AI turn's persisted widget kind instead of the previous message's wording
+    must survive any chain length."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-600_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 5), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 9, 15), description="Ăn tối nhà hàng cuối tuần", type=TxType.chi, amount=-300_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 6), description="Tiền điện tháng 9", type=TxType.chi, amount=-680_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r1 = await client.post(
+        "/api/v1/chat",
+        json={"message": "so sánh giao dịch lớn nhất của tháng 8 với giao dịch lớn nhất của tháng 10 đi"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["top_expense_compare"] is not None
+
+    r2 = await client.post("/api/v1/chat", json={"message": "thế còn tháng 7 với tháng 9 thì sao"})
+    assert r2.status_code == 200
+    compare2 = r2.json()["top_expense_compare"]
+    assert compare2 is not None
+    assert compare2["current"]["description"] == "Tiền điện tháng 6"  # tháng 7's biggest
+    assert compare2["previous"]["description"] == "Ăn tối nhà hàng cuối tuần"  # tháng 9's biggest
+
+    r3 = await client.post("/api/v1/chat", json={"message": "thế còn tháng 9 với tháng 10"})
+    assert r3.status_code == 200
+    body3 = r3.json()
+    compare3 = body3["top_expense_compare"]
+    assert compare3 is not None
+    assert compare3["current"]["description"] == "Ăn tối nhà hàng cuối tuần"  # tháng 9's biggest
+    assert compare3["previous_label"] == "Tháng 10/2025"
+    assert compare3["previous"]["description"] == "Tiền điện tháng 9"  # tháng 10's biggest
+    assert body3["transaction_list"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_supports_smallest_transaction(
+    client_with_db, monkeypatch
+):
+    """Regression test for a real observed bug: 'so sánh giao dịch NHỎ NHẤT của tháng 7
+    với giao dịch nhỏ nhất của tháng 10' returned the exact same answer as a prior
+    'lớn nhất' (biggest) question — is_top_single_expense_query's regex only ever
+    recognized 'lớn nhất'/'nhiều nhất'/'cao nhất', never 'nhỏ nhất', so this message
+    fell through to the top-expense-compare FOLLOW-UP path (two months named + previous
+    turn was a top_expense_compare widget) which always queried the biggest transaction
+    regardless of what word the user actually used — silently wrong, not just
+    differently formatted. Each month below has both a big and a small transaction so a
+    regression back to always sorting descending would be caught."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-600_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 20), description="Gửi xe", type=TxType.chi, amount=-20_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 6), description="Tiền điện tháng 9", type=TxType.chi, amount=-680_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 20), description="Rửa xe", type=TxType.chi, amount=-30_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    # Direct match (no follow-up involved) — "nhỏ nhất" alone must now be recognized.
+    r1 = await client.post(
+        "/api/v1/chat",
+        json={"message": "so sánh giao dịch nhỏ nhất của tháng 7 với giao dịch nhỏ nhất của tháng 10 đi, chênh lệch bao nhiêu? hãy tính toán"},
+    )
+    assert r1.status_code == 200
+    compare1 = r1.json()["top_expense_compare"]
+    assert compare1 is not None
+    assert compare1["current"]["description"] == "Gửi xe"  # tháng 7's smallest, not "Tiền điện tháng 6"
+    assert compare1["current"]["amount"] == -20_000
+    assert compare1["previous_label"] == "Tháng 10/2025"
+    assert compare1["previous"]["description"] == "Rửa xe"  # tháng 10's smallest, not "Tiền điện tháng 9"
+    assert compare1["previous"]["amount"] == -30_000
+
+    # A mid-conversation switch after a "lớn nhất" turn must actually switch direction,
+    # not silently keep answering with the biggest transaction (the bug as observed).
+    await client.post(
+        "/api/v1/chat",
+        json={"message": "so sánh giao dịch lớn nhất của tháng 7 với giao dịch lớn nhất của tháng 10 đi"},
+    )
+    r2 = await client.post(
+        "/api/v1/chat",
+        json={"message": "so sánh giao dịch nhỏ nhất của tháng 7 với giao dịch nhỏ nhất của tháng 10 đi , chênh lệch bao nhiêu? hãy tính toán"},
+    )
+    assert r2.status_code == 200
+    compare2 = r2.json()["top_expense_compare"]
+    assert compare2["current"]["description"] == "Gửi xe"
+    assert compare2["previous"]["description"] == "Rửa xe"
+
+
+@pytest.mark.asyncio
+async def test_chat_top_expense_compare_followup_inherits_smallest_direction(
+    client_with_db, monkeypatch
+):
+    """A bare follow-up that restates neither direction ('thế còn tháng 8 với tháng 9
+    thì sao') must inherit the SMALLEST direction from the previous turn's own answer
+    when that's what it asked for — not silently default back to biggest."""
+    from datetime import date as date_cls
+
+    from src.api import routes as routes_module
+    from src.db.models import Transaction, TxType
+
+    client, session_factory = client_with_db
+    async with session_factory() as session:
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 5), description="Tiền điện tháng 6", type=TxType.chi, amount=-600_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 7, 20), description="Gửi xe", type=TxType.chi, amount=-20_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 5), description="Tiền điện tháng 7", type=TxType.chi, amount=-650_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 8, 20), description="Vé xe bus", type=TxType.chi, amount=-15_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 9, 15), description="Ăn tối nhà hàng cuối tuần", type=TxType.chi, amount=-300_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 9, 20), description="Gửi xe máy", type=TxType.chi, amount=-10_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 6), description="Tiền điện tháng 9", type=TxType.chi, amount=-680_000))
+        session.add(Transaction(user_id=1, tx_date=date_cls(2025, 10, 20), description="Rửa xe", type=TxType.chi, amount=-30_000))
+        await session.commit()
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+    monkeypatch.setattr(routes_module, "datetime", _FrozenDatetime)  # frozen "today" = 2025-08-22
+
+    r1 = await client.post(
+        "/api/v1/chat",
+        json={"message": "giao dịch nhỏ nhất tháng 7 so với giao dịch nhỏ nhất tháng 10 chênh lệch bao nhiêu"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["top_expense_compare"]["current"]["description"] == "Gửi xe"
+
+    r2 = await client.post("/api/v1/chat", json={"message": "thế còn tháng 8 với tháng 9 thì sao"})
+    assert r2.status_code == 200
+    compare2 = r2.json()["top_expense_compare"]
+    assert compare2 is not None
+    assert compare2["current"]["description"] == "Vé xe bus"  # tháng 8's smallest, not "Tiền điện tháng 7"
+    assert compare2["previous"]["description"] == "Gửi xe máy"  # tháng 9's smallest, not "Ăn tối nhà hàng cuối tuần"
 
 
 @pytest.mark.asyncio
@@ -2019,16 +2301,55 @@ async def test_chat_real_tool_call_suggestions_take_priority_over_prose(client, 
 
 
 @pytest.mark.asyncio
-async def test_chat_no_budget_card_or_suggestions_by_default(client, monkeypatch):
+async def test_chat_no_budget_card_by_default(client, monkeypatch):
     from src.api import routes as routes_module
 
     monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
 
-    r = await client.post("/api/v1/chat", json={"message": "Xin chào"})
+    r = await client.post("/api/v1/chat", json={"message": "Ăn trưa 50k"})
     assert r.status_code == 200
     body = r.json()
     assert body["budget_card"] is None
-    assert body["suggested_replies"] == []
+
+
+@pytest.mark.asyncio
+async def test_chat_first_turn_generic_greeting_gets_starter_suggestions(client, monkeypatch):
+    """Regression test for a real observed bug: a session's very first message being a
+    plain greeting ("hi"/"Xin chào") got back only a bare text reply with nothing
+    clickable — the system prompt explicitly tells the model to skip `suggest_replies`
+    for a generic greeting, so a first-time user landed on a dead end with no idea what
+    to ask next. The first turn in a session (no prior history) that resolves to a
+    smalltalk reply with no widget/proposal/pending question must get the same starter
+    questions the empty-chat GreetingCard already offers before any message is sent."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Chào bạn! Bạn có câu hỏi gì về tài chính cá nhân của mình không?"))
+
+    r = await client.post("/api/v1/chat", json={"message": "hi"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["suggested_replies"] == [
+        "Tháng này tôi đã chi bao nhiêu?",
+        "So sánh thu chi tháng này",
+        "Mẹo tiết kiệm cho tôi",
+        "Tôi có giao dịch bất thường không?",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_chat_second_turn_generic_reply_gets_no_starter_suggestions(client, monkeypatch):
+    """The starter-suggestion backstop is scoped to the session's very FIRST turn only
+    — a later smalltalk-shaped reply (e.g. "cảm ơn" -> "Không có gì!") must not keep
+    re-injecting the same starters turn after turn."""
+    from src.api import routes as routes_module
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="OK"))
+    await client.post("/api/v1/chat", json={"message": "hi"})
+
+    monkeypatch.setattr(routes_module, "get_agent", lambda uid, use_fallback=False, tool_mode="full": _FakeAgent(reply="Không có gì!"))
+    r = await client.post("/api/v1/chat", json={"message": "cảm ơn"})
+    assert r.status_code == 200
+    assert r.json()["suggested_replies"] == []
 
 
 @pytest.mark.asyncio

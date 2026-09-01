@@ -535,18 +535,18 @@ export default function Transactions() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [highlightedIds, setHighlightedIds] = useState<Set<number>>(new Set());
   const [linkingTx, setLinkingTx] = useState<Transaction | null>(null);
-  // Suggestions a user has said "Không phải" to — session-only (not persisted), so a
-  // rejected guess doesn't keep reappearing this visit but isn't remembered forever
-  // either; low-stakes enough that re-showing after a reload is an acceptable trade.
-  // Backed by sessionStorage (loaded in the effect below), not just component state —
-  // a plain useState resets on every remount, which is exactly the bug a user hit:
-  // "Không phải" only lasted until they navigated away and back to this page. Starts
-  // empty here (not read directly in the initializer) since sessionStorage doesn't
-  // exist during Next.js's server-side render pass of this "use client" page.
+  // Suggestions a user has said "Không phải" to. Backed by localStorage (loaded in the
+  // effect below), not just component state — a plain useState resets on every remount.
+  // Deliberately localStorage, not sessionStorage: sessionStorage is cleared whenever the
+  // tab/browser closes, which is exactly the bug a user hit — "Không phải" only lasted
+  // until they logged out and back in. Not synced to the account (per-browser only), but
+  // that's an acceptable trade for a low-stakes dismissal. Starts empty here (not read
+  // directly in the initializer) since localStorage doesn't exist during Next.js's
+  // server-side render pass of this "use client" page.
   const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<Set<number>>(new Set());
   const [confirmingSuggestionId, setConfirmingSuggestionId] = useState<number | null>(null);
-  // Same session-only "Không phải" persistence as refund suggestions above, kept as
-  // separate keys/state so dismissing one kind of suggestion doesn't also hide the other.
+  // Same localStorage-backed "Không phải" persistence as refund suggestions above, kept
+  // as separate keys/state so dismissing one kind of suggestion doesn't also hide the other.
   const [dismissedDuplicateChargeIds, setDismissedDuplicateChargeIds] = useState<Set<number>>(new Set());
   const [deletingDuplicateId, setDeletingDuplicateId] = useState<number | null>(null);
   const [dismissedTransferIds, setDismissedTransferIds] = useState<Set<number>>(new Set());
@@ -605,9 +605,9 @@ export default function Transactions() {
     setDismissedSuggestionIds(prev => {
       const next = new Set(prev).add(thuId);
       try {
-        sessionStorage.setItem(DISMISSED_REFUND_SUGGESTIONS_KEY, JSON.stringify([...next]));
+        localStorage.setItem(DISMISSED_REFUND_SUGGESTIONS_KEY, JSON.stringify([...next]));
       } catch {
-        // sessionStorage unavailable — dismissal still works for the rest of this page visit
+        // localStorage unavailable — dismissal still works for the rest of this page visit
       }
       return next;
     });
@@ -629,9 +629,9 @@ export default function Transactions() {
     setDismissedDuplicateChargeIds(prev => {
       const next = new Set(prev).add(txId);
       try {
-        sessionStorage.setItem(DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY, JSON.stringify([...next]));
+        localStorage.setItem(DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY, JSON.stringify([...next]));
       } catch {
-        // sessionStorage unavailable — dismissal still works for the rest of this page visit
+        // localStorage unavailable — dismissal still works for the rest of this page visit
       }
       return next;
     });
@@ -657,9 +657,9 @@ export default function Transactions() {
     setDismissedTransferIds(prev => {
       const next = new Set(prev).add(thuId);
       try {
-        sessionStorage.setItem(DISMISSED_TRANSFER_SUGGESTIONS_KEY, JSON.stringify([...next]));
+        localStorage.setItem(DISMISSED_TRANSFER_SUGGESTIONS_KEY, JSON.stringify([...next]));
       } catch {
-        // sessionStorage unavailable — dismissal still works for the rest of this page visit
+        // localStorage unavailable — dismissal still works for the rest of this page visit
       }
       return next;
     });
@@ -719,22 +719,22 @@ export default function Transactions() {
 
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(DISMISSED_REFUND_SUGGESTIONS_KEY);
+      const raw = localStorage.getItem(DISMISSED_REFUND_SUGGESTIONS_KEY);
       if (raw) setDismissedSuggestionIds(new Set(JSON.parse(raw)));
     } catch {
-      // sessionStorage unavailable (private mode etc.) — suggestions just won't stay dismissed
+      // localStorage unavailable (private mode etc.) — suggestions just won't stay dismissed
     }
     try {
-      const raw = sessionStorage.getItem(DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY);
+      const raw = localStorage.getItem(DISMISSED_DUPLICATE_CHARGE_SUGGESTIONS_KEY);
       if (raw) setDismissedDuplicateChargeIds(new Set(JSON.parse(raw)));
     } catch {
-      // sessionStorage unavailable
+      // localStorage unavailable
     }
     try {
-      const raw = sessionStorage.getItem(DISMISSED_TRANSFER_SUGGESTIONS_KEY);
+      const raw = localStorage.getItem(DISMISSED_TRANSFER_SUGGESTIONS_KEY);
       if (raw) setDismissedTransferIds(new Set(JSON.parse(raw)));
     } catch {
-      // sessionStorage unavailable
+      // localStorage unavailable
     }
   }, []);
 
