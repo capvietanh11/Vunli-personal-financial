@@ -11,6 +11,7 @@ from src.services.demo_data import (
     MOCK_MONTHS,
     MOCK_TX_PER_MONTH,
     MOCK_USERS,
+    demo_data_status,
     reset_demo_data,
     seed_demo_data,
 )
@@ -138,6 +139,28 @@ async def test_seed_gives_mock_users_budgets_and_goals(session_factory):
 
 
 @pytest.mark.asyncio
+async def test_budgets_backfill_for_every_past_month_with_transactions(session_factory):
+    """Budgets used to only be ensured for the current period, so a mock user's earlier
+    MOCK_MONTHS-1 months of transaction history had zero matching Budget rows — clicking
+    into a past month on the Ngân sách page showed nothing despite real spending there."""
+    async with session_factory() as session:
+        await seed_demo_data(session)
+
+    async with session_factory() as session:
+        user = await session.scalar(select(User).where(User.email == MOCK_USERS[0]["email"]))
+        tx_periods = {
+            row.strftime("%Y-%m")
+            for row in (await session.scalars(select(Transaction.tx_date).where(Transaction.user_id == user.id))).all()
+        }
+        assert len(tx_periods) == MOCK_MONTHS  # sanity: the seeded history spans MOCK_MONTHS distinct months
+        for period in tx_periods:
+            budget_count = await session.scalar(
+                select(func.count(Budget.id)).where(Budget.user_id == user.id, Budget.period == period)
+            )
+            assert budget_count > 0, f"no budget rows for {period}"
+
+
+@pytest.mark.asyncio
 async def test_budgets_are_refreshed_for_a_new_period_without_duplicating(session_factory):
     """Budget rows are looked up by an exact period match, so a set seeded once under
     an old month must not stay stuck there forever — re-seeding should add rows for
@@ -176,3 +199,98 @@ async def test_budgets_are_refreshed_for_a_new_period_without_duplicating(sessio
     async with session_factory() as session:
         second = await seed_demo_data(session)
     assert second["budgets"] == 0
+
+
+@pytest.mark.asyncio
+async def test_demo_user_transactions_are_topped_up_for_a_new_month(session_factory):
+    """Transactions used to be seeded once, ever — so a demo user seeded in an earlier
+    calendar month stayed frozen there forever, even on repeat calls, while budgets kept
+    getting a fresh (empty) row every month (see the budgets test above). Re-seeding must
+    top up the current month's transactions without touching or duplicating older ones."""
+    async with session_factory() as session:
+        await seed_demo_data(session)
+
+    stale_date = date(2000, 1, 15)
+    async with session_factory() as session:
+        demo_user = await session.scalar(select(User).where(User.email == DEMO_USER_EMAIL))
+        rows = (await session.scalars(select(Transaction).where(Transaction.user_id == demo_user.id))).all()
+        for row in rows:
+            row.tx_date = stale_date
+        await session.commit()
+
+    async with session_factory() as session:
+        result = await seed_demo_data(session)
+    assert result["transactions"] == 10  # current-month transactions topped up
+
+    async with session_factory() as session:
+        demo_user = await session.scalar(select(User).where(User.email == DEMO_USER_EMAIL))
+        month_start = date.today().replace(day=1)
+        # Fixture dates span up to 7 days back, so not all 10 new rows necessarily land
+        # in the current month — the real signal is that the freeze on today's month is
+        # broken, and none of the stale rows were touched.
+        current_count = await session.scalar(
+            select(func.count(Transaction.id)).where(Transaction.user_id == demo_user.id, Transaction.tx_date >= month_start)
+        )
+        assert current_count >= 1
+        total_count = await session.scalar(select(func.count(Transaction.id)).where(Transaction.user_id == demo_user.id))
+        assert total_count == 20  # 10 original (now stale-dated) + 10 freshly topped up
+        stale_count = await session.scalar(
+            select(func.count(Transaction.id)).where(Transaction.user_id == demo_user.id, Transaction.tx_date == stale_date)
+        )
+        assert stale_count == 10  # old month's rows untouched, not deleted
+
+    # Calling again for the same (already-current) month must not create duplicates.
+    async with session_factory() as session:
+        second = await seed_demo_data(session)
+    assert second["transactions"] == 0
+
+
+@pytest.mark.asyncio
+async def test_mock_user_transactions_are_topped_up_for_a_new_month(session_factory):
+    async with session_factory() as session:
+        await seed_demo_data(session)
+
+    stale_date = date(2000, 1, 15)
+    async with session_factory() as session:
+        user = await session.scalar(select(User).where(User.email == MOCK_USERS[0]["email"]))
+        rows = (await session.scalars(select(Transaction).where(Transaction.user_id == user.id))).all()
+        for row in rows:
+            row.tx_date = stale_date
+        await session.commit()
+
+    async with session_factory() as session:
+        result = await seed_demo_data(session)
+    assert result["mock_transactions"] == MOCK_TX_PER_MONTH  # one month topped up, per mock user
+
+    async with session_factory() as session:
+        user = await session.scalar(select(User).where(User.email == MOCK_USERS[0]["email"]))
+        month_start = date.today().replace(day=1)
+        current_count = await session.scalar(
+            select(func.count(Transaction.id)).where(Transaction.user_id == user.id, Transaction.tx_date >= month_start)
+        )
+        assert current_count == MOCK_TX_PER_MONTH
+        stale_count = await session.scalar(
+            select(func.count(Transaction.id)).where(Transaction.user_id == user.id, Transaction.tx_date == stale_date)
+        )
+        assert stale_count == MOCK_MONTHS * MOCK_TX_PER_MONTH  # older months untouched, not deleted
+
+
+@pytest.mark.asyncio
+async def test_demo_data_status_flags_stale_when_current_month_missing(session_factory):
+    async with session_factory() as session:
+        await seed_demo_data(session)
+
+    async with session_factory() as session:
+        status = await demo_data_status(session)
+    assert status["stale"] is False
+
+    async with session_factory() as session:
+        demo_user = await session.scalar(select(User).where(User.email == DEMO_USER_EMAIL))
+        rows = (await session.scalars(select(Transaction).where(Transaction.user_id == demo_user.id))).all()
+        for row in rows:
+            row.tx_date = date(2000, 1, 15)
+        await session.commit()
+
+    async with session_factory() as session:
+        status = await demo_data_status(session)
+    assert status["stale"] is True

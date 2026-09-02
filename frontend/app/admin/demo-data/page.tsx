@@ -71,6 +71,15 @@ export default function DemoData() {
         <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
 
+      {status?.stale && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+          <p className="text-sm text-slate-500">
+            <strong className="text-slate-900">Dữ liệu demo chưa có cho tháng này.</strong> Bấm &ldquo;Nạp dữ liệu&rdquo; để bổ sung giao dịch/ngân sách cho tháng hiện tại — dữ liệu các tháng trước vẫn được giữ nguyên.
+          </p>
+        </div>
+      )}
+
       {loading || !status ? (
         <div className="py-16 text-center text-slate-400 text-sm">Đang tải trạng thái dữ liệu...</div>
       ) : (
@@ -99,7 +108,7 @@ export default function DemoData() {
                 <svg className="animate-spin w-3.5 h-3.5" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25"/><path d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z" fill="currentColor" className="opacity-75"/></svg>
                 Đang nạp...
               </span>
-            ) : status.seeded ? 'Đã nạp (nạp lại sau khi xóa)' : 'Nạp dữ liệu'}
+            ) : status.seeded ? (status.stale ? 'Cập nhật dữ liệu tháng này' : 'Đã nạp (nạp lại sau khi xóa)') : 'Nạp dữ liệu'}
           </button>
         </div>
       )}

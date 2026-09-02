@@ -229,9 +229,15 @@ export default function Dashboard() {
   const fullCategoryBreakdown = groupExpensesByCategory(currentMonthTx, categories);
   const topCategories = fullCategoryBreakdown.slice(0, 6);
   const otherCategoriesTotal = fullCategoryBreakdown.slice(6).reduce((s, c) => s + c.value, 0);
-  const donutSegments = otherCategoriesTotal > 0
-    ? [...topCategories, { categoryId: null as number | null, name: 'Khác', value: otherCategoriesTotal, color: '#94a3b8' }]
-    : topCategories;
+  // A real category can itself be named "Khác" — if it already made the top 6, fold the
+  // overflow into it instead of appending a second segment with the same name (that
+  // produced two donut slices both labeled "Khác" with a duplicate React key).
+  const existingOtherIndex = topCategories.findIndex(c => c.name === 'Khác');
+  const donutSegments = otherCategoriesTotal <= 0
+    ? topCategories
+    : existingOtherIndex !== -1
+      ? topCategories.map((c, i) => (i === existingOtherIndex ? { ...c, value: c.value + otherCategoriesTotal } : c))
+      : [...topCategories, { categoryId: null as number | null, name: 'Khác', value: otherCategoriesTotal, color: '#94a3b8' }];
   const DONUT_CIRC = 2 * Math.PI * 62;
   let donutCursor = 0;
   const donutArcs = donutSegments.map(seg => {
@@ -584,7 +590,7 @@ export default function Dashboard() {
                 <svg viewBox="0 0 148 148" className="w-full h-full -rotate-90">
                   <circle cx="74" cy="74" r="62" fill="none" stroke="#e2e8f0" strokeWidth="14" />
                   {donutArcs.map(arc => (
-                    <circle key={arc.name} cx="74" cy="74" r="62" fill="none" stroke={arc.color} strokeWidth="14"
+                    <circle key={arc.categoryId ?? arc.name} cx="74" cy="74" r="62" fill="none" stroke={arc.color} strokeWidth="14"
                       strokeDasharray={`${arc.dash} ${DONUT_CIRC - arc.dash}`} strokeDashoffset={-arc.offset}>
                       <title>{`${arc.name} — ${Math.round(arc.pct * 100)}%`}</title>
                     </circle>
@@ -597,7 +603,7 @@ export default function Dashboard() {
               </div>
               <div className="flex flex-col gap-[7px] min-w-0 flex-1">
                 {donutArcs.map(arc => (
-                  <div key={arc.name} className="flex items-center gap-2 text-[12px] text-slate-500 min-w-0">
+                  <div key={arc.categoryId ?? arc.name} className="flex items-center gap-2 text-[12px] text-slate-500 min-w-0">
                     <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: arc.color }} />
                     <span className="truncate">{arc.name}</span>
                     <b className="ml-auto text-slate-900 font-semibold flex-shrink-0">{Math.round(arc.pct * 100)}%</b>

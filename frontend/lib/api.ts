@@ -1044,6 +1044,7 @@ export interface DemoDataStatus {
   transactions: number;
   budgets: number;
   goals: number;
+  stale: boolean;
 }
 
 export interface DemoDataResult {

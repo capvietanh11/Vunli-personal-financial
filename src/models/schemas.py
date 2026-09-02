@@ -1129,6 +1129,7 @@ class DemoDataStatus(BaseModel):
     transactions: int
     budgets: int
     goals: int
+    stale: bool = False
 
 
 class DemoDataResult(BaseModel):
