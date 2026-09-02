@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-09-02
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Anh | Nhờ kiểm tra các tài khoản demo dành cho user (không cần check admin) — nghi ngờ một số phần như "Ngân sách" bị thiếu dữ liệu, muốn đủ để BTC vào test và hỏi agent được | ✅ Done | Verify thật qua API production (Railway), không đoán từ code: (1) `user@finmate.vn` có đủ 6 dòng Budget trong DB nhưng bị khoá cứng ở `period="2026-08"` (tháng lúc seed lần đầu) — `GET /budgets?period=2026-09` (tháng hiện tại) trả rỗng vì `list_budgets` ([budgets.py](src/api/budgets.py#L34)) lọc đúng theo `period` truyền vào, trong khi [demo_data.py](src/services/demo_data.py) set `period` 1 lần duy nhất lúc seed và không tự "lăn" theo tháng mới; (2) 4 tài khoản mock `bich/hung/lan/quan@finmate.vn` hoàn toàn KHÔNG có Budget/Goal/BankAccount nào — `_seed_mock_users` cũ chỉ tạo Transaction + Subscription. Root cause khác về bản chất (lệch tháng vs. chưa từng seed) nên sửa riêng | - |
+| Anh | Yêu cầu sửa hẳn cả 2 vấn đề trên | ✅ Done | **`_ensure_period_budgets`** (helper mới, [demo_data.py](src/services/demo_data.py#L240)) — idempotent theo `(user, category, period)`, gọi lại ở MỌI lần seed (không chỉ lần đầu) nên Budget luôn có đủ cho tháng hiện tại, không đụng/xoá các dòng period cũ. Áp dụng cho `demo_user` (dùng nguyên `DEMO_BUDGETS`) và cho 4 mock user (thêm `MOCK_BUDGET_PCT`/`_mock_budgets` — hạn mức = % thu nhập/tháng theo từng danh mục, không hard-code số tiền cố định vì 4 người có thu nhập khác nhau 10-25tr). Thêm `_mock_goals` (2 mục tiêu/người, quỹ khẩn cấp + mua sắm lớn, tỉ lệ theo thu nhập, hạn tính từ `today` giống `_demo_goals` để không bị trôi ngày) — seed 1 lần khi user chưa có Goal nào (tách riêng khỏi điều kiện "chưa có Transaction" cũ để backfill được cho 4 tài khoản ĐÃ có giao dịch từ trước). Thêm 2 test mới (`test_seed_gives_mock_users_budgets_and_goals`, `test_budgets_are_refreshed_for_a_new_period_without_duplicating` — test thứ 2 mô phỏng đúng bug bằng cách gán tay 1 lô Budget về period cũ "2000-01" rồi seed lại, xác nhận có đủ Budget period hiện tại, KHÔNG xoá lô cũ, và gọi lần 2 không tạo trùng). Full suite: 691/691 pass | - |
+
+**Việc còn lại:** Fix mới nằm ở nhánh `anh/fix-agent`, CHƯA merge/deploy lên production (Railway) — cần merge vào `main` rồi gọi lại `POST /admin/demo-data/seed` (nút sẵn có ở trang Admin, hoặc qua curl) để áp dụng ngay cho dữ liệu demo đang chạy thật trên `vunli.io.vn`, vì code fix không tự động chữa các dòng Budget cũ đã lệch tháng/4 tài khoản mock đang thiếu — chờ Anh xác nhận trước khi merge/deploy vì đây là thao tác ảnh hưởng dữ liệu production.
+
+---
+
 ## 2026-09-01
 
 | Member | Task | Status | Output | Time |

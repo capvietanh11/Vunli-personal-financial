@@ -138,6 +138,37 @@ async def _ensure_subscription(session: AsyncSession, user: User, tier: Subscrip
 MOCK_MONTHS = 3
 MOCK_TX_PER_MONTH = 20  # 1 salary + 19 expenses
 
+# category -> % of monthly_income used as that category's budget limit for MOCK_USERS
+# (demo_user keeps the fixed DEMO_BUDGETS amounts instead, unrelated to income).
+MOCK_BUDGET_PCT: dict[str, float] = {
+    "Ăn uống": 0.15,
+    "Di chuyển": 0.08,
+    "Mua sắm": 0.10,
+    "Hóa đơn": 0.05,
+    "Giải trí": 0.04,
+    "Sức khỏe": 0.03,
+}
+
+
+def _mock_budgets(monthly_income: int) -> list[dict]:
+    return [{"cat": cat, "limit_amount": round(monthly_income * pct, -3)} for cat, pct in MOCK_BUDGET_PCT.items()]
+
+
+def _mock_goals(monthly_income: int, today: date) -> list[dict]:
+    """Deadlines anchored to `today` for the same reason as _demo_goals."""
+    return [
+        {
+            "name": "Quỹ khẩn cấp", "icon": "🛡️",
+            "target_amount": monthly_income * 3, "saved_amount": round(monthly_income * 1.2, -4),
+            "deadline": today + timedelta(days=365),
+        },
+        {
+            "name": "Mua sắm lớn", "icon": "🛍️",
+            "target_amount": monthly_income * 2, "saved_amount": round(monthly_income * 0.6, -4),
+            "deadline": today + timedelta(days=200),
+        },
+    ]
+
 # category -> (sample descriptions, (min_amount, max_amount), relative frequency weight)
 MOCK_EXPENSE_PROFILE: dict[str, tuple[list[str], tuple[int, int], int]] = {
     "Ăn uống": (["Cơm trưa văn phòng", "Bún chả", "Trà sữa", "Cà phê sáng", "Ăn tối cùng bạn", "Gọi đồ Grab Food", "Phở sáng", "Buffet cuối tuần"], (30_000, 150_000), 30),
@@ -206,11 +237,38 @@ def _generate_mock_transactions(rng: random.Random, monthly_income: int) -> list
     return transactions
 
 
-async def _seed_mock_users(session: AsyncSession, categories_by_name: dict) -> int:
-    """Idempotent per user, same as the main demo user: only (re-)generates
-    transactions for a mock user that doesn't have any yet. Returns how many mock
-    users had transactions newly seeded this call."""
+async def _ensure_period_budgets(
+    session: AsyncSession, user_id: int, categories_by_name: dict, period: str, specs: list[dict]
+) -> int:
+    """Idempotent per (user, category, period) and called on every seed run — unlike
+    Transactions/Goals, Budget rows are looked up by an exact period match, so a budget
+    set seeded once under an old month would otherwise silently read as empty forever
+    once the calendar rolls into a new month. Returns how many rows were newly created."""
+    existing_category_ids = set(
+        (
+            await session.scalars(
+                select(Budget.category_id).where(Budget.user_id == user_id, Budget.period == period)
+            )
+        ).all()
+    )
+    created = 0
+    for spec in specs:
+        category = categories_by_name[spec["cat"]]
+        if category.id in existing_category_ids:
+            continue
+        session.add(Budget(user_id=user_id, category_id=category.id, period=period, limit_amount=spec["limit_amount"]))
+        created += 1
+    return created
+
+
+async def _seed_mock_users(session: AsyncSession, categories_by_name: dict, today: date, current_period: str) -> dict:
+    """Idempotent per user and per data kind: transactions/goals are (re-)generated
+    only for a mock user that doesn't have any yet; budgets are refreshed every call
+    for the current period (see _ensure_period_budgets) so they never go stale like
+    the original demo_user's did."""
     newly_seeded = 0
+    budgets_created = 0
+    goals_created = 0
     for spec in MOCK_USERS:
         user = await session.scalar(select(User).where(User.email == spec["email"]))
         if user is None:
@@ -229,30 +287,45 @@ async def _seed_mock_users(session: AsyncSession, categories_by_name: dict) -> i
         await _ensure_subscription(session, user, spec["tier"], force=True)
 
         has_transactions = await session.scalar(select(Transaction).where(Transaction.user_id == user.id).limit(1))
-        if has_transactions is not None:
-            continue
-
-        rng = random.Random(spec["seed"])
-        for tx in _generate_mock_transactions(rng, spec["monthly_income"]):
-            session.add(
-                Transaction(
-                    user_id=user.id,
-                    category_id=categories_by_name[tx["cat"]].id,
-                    tx_date=tx["date"],
-                    description=tx["desc"],
-                    type=tx["type"],
-                    amount=tx["amount"],
-                    source=TxSource.manual,
+        if has_transactions is None:
+            rng = random.Random(spec["seed"])
+            for tx in _generate_mock_transactions(rng, spec["monthly_income"]):
+                session.add(
+                    Transaction(
+                        user_id=user.id,
+                        category_id=categories_by_name[tx["cat"]].id,
+                        tx_date=tx["date"],
+                        description=tx["desc"],
+                        type=tx["type"],
+                        amount=tx["amount"],
+                        source=TxSource.manual,
+                    )
                 )
-            )
-        newly_seeded += 1
-    return newly_seeded
+            newly_seeded += 1
+
+        has_goals = await session.scalar(select(Goal).where(Goal.user_id == user.id).limit(1))
+        if has_goals is None:
+            for g in _mock_goals(spec["monthly_income"], today):
+                session.add(
+                    Goal(
+                        user_id=user.id, name=g["name"], icon=g["icon"], target_amount=g["target_amount"],
+                        saved_amount=g["saved_amount"], deadline=g["deadline"],
+                    )
+                )
+            goals_created += 1
+
+        budgets_created += await _ensure_period_budgets(
+            session, user.id, categories_by_name, current_period, _mock_budgets(spec["monthly_income"])
+        )
+
+    return {"mock_users_seeded": newly_seeded, "mock_budgets_created": budgets_created, "mock_goals_created": goals_created}
 
 
 async def seed_demo_data(session: AsyncSession) -> dict:
-    """Idempotent: users/categories are created only if missing; transactions/
-    budgets/goals are (re-)seeded only if the demo user currently has none —
-    so this is safe to call again after reset_demo_data()."""
+    """Idempotent: users/categories/transactions/goals are (re-)seeded only if
+    missing, so this is safe to call again after reset_demo_data(). Budgets are the
+    exception — they're refreshed for the current period on every call (see
+    _ensure_period_budgets) since they're looked up by an exact period match."""
     demo_user = await session.scalar(select(User).where(User.email == DEMO_USER_EMAIL))
     if demo_user is None:
         demo_user = User(full_name="Nguyễn Minh Anh", email=DEMO_USER_EMAIL, password_hash=hash_password("user123"), role=Role.user)
@@ -283,6 +356,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     await session.flush()
 
     today = date.today()
+    current_period = today.strftime("%Y-%m")
     tx_count = await session.scalar(select(Transaction).where(Transaction.user_id == demo_user.id).limit(1))
     seeded_transactions = False
     if tx_count is None:
@@ -297,13 +371,6 @@ async def seed_demo_data(session: AsyncSession) -> dict:
                     amount=tx["amount"],
                     status=tx.get("status", TxStatus.hoan_thanh),
                     source=TxSource.manual,
-                )
-            )
-        for b in DEMO_BUDGETS:
-            session.add(
-                Budget(
-                    user_id=demo_user.id, category_id=categories_by_name[b["cat"]].id,
-                    period=today.strftime("%Y-%m"), limit_amount=b["limit_amount"],
                 )
             )
         for g in _demo_goals(today):
@@ -330,19 +397,23 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             )
         )
 
+    demo_user_budgets_created = await _ensure_period_budgets(
+        session, demo_user.id, categories_by_name, current_period, DEMO_BUDGETS
+    )
+
     await session.flush()
-    mock_users_seeded = await _seed_mock_users(session, categories_by_name)
+    mock_result = await _seed_mock_users(session, categories_by_name, today, current_period)
 
     await session.commit()
     return {
         "users": 2 + len(MOCK_USERS),
         "categories": len(categories_by_name),
         "transactions": len(_demo_transactions(today)) if seeded_transactions else 0,
-        "budgets": len(DEMO_BUDGETS) if seeded_transactions else 0,
-        "goals": len(_demo_goals(today)) if seeded_transactions else 0,
+        "budgets": demo_user_budgets_created + mock_result["mock_budgets_created"],
+        "goals": (len(_demo_goals(today)) if seeded_transactions else 0) + mock_result["mock_goals_created"],
         "already_seeded": not seeded_transactions,
-        "mock_users_seeded": mock_users_seeded,
-        "mock_transactions": mock_users_seeded * MOCK_MONTHS * MOCK_TX_PER_MONTH,
+        "mock_users_seeded": mock_result["mock_users_seeded"],
+        "mock_transactions": mock_result["mock_users_seeded"] * MOCK_MONTHS * MOCK_TX_PER_MONTH,
     }
 
 

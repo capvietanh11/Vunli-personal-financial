@@ -1,9 +1,19 @@
+from datetime import date
+
 import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
 
-from src.db.models import Transaction, TxType, User
-from src.services.demo_data import MOCK_MONTHS, MOCK_TX_PER_MONTH, MOCK_USERS, reset_demo_data, seed_demo_data
+from src.db.models import Budget, Goal, Transaction, TxType, User
+from src.services.demo_data import (
+    DEMO_BUDGETS,
+    DEMO_USER_EMAIL,
+    MOCK_MONTHS,
+    MOCK_TX_PER_MONTH,
+    MOCK_USERS,
+    reset_demo_data,
+    seed_demo_data,
+)
 from tests.conftest import make_test_session_factory
 
 
@@ -105,3 +115,64 @@ async def test_mock_transactions_never_dated_in_the_future(session_factory):
         assert rows
         for tx in rows:
             assert tx.tx_date <= today
+
+
+@pytest.mark.asyncio
+async def test_seed_gives_mock_users_budgets_and_goals(session_factory):
+    """bich/hung/lan/quan previously only got Transactions + Subscription — no Budget
+    or Goal rows at all, so their Budget/Goal pages (and the agent asked about them)
+    were permanently empty regardless of when the seed ran."""
+    async with session_factory() as session:
+        await seed_demo_data(session)
+
+    current_period = date.today().strftime("%Y-%m")
+    async with session_factory() as session:
+        for spec in MOCK_USERS:
+            user = await session.scalar(select(User).where(User.email == spec["email"]))
+            budget_count = await session.scalar(
+                select(func.count(Budget.id)).where(Budget.user_id == user.id, Budget.period == current_period)
+            )
+            assert budget_count > 0
+            goal_count = await session.scalar(select(func.count(Goal.id)).where(Goal.user_id == user.id))
+            assert goal_count > 0
+
+
+@pytest.mark.asyncio
+async def test_budgets_are_refreshed_for_a_new_period_without_duplicating(session_factory):
+    """Budget rows are looked up by an exact period match, so a set seeded once under
+    an old month must not stay stuck there forever — re-seeding should add rows for
+    the current period (leaving the stale ones alone) without doubling up on repeat calls."""
+    async with session_factory() as session:
+        await seed_demo_data(session)
+
+    stale_period = "2000-01"
+    async with session_factory() as session:
+        demo_user = await session.scalar(select(User).where(User.email == DEMO_USER_EMAIL))
+        current_period = date.today().strftime("%Y-%m")
+        rows = (
+            await session.scalars(select(Budget).where(Budget.user_id == demo_user.id, Budget.period == current_period))
+        ).all()
+        for row in rows:
+            row.period = stale_period
+        await session.commit()
+
+    async with session_factory() as session:
+        result = await seed_demo_data(session)
+    assert result["budgets"] == len(DEMO_BUDGETS)  # current-period rows recreated
+
+    async with session_factory() as session:
+        demo_user = await session.scalar(select(User).where(User.email == DEMO_USER_EMAIL))
+        current_period = date.today().strftime("%Y-%m")
+        current_count = await session.scalar(
+            select(func.count(Budget.id)).where(Budget.user_id == demo_user.id, Budget.period == current_period)
+        )
+        assert current_count == len(DEMO_BUDGETS)
+        stale_count = await session.scalar(
+            select(func.count(Budget.id)).where(Budget.user_id == demo_user.id, Budget.period == stale_period)
+        )
+        assert stale_count == len(DEMO_BUDGETS)  # untouched, not deleted
+
+    # Calling again for the same (already-current) period must not create duplicates.
+    async with session_factory() as session:
+        second = await seed_demo_data(session)
+    assert second["budgets"] == 0
