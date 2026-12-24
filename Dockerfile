@@ -41,4 +41,6 @@ HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
 # practical place to run migrations on managed-Postgres PaaS hosts (Railway etc.),
 # whose DB is reachable only from inside their private network, not from a
 # developer's machine.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Rebuilds the RAG index only when missing: free hosts (Render) wipe the disk on every
+# restart; a failed ingest (e.g. no GOOGLE_API_KEY) must not block the server starting.
+CMD ["sh", "-c", "alembic upgrade head && { [ -d \"${CHROMA_PERSIST_DIR:-./data/chroma}\" ] || python scripts/ingest_knowledge.py || true; } && uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

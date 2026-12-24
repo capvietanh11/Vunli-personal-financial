@@ -1,0 +1,13 @@
+# Training-only stack for src/ml notebooks — the app server never imports these,
+# kept out of requirements.txt so the backend image fits small (512 MB) hosts.
+-r requirements.txt
+pandas>=2.0.0
+numpy>=1.24.0
+matplotlib>=3.7.0
+seaborn>=0.12.0
+scikit-learn>=1.2.0
+lightgbm>=4.0.0
+xgboost>=2.0.0
+imbalanced-learn>=0.12.0
+shap>=0.40.0
+jinja2>=3.0.0
